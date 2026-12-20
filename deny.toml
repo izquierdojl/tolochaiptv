@@ -44,3 +44,14 @@ deny = [
 [sources]
 unknown-registry = "deny"
 unknown-git = "deny"
+
+# libmpv2 and libmpv2-sys declare the deprecated SPDX id "LGPL-2.1" (= LGPL-2.1-only).
+[[licenses.clarify]]
+crate = "libmpv2"
+expression = "LGPL-2.1-only"
+license-files = []
+
+[[licenses.clarify]]
+crate = "libmpv2-sys"
+expression = "LGPL-2.1-only"
+license-files = []
