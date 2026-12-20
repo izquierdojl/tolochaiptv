@@ -10,8 +10,10 @@ publish = false
 build = "build.rs"
 
 [dependencies]
+log.workspace = true
 slint.workspace = true
 tolocha-core.workspace = true
+tolocha-player.workspace = true
 
 [dev-dependencies]
 # Headless Slint platform for tests/ui_keys.rs; must match the slint version exactly.

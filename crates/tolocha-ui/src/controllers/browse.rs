@@ -279,6 +279,51 @@ impl Browse {
         &self.favorite_keys
     }
 
+    /// Channels zapping goes through from the selected group (FR-015), in display order:
+    /// favorites and history entries no longer in the playlist are skipped.
+    pub fn zap_list(&self) -> Vec<u32> {
+        match self.rows() {
+            Rows::Range(range) => range.collect(),
+            Rows::Entries(entries) => entries.iter().filter_map(|e| e.channel).collect(),
+        }
+    }
+
+    /// Channels of the playlist group `channel` belongs to.
+    pub fn group_channels(&self, channel: u32) -> Vec<u32> {
+        self.snapshot
+            .channel(channel)
+            .and_then(|c| self.snapshot.groups.get(c.group as usize))
+            .map(|g| g.channel_range.clone().collect())
+            .unwrap_or_default()
+    }
+
+    /// The visible channel with that number (FR-016).
+    pub fn by_number(&self, number: u32) -> Option<u32> {
+        Navigator::new(Arc::clone(&self.snapshot), &self.hidden).by_number(number)
+    }
+
+    /// Back from the player (FR-018): focuses `channel` in the selected group if it is there,
+    /// otherwise in its playlist group.
+    pub fn return_to(&mut self, channel: u32) -> BrowseEffect {
+        let row = match self.rows() {
+            Rows::Range(range) => range
+                .contains(&channel)
+                .then(|| (channel - range.start) as usize),
+            Rows::Entries(entries) => entries.iter().position(|e| e.channel == Some(channel)),
+        };
+        match row {
+            Some(row) => {
+                self.channel = row;
+                self.column = Column::Channels;
+                if self.compact {
+                    self.showing_channels = true;
+                }
+                BrowseEffect::Changed
+            }
+            None => self.reveal(channel),
+        }
+    }
+
     /// Per-group hidden flags for the search (FR-027).
     pub fn hidden_mask(&self) -> Vec<bool> {
         Navigator::new(Arc::clone(&self.snapshot), &self.hidden)

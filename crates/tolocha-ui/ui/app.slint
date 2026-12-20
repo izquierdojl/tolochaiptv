@@ -6,13 +6,14 @@ import { ContextMenu, MenuBridge, MenuItemKind } from "components/context_menu.s
 import { SearchView, SearchBridge, SearchFocusKind } from "views/search.slint";
 import { PlaylistsView, PlaylistsBridge, PlaylistItem, PlaylistStatus, RefreshKind, AgoUnit } from "views/playlists.slint";
 import { SettingsView, SettingsBridge, SettingsGroup } from "views/settings.slint";
+import { PlayerView, PlayerBridge, PlayerStatus, FailKind } from "views/player.slint";
 import { ChannelItem } from "components/channel_row.slint";
 import { Toast } from "components/toast.slint";
 import { ConfirmDialog } from "components/confirm_dialog.slint";
 
-export { Theme, FormFactor, WelcomeBridge, FormBridge, FormErrorKind, FormField, BrowseBridge, GroupItem, BrowseColumn, GroupKind, ChannelItem, SearchBridge, SearchFocusKind, MenuBridge, MenuItemKind, PlaylistsBridge, PlaylistItem, PlaylistStatus, RefreshKind, AgoUnit, SettingsBridge, SettingsGroup }
+export { Theme, FormFactor, WelcomeBridge, FormBridge, FormErrorKind, FormField, BrowseBridge, GroupItem, BrowseColumn, GroupKind, ChannelItem, SearchBridge, SearchFocusKind, MenuBridge, MenuItemKind, PlaylistsBridge, PlaylistItem, PlaylistStatus, RefreshKind, AgoUnit, SettingsBridge, SettingsGroup, PlayerBridge, PlayerStatus, FailKind }
 
-export enum Screen { loading, welcome, form, browse, search, playlists, settings }
+export enum Screen { loading, welcome, form, browse, search, playlists, settings, player }
 
 export enum ToastKind { none, skipped-entries, refresh-failed }
 
@@ -33,7 +34,8 @@ export global AppState {
 
 export component AppWindow inherits Window {
     title: @tr("TolochaIPTV");
-    background: Theme.surface;
+    // Black behind the video; the player view is transparent (src/video.rs).
+    background: AppState.screen == Screen.player ? Theme.video-backdrop : Theme.surface;
     default-font-size: Theme.font-channel;
     preferred-width: 1280px;
     preferred-height: 720px;
@@ -73,10 +75,14 @@ export component AppWindow inherits Window {
             if AppState.screen == Screen.loading: Rectangle { background: Theme.surface; }
             if AppState.screen == Screen.welcome: WelcomeView { }
             if AppState.screen == Screen.form: PlaylistFormView { }
-            if AppState.screen == Screen.browse: BrowseView { }
+            // Kept alive under the player so the list keeps its scroll position (FR-018).
+            if AppState.screen == Screen.browse || AppState.screen == Screen.player: BrowseView {
+                visible: AppState.screen == Screen.browse;
+            }
             if AppState.screen == Screen.search: SearchView { }
             if AppState.screen == Screen.playlists: PlaylistsView { }
             if AppState.screen == Screen.settings: SettingsView { }
+            if AppState.screen == Screen.player: PlayerView { }
 
             if AppState.toast != ToastKind.none: Toast {
                 shown: true;

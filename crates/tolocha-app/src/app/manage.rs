@@ -240,7 +240,7 @@ impl Ui {
         self.reload_settings();
         let was_shown = self.browse.as_ref().is_some_and(|s| s.playlist == id);
         if was_shown {
-            // Nothing plays yet (T072); the player will be stopped here.
+            self.stop_playback();
             self.browse = None;
             match next {
                 Some(next) => {

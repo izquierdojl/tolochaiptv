@@ -8,7 +8,15 @@ license.workspace = true
 repository.workspace = true
 publish = false
 
+[features]
+# The libmpv engine (research.md R-04). Off by default so crates that only need the traits
+# (the UI and its tests) do not link libmpv.
+mpv = ["dep:libmpv2", "dep:glow"]
+
 [dependencies]
+glow = { workspace = true, optional = true }
+libmpv2 = { workspace = true, optional = true }
+log.workspace = true
 tolocha-core.workspace = true
 
 [lints]

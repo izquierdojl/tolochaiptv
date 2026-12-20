@@ -18,12 +18,17 @@ log.workspace = true
 slint.workspace = true
 tolocha-core.workspace = true
 tolocha-net.workspace = true
+tolocha-player.workspace = true
 tolocha-store.workspace = true
 tolocha-ui.workspace = true
 
 [target.'cfg(any(target_os = "linux", target_os = "windows"))'.dependencies]
 rfd.workspace = true
 sys-locale.workspace = true
+
+[target.'cfg(not(target_os = "windows"))'.dependencies]
+# The libmpv engine (research.md R-04); Windows builds are best-effort and play nothing yet.
+tolocha-player = { workspace = true, features = ["mpv"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 dbus-secret-service-keyring-store.workspace = true

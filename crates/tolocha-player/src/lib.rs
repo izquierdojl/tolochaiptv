@@ -6,6 +6,8 @@
 #![deny(unsafe_code)]
 
 pub mod fake;
+#[cfg(feature = "mpv")]
+pub mod mpv;
 
 use std::sync::mpsc::Receiver;
 
@@ -42,7 +44,7 @@ impl std::fmt::Debug for GlContextInfo<'_> {
     }
 }
 
-/// Framebuffer the video is drawn into (0 is the window's default framebuffer).
+/// Framebuffer the video is drawn into: 0 is the one the UI toolkit has bound.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FramebufferTarget {
     pub fbo: u32,

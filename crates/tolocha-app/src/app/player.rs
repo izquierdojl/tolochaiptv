@@ -1,0 +1,421 @@
+//! Playback (T072–T077): the player view on top of `playback::Session` and the engine.
+//!
+//! The session decides (timeouts, reconnections, history event); the engine plays; the player
+//! controller interprets the keys. The player keeps the snapshot it started with, so a background
+//! refresh never disturbs what is on screen (FR-008).
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use slint::{ComponentHandle, Timer};
+use tolocha_core::identity;
+use tolocha_core::navigator::Navigator;
+use tolocha_core::playback::{Command, EngineError, EngineEvent, Headers, PlaybackEvent, Session};
+use tolocha_core::snapshot::PlaylistSnapshot;
+use tolocha_player::{PlayerEngine, VideoSurface};
+use tolocha_ui::controllers::player::{
+    DIGIT_TIMEOUT, OVERLAY_TIMEOUT, Player, PlayerEffect, Status,
+};
+use tolocha_ui::present::{self, NowPlaying};
+use tolocha_ui::video::VideoLayer;
+use tolocha_ui::{AppWindow, PlayerBridge, Screen};
+
+use super::{SystemClock, Ui, View, post, with_ui};
+
+/// User agent sent when neither the channel nor its playlist declares one (FR-022b).
+const DEFAULT_USER_AGENT: &str = concat!("TolochaIPTV/", env!("CARGO_PKG_VERSION"));
+
+/// Builds the video surface once the window exists; the argument asks the window to redraw.
+pub type SurfaceFactory = Box<dyn FnOnce(Arc<dyn Fn() + Send + Sync>) -> Box<dyn VideoSurface>>;
+
+/// The playback engine and its video surface, when the platform has one.
+pub struct Engine {
+    pub engine: Box<dyn PlayerEngine>,
+    pub surface: SurfaceFactory,
+}
+
+impl std::fmt::Debug for Engine {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Engine").finish_non_exhaustive()
+    }
+}
+
+/// Playback state that outlives the player view.
+pub(super) struct Playback {
+    engine: Option<Box<dyn PlayerEngine>>,
+    session: Session,
+    video: Option<VideoLayer>,
+    session_timer: Timer,
+    overlay_timer: Timer,
+    digit_timer: Timer,
+}
+
+/// The player view.
+pub(super) struct PlayerState {
+    player: Player,
+    snapshot: Arc<PlaylistSnapshot>,
+    headers: Headers,
+    /// Where Back returns to (the list or the search).
+    back_to_search: bool,
+}
+
+impl Playback {
+    /// Starts forwarding the engine's events to the UI thread and hooks the video under `app`.
+    pub(super) fn new(app: &AppWindow, engine: Option<Engine>) -> Self {
+        let (engine, video) = match engine {
+            Some(Engine { engine, surface }) => {
+                let events = engine.events();
+                let spawned = std::thread::Builder::new()
+                    .name("engine-events".into())
+                    .spawn(move || {
+                        while let Ok(event) = events.recv() {
+                            post(move |ui| ui.on_engine_event(event));
+                        }
+                    });
+                if let Err(err) = spawned {
+                    log::error!("could not start the engine event thread: {err}");
+                }
+                let redraw: Arc<dyn Fn() + Send + Sync> =
+                    Arc::new(tolocha_ui::video::redraw_requester(app));
+                let video = match tolocha_ui::video::attach(app, surface(redraw)) {
+                    Ok(layer) => Some(layer),
+                    Err(err) => {
+                        log::error!("video layer unavailable: {err:?}");
+                        None
+                    }
+                };
+                (Some(engine), video)
+            }
+            None => {
+                log::warn!("no playback engine on this platform");
+                (None, None)
+            }
+        };
+        Self {
+            engine,
+            session: Session::new(Arc::new(SystemClock), DEFAULT_USER_AGENT),
+            video,
+            session_timer: Timer::default(),
+            overlay_timer: Timer::default(),
+            digit_timer: Timer::default(),
+        }
+    }
+
+    fn set_video(&self, active: bool) {
+        if let Some(video) = &self.video {
+            video.set_active(active);
+        }
+    }
+}
+
+impl Ui {
+    /// Plays a channel full screen (FR-014), zapping through the selected group.
+    pub(super) fn play(&mut self, channel: u32) {
+        let Some(state) = self.browse.as_mut() else {
+            return;
+        };
+        state.browse.set_resume(None);
+        let zap = state.browse.zap_list();
+        let snapshot = Arc::clone(state.browse.snapshot());
+        let headers = self.playlist_headers();
+        let back_to_search = matches!(self.view, View::Search(_));
+        self.view = View::Player(Box::new(PlayerState {
+            player: Player::new(zap, channel),
+            snapshot,
+            headers,
+            back_to_search,
+        }));
+        self.set_screen(Screen::Player);
+        self.playback.set_video(true);
+        match &self.playback.video {
+            Some(video) => video.when_ready(move || {
+                with_ui(|ui| {
+                    if matches!(&ui.view, View::Player(s) if s.player.channel() == channel) {
+                        ui.start_channel(channel);
+                    }
+                });
+            }),
+            None => self.start_channel(channel),
+        }
+    }
+
+    /// The user agent and referrer of the shown playlist (FR-022b).
+    fn playlist_headers(&self) -> Headers {
+        let Some(id) = self.browse.as_ref().map(|s| s.playlist) else {
+            return Headers::default();
+        };
+        self.services
+            .store
+            .playlists()
+            .ok()
+            .and_then(|rows| rows.into_iter().find(|p| p.id == id))
+            .map(|p| Headers {
+                user_agent: p.user_agent,
+                referrer: p.referrer,
+            })
+            .unwrap_or_default()
+    }
+
+    fn start_channel(&mut self, channel: u32) {
+        let View::Player(state) = &self.view else {
+            return;
+        };
+        let Some(c) = state.snapshot.channel(channel) else {
+            return;
+        };
+        log::info!("playing channel #{channel}");
+        let commands = self.playback.session.play(c, &state.headers);
+        self.run_commands(commands);
+        self.session_changed();
+        self.restart_overlay_timer();
+    }
+
+    /// Runs the session's commands; a synchronous engine error goes back to the session.
+    fn run_commands(&mut self, commands: Vec<Command>) {
+        let mut queue = std::collections::VecDeque::from(commands);
+        while let Some(command) = queue.pop_front() {
+            let failure = match (command, self.playback.engine.as_mut()) {
+                (Command::Play(request), Some(engine)) => engine.play(request).err(),
+                (Command::Play(_), None) => Some(EngineError::Internal),
+                (Command::Stop, Some(engine)) => {
+                    engine.stop();
+                    None
+                }
+                (Command::Stop, None) => None,
+            };
+            if let Some(error) = failure {
+                let (more, _) = self.playback.session.on_event(EngineEvent::Failed(error));
+                queue.extend(more);
+            }
+        }
+    }
+
+    pub(super) fn on_engine_event(&mut self, event: EngineEvent) {
+        if let EngineEvent::FirstFrame { elapsed } = &event {
+            log::info!("first frame after {} ms", elapsed.as_millis());
+        }
+        if let EngineEvent::VideoParams {
+            width,
+            height,
+            interlaced,
+            hwdec,
+        } = &event
+        {
+            log::info!(
+                "video {width}x{height}{} hwdec {}",
+                if *interlaced { " interlaced" } else { "" },
+                hwdec.as_deref().unwrap_or("no")
+            );
+        }
+        let (commands, fact) = self.playback.session.on_event(event);
+        self.run_commands(commands);
+        if let Some(PlaybackEvent::Played { key, name }) = fact {
+            self.on_played(key, &name);
+        }
+        self.session_changed();
+    }
+
+    /// The session state may have changed: update the player and re-arm the session timer.
+    fn session_changed(&mut self) {
+        let status = Status::from_session(self.playback.session.state());
+        if let (View::Player(state), Some(status)) = (&mut self.view, status) {
+            state.player.set_status(status);
+        }
+        self.present_player();
+        match self.playback.session.next_deadline() {
+            Some(at) => {
+                let wait = at.saturating_duration_since(std::time::Instant::now());
+                self.playback.session_timer.start(
+                    slint::TimerMode::SingleShot,
+                    wait + Duration::from_millis(5),
+                    || with_ui(Ui::session_tick),
+                );
+            }
+            None => self.playback.session_timer.stop(),
+        }
+    }
+
+    fn session_tick(&mut self) {
+        let commands = self.playback.session.tick();
+        self.run_commands(commands);
+        self.session_changed();
+    }
+
+    fn now_playing(&self) -> Option<NowPlaying> {
+        let View::Player(state) = &self.view else {
+            return None;
+        };
+        let c = state.snapshot.channel(state.player.channel())?;
+        Some(NowPlaying {
+            name: c.name.clone(),
+            group: state
+                .snapshot
+                .groups
+                .get(c.group as usize)
+                .map(|g| g.name.clone())
+                .unwrap_or_default(),
+            number: Some(c.number),
+            favorite: self
+                .browse
+                .as_ref()
+                .is_some_and(|b| b.browse.is_favorite(&c.key)),
+        })
+    }
+
+    fn present_player(&self) {
+        let (Some(app), View::Player(state)) = (self.window(), &self.view) else {
+            return;
+        };
+        let now = self.now_playing().unwrap_or_default();
+        present::player(&app, &state.player, &now);
+    }
+
+    fn restart_overlay_timer(&mut self) {
+        self.playback
+            .overlay_timer
+            .start(slint::TimerMode::SingleShot, OVERLAY_TIMEOUT, || {
+                with_ui(|ui| ui.player_do(Player::hide_overlay));
+            });
+    }
+
+    /// Applies a player action and carries out what it asks for.
+    pub(super) fn player_do(&mut self, f: impl FnOnce(&mut Player) -> PlayerEffect) {
+        let View::Player(state) = &mut self.view else {
+            return;
+        };
+        match f(&mut state.player) {
+            PlayerEffect::None => {}
+            PlayerEffect::Changed => self.present_player(),
+            PlayerEffect::Play(channel) => self.start_channel(channel),
+            PlayerEffect::Retry => {
+                let commands = self.playback.session.retry();
+                self.run_commands(commands);
+                self.session_changed();
+                self.restart_overlay_timer();
+            }
+            PlayerEffect::OverlayShown => {
+                self.present_player();
+                self.restart_overlay_timer();
+            }
+            PlayerEffect::DigitTyped => {
+                self.present_player();
+                self.restart_overlay_timer();
+                self.playback.digit_timer.start(
+                    slint::TimerMode::SingleShot,
+                    DIGIT_TIMEOUT,
+                    || {
+                        with_ui(|ui| ui.player_do(Player::commit_digits));
+                    },
+                );
+            }
+            PlayerEffect::CommitNumber(number) => {
+                self.playback.digit_timer.stop();
+                self.jump_to_number(number);
+            }
+            PlayerEffect::ToggleFavorite(channel) => {
+                if let Some(c) = state.snapshot.channel(channel) {
+                    let (key, name) = (c.key.clone(), c.name.clone());
+                    self.toggle_favorite(key, &name);
+                    self.present_player();
+                }
+            }
+            PlayerEffect::ToggleFullscreen => self.toggle_fullscreen(),
+            PlayerEffect::Back(channel) => self.leave_player(channel),
+        }
+    }
+
+    /// FR-016: the number is looked up in the playing snapshot, without hidden groups.
+    fn jump_to_number(&mut self, number: u32) {
+        let hidden = self
+            .browse
+            .as_ref()
+            .map(|s| s.browse.hidden().clone())
+            .unwrap_or_default();
+        let View::Player(state) = &mut self.view else {
+            return;
+        };
+        let found = Navigator::new(Arc::clone(&state.snapshot), &hidden).by_number(number);
+        let effect = match found {
+            Some(channel) => {
+                let zap = state
+                    .snapshot
+                    .channel(channel)
+                    .and_then(|c| state.snapshot.groups.get(c.group as usize))
+                    .map(|g| g.channel_range.clone().collect())
+                    .unwrap_or_default();
+                state.player.jump(zap, channel)
+            }
+            None => state.player.not_found_number(number),
+        };
+        self.player_do(|_| effect);
+    }
+
+    pub(super) fn toggle_fullscreen(&self) {
+        if let Some(app) = self.window() {
+            let window = app.window();
+            window.set_fullscreen(!window.is_fullscreen());
+        }
+    }
+
+    /// Stops playback and goes back with `channel` focused (FR-018); pending reconnections are
+    /// cancelled at once (FR-020).
+    fn leave_player(&mut self, channel: u32) {
+        let View::Player(state) = &self.view else {
+            return;
+        };
+        let back_to_search = state.back_to_search;
+        let key = state.snapshot.channel(channel).map(|c| c.key.clone());
+        let commands = self.playback.session.stop();
+        self.run_commands(commands);
+        self.playback.session_timer.stop();
+        self.playback.overlay_timer.stop();
+        self.playback.digit_timer.stop();
+        self.playback.set_video(false);
+        if let Some(app) = self.window()
+            && app.window().is_fullscreen()
+        {
+            app.window().set_fullscreen(false);
+        }
+        self.view = View::Browse;
+        self.set_screen(Screen::Browse);
+        // The browse snapshot may have been refreshed meanwhile: find the channel again.
+        let current = key.and_then(|key| {
+            let state = self.browse.as_ref()?;
+            identity::resolve(state.browse.snapshot(), &key)
+        });
+        if let Some(channel) = current {
+            self.browse_select(|b| b.return_to(channel));
+        } else {
+            self.browse_select(|_| tolocha_ui::controllers::browse::BrowseEffect::Changed);
+        }
+        if back_to_search {
+            self.open_search();
+        }
+    }
+
+    /// Stops playback without leaving the current view (the playlist was deleted or replaced).
+    pub(super) fn stop_playback(&mut self) {
+        if let View::Player(state) = &self.view {
+            let channel = state.player.channel();
+            self.leave_player(channel);
+        }
+    }
+
+    /// Whether the player's error panel has the arrow keys.
+    pub(super) fn player_error_shown(&self) -> bool {
+        matches!(&self.view, View::Player(state) if state.player.error_shown())
+    }
+}
+
+/// Connects the player view's pointer callbacks.
+pub(super) fn connect(app: &AppWindow) {
+    let bridge = app.global::<PlayerBridge>();
+    bridge.on_clicked(|| with_ui(|ui| ui.player_do(Player::toggle_overlay)));
+    bridge.on_double_clicked(|| with_ui(|ui| ui.toggle_fullscreen()));
+    bridge.on_wheel(|down| with_ui(|ui| ui.player_do(|p| p.step(if down { 1 } else { -1 }))));
+    bridge.on_retry(|| with_ui(|ui| ui.player_do(|_| PlayerEffect::Retry)));
+    bridge.on_next(|| with_ui(|ui| ui.player_do(|p| p.step(1))));
+    bridge.on_back(|| {
+        with_ui(|ui| ui.player_do(|p| PlayerEffect::Back(p.channel())));
+    });
+}

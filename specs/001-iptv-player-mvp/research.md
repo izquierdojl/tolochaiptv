@@ -318,6 +318,19 @@ confirmar con un prototipo en la primera fase de implementación antes de constr
 | S-3 | `hwdec=mediacodec` sin copia en el contexto EGL de Slint/Skia | `hwdec-current=mediacodec`; si no, `mediacodec-copy` dentro del presupuesto de memoria | Android TV box 2 GB |
 | S-4 | Compilación cruzada de `ureq`/rustls (`aws-lc-rs`), `keyring` y `blake3` con el NDK; importación por SAF con `TolochaActivity` y JNI | APK que importa un archivo con el selector, descarga una lista HTTPS, guarda un secreto y abre el teclado del sistema al enfocar un campo de texto (si no lo abre, se adopta el teclado propio de R-03) | Android TV |
 
+### Resultados (2026-12-20)
+
+- **S-1, Linux (parcial)**: validado sobre la propia aplicación, sin ejemplo desechable, en KDE
+  Plasma con XWayland (X11) y Wayland nativo, con el renderizador FemtoVG. El vídeo se dibuja en
+  `BeforeRendering` sobre el framebuffer que Slint deja enlazado; la interfaz semitransparente se
+  compone encima sin artefactos. Se guarda y restaura el estado GL alrededor de
+  `mpv_render_context_render`. Primer fotograma en 50–190 ms con MPEG-TS y HLS locales 720p;
+  `hwdec-current=vaapi-copy` en Wayland. Captura de comprobación: `TOLOCHA_VIDEO_CAPTURE` (solo
+  en compilaciones de depuración). **Hallazgo**: si el primer `loadfile` llega antes de crear el
+  contexto de render, mpv inicializa `vo=libmpv` sin contexto y reproduce sin imagen; la capa de
+  vídeo retiene el arranque hasta `RenderingSetup` (`VideoLayer::when_ready`). Pendiente: medir
+  60 fps de interfaz con 1080p y la plataforma Android TV.
+
 ## Decisiones que se apartan de la descripción técnica aportada
 
 1. **Identidad de canal**: la descripción técnica decía "tvg-id o nombre normalizado + grupo". Se

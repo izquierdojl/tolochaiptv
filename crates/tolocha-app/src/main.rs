@@ -25,6 +25,8 @@ struct Args {
     open_form: bool,
     search: Option<String>,
     screen: Option<String>,
+    add: Option<String>,
+    play: Option<u32>,
 }
 
 fn parse_args(mut args: impl Iterator<Item = std::ffi::OsString>) -> Result<Args, String> {
@@ -46,6 +48,18 @@ fn parse_args(mut args: impl Iterator<Item = std::ffi::OsString>) -> Result<Args
             Some("--screen") if cfg!(debug_assertions) => {
                 let screen = args.next().ok_or("--screen needs playlists or settings")?;
                 parsed.screen = Some(screen.to_string_lossy().into_owned());
+            }
+            Some("--add") if cfg!(debug_assertions) => {
+                let url = args.next().ok_or("--add needs a playlist URL")?;
+                parsed.add = Some(url.to_string_lossy().into_owned());
+            }
+            Some("--play") if cfg!(debug_assertions) => {
+                let number = args.next().ok_or("--play needs a channel number")?;
+                let number = number
+                    .to_string_lossy()
+                    .parse()
+                    .map_err(|_| "--play needs a number")?;
+                parsed.play = Some(number);
             }
             Some("--help" | "-h") => return Err(USAGE.to_owned()),
             _ => return Err(format!("unknown argument {arg:?}\n{USAGE}")),
@@ -91,6 +105,19 @@ fn start(dirs: &platform::Dirs, args: Args) -> Result<(), String> {
         Arc::new(tolocha_net::UreqFetcher::for_playlists()),
         Arc::new(app::SystemClock),
     );
+    if let Some(url) = &args.add {
+        // Debug builds only: add a playlist before the window opens (validation scripts).
+        let source = tolocha_core::model::PlaylistSource::from_url(
+            tolocha_core::redact::SecretUrl::new(url.as_str()),
+        );
+        library
+            .add(
+                tolocha_core::library::NewPlaylist::new(source),
+                &tolocha_core::ports::CancelToken::new(),
+                &mut |_| {},
+            )
+            .map_err(|e| format!("could not add the playlist: {e}"))?;
+    }
     let settings = store
         .settings()
         .map_err(|e| format!("could not read settings: {e}"))?;
@@ -109,6 +136,32 @@ fn start(dirs: &platform::Dirs, args: Args) -> Result<(), String> {
             open_form: args.open_form,
             search: args.search,
             screen: args.screen,
+            play: args.play,
         },
+        playback_engine(),
     )
+}
+
+/// The libmpv engine and its video surface; without it the app still browses (FR-021).
+#[cfg(not(target_os = "windows"))]
+fn playback_engine() -> Option<app::Engine> {
+    use tolocha_player::mpv::MpvEngine;
+    match MpvEngine::new() {
+        Ok(engine) => {
+            let factory = engine.surface_factory();
+            Some(app::Engine {
+                engine: Box::new(engine),
+                surface: Box::new(move |on_update| Box::new(factory(on_update))),
+            })
+        }
+        Err(err) => {
+            log::error!("playback unavailable: {err}");
+            None
+        }
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn playback_engine() -> Option<app::Engine> {
+    None
 }

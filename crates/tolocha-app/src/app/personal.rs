@@ -116,28 +116,18 @@ impl Ui {
         present::browse(&app, &state.browse, &state.name);
     }
 
-    /// Plays a channel. Until the player engine arrives (T072), a request counts as played, so
-    /// the history can be used; then `PlaybackEvent::Played` will call `on_played` instead.
-    pub(super) fn play(&mut self, channel: u32) {
-        log::info!("play channel #{channel} requested");
-        self.on_played(channel);
-    }
-
-    /// Records a played channel in the history (FR-030).
-    fn on_played(&mut self, channel: u32) {
+    /// Records a played channel in the history (FR-030): the session reports it once the first
+    /// frame is shown (`PlaybackEvent::Played`).
+    pub(super) fn on_played(&mut self, key: ChannelKey, name: &str) {
         let Some(state) = self.browse.as_mut() else {
             return;
         };
-        let Some(c) = state.browse.snapshot().channel(channel) else {
-            return;
-        };
-        let (key, name) = (c.key.clone(), c.name.clone());
         let now = SystemClock.now();
-        state.history.record(key.clone(), &name, now);
+        state.history.record(key.clone(), name, now);
         if let Err(err) = self
             .services
             .store
-            .record_play(state.playlist, &key, &name, now)
+            .record_play(state.playlist, &key, name, now)
         {
             log::warn!("could not save history: {err}");
         }

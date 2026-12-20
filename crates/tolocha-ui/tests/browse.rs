@@ -385,3 +385,42 @@ fn hiding_groups_rebuilds_the_list() {
     b.set_hidden(["deportes".to_owned(), "noticias".to_owned()].into());
     assert_eq!(names(&b), [""]);
 }
+
+fn index(b: &Browse, name: &str) -> u32 {
+    entry(b, name).channel.unwrap()
+}
+
+#[test]
+fn player_zaps_through_the_selected_group_and_returns_to_it() {
+    let mut b = browse(false);
+    let (n1, n2, d1) = (index(&b, "N1"), index(&b, "N2"), index(&b, "D1"));
+    assert_eq!(b.zap_list(), [n1, n2], "Noticias");
+    assert_eq!(b.group_channels(d1), [d1]);
+    assert_eq!(
+        b.by_number(index(&b, "D1") + 1),
+        Some(d1),
+        "position number"
+    );
+    assert_eq!(b.by_number(999), None);
+
+    // From the favorites group, zapping skips unavailable entries.
+    b.set_specials(
+        vec![entry(&b, "D1"), gone("Viejo"), entry(&b, "N1")],
+        vec![],
+    );
+    b.select_group(0);
+    assert_eq!(b.zap_list(), [d1, n1]);
+    assert_eq!(b.return_to(n1), BrowseEffect::Changed);
+    assert_eq!(b.channel_index(), 2, "stays in favorites");
+    assert_eq!(b.column(), Column::Channels);
+    assert_eq!(
+        b.return_to(n2),
+        BrowseEffect::GroupChanged,
+        "not a favorite"
+    );
+    assert_eq!(row_names(&b), ["N1", "N2"]);
+    assert_eq!(b.channel_index(), 1);
+
+    b.set_hidden(["deportes".to_owned()].into());
+    assert_eq!(b.by_number(index(&b, "D1") + 1), None, "hidden group");
+}

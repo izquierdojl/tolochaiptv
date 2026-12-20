@@ -415,3 +415,79 @@ msgstr "Oculto"
 msgctxt "SettingsView"
 msgid "Visible"
 msgstr "Visible"
+
+msgctxt "PlayerView"
+msgid "Back"
+msgstr "Volver"
+
+msgctxt "PlayerView"
+msgid "Error"
+msgstr "Error"
+
+msgctxt "PlayerView"
+msgid "Favorite"
+msgstr "Favorito"
+
+msgctxt "PlayerView"
+msgid "Internal player error."
+msgstr "Error interno del reproductor."
+
+msgctxt "PlayerView"
+msgid "Loading…"
+msgstr "Cargando…"
+
+msgctxt "PlayerView"
+msgid "Next channel"
+msgstr "Siguiente canal"
+
+msgctxt "PlayerView"
+msgid "No channel {}"
+msgstr "No existe el canal {}"
+
+msgctxt "PlayerView"
+msgid "No picture arrived within 10 seconds."
+msgstr "No llegó imagen en 10 segundos."
+
+msgctxt "PlayerView"
+msgid "Playing"
+msgstr "Reproduciendo"
+
+msgctxt "PlayerView"
+msgid "Reconnecting… ({}/3)"
+msgstr "Reconectando… ({}/3)"
+
+msgctxt "PlayerView"
+msgid "Retry"
+msgstr "Reintentar"
+
+msgctxt "PlayerView"
+msgid "The channel could not be played"
+msgstr "No se pudo reproducir el canal"
+
+msgctxt "PlayerView"
+msgid "The channel did not start"
+msgstr "El canal no arrancó"
+
+msgctxt "PlayerView"
+msgid "The server answered with error {}."
+msgstr "El servidor respondió con el error {}."
+
+msgctxt "PlayerView"
+msgid "The server did not answer or the connection was lost."
+msgstr "El servidor no respondió o se perdió la conexión."
+
+msgctxt "PlayerView"
+msgid "The stream could not be decoded."
+msgstr "No se pudo descodificar el stream."
+
+msgctxt "PlayerView"
+msgid "This app cannot play this kind of stream (only HTTP, HLS and MPEG-TS)."
+msgstr "Este tipo de stream no se puede reproducir (solo HTTP, HLS y MPEG-TS)."
+
+msgctxt "PlayerView"
+msgid "Ungrouped"
+msgstr "Sin grupo"
+
+msgctxt "PlayerView"
+msgid "Unsupported format"
+msgstr "Formato no soportado"

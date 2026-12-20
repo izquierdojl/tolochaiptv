@@ -295,3 +295,63 @@ pub fn settings(app: &AppWindow, view: &SettingsView, playlist_name: &str) {
         SettingsItem::Group(i) => i32::try_from(i + 2).unwrap_or(0),
     });
 }
+
+/// What the player overlay says about the channel being played.
+#[derive(Debug, Clone, Default)]
+pub struct NowPlaying {
+    pub name: String,
+    pub group: String,
+    /// data-model.md Channel.number.
+    pub number: Option<u32>,
+    pub favorite: bool,
+}
+
+/// Shows the player state.
+pub fn player(app: &AppWindow, player: &crate::controllers::player::Player, now: &NowPlaying) {
+    use crate::controllers::player::{ErrorButton, Status};
+    use crate::{FailKind, PlayerBridge, PlayerStatus};
+    use tolocha_core::playback::FailReason;
+
+    let bridge = app.global::<PlayerBridge>();
+    bridge.set_channel_name(now.name.as_str().into());
+    bridge.set_group_name(now.group.as_str().into());
+    bridge.set_number(now.number.and_then(|n| i32::try_from(n).ok()).unwrap_or(0));
+    bridge.set_favorite(now.favorite);
+    let (status, attempt, fail, code) = match player.status() {
+        Status::Loading => (PlayerStatus::Loading, 0, FailKind::Internal, 0),
+        Status::Playing => (PlayerStatus::Playing, 0, FailKind::Internal, 0),
+        Status::Reconnecting { attempt } => (
+            PlayerStatus::Reconnecting,
+            i32::from(attempt),
+            FailKind::Internal,
+            0,
+        ),
+        Status::Failed(reason) => {
+            let (fail, code) = match reason {
+                FailReason::Timeout => (FailKind::Timeout, 0),
+                FailReason::Network => (FailKind::Network, 0),
+                FailReason::Http(code) => (FailKind::Http, i32::from(code)),
+                FailReason::Decode => (FailKind::Decode, 0),
+                FailReason::UnsupportedFormat => (FailKind::Unsupported, 0),
+                FailReason::Internal => (FailKind::Internal, 0),
+            };
+            (PlayerStatus::Failed, 0, fail, code)
+        }
+    };
+    bridge.set_status(status);
+    bridge.set_attempt(attempt);
+    bridge.set_fail(fail);
+    bridge.set_http_code(code);
+    bridge.set_overlay(player.overlay());
+    bridge.set_digits(player.digits().into());
+    bridge.set_not_found(
+        player
+            .not_found()
+            .and_then(|n| i32::try_from(n).ok())
+            .unwrap_or(0),
+    );
+    bridge.set_error_focus(match player.error_focus() {
+        Some(ErrorButton::Next) => 1,
+        _ => 0,
+    });
+}

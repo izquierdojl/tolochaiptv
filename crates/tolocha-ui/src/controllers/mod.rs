@@ -5,6 +5,7 @@ pub mod browse;
 pub mod confirm;
 pub mod context_menu;
 pub mod notifications;
+pub mod player;
 pub mod playlist_form;
 pub mod playlists;
 pub mod search;

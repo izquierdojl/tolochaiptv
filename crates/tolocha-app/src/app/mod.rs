@@ -40,7 +40,9 @@ use crate::search_worker::{SearchRequest, SearchWorker};
 
 mod manage;
 mod personal;
+mod player;
 use crate::workers::Workers;
+pub use player::Engine;
 
 /// Report progress to the UI at most every this many bytes.
 const PROGRESS_STEP: u64 = 256 * 1024;
@@ -90,6 +92,8 @@ pub struct Options {
     pub search: Option<String>,
     /// Debug builds only: open "playlists" or "settings" at start-up.
     pub screen: Option<String>,
+    /// Debug builds only: play the channel with this number at start-up.
+    pub play: Option<u32>,
 }
 
 enum View {
@@ -105,6 +109,7 @@ enum View {
     Search(SearchView),
     Playlists(PlaylistsView),
     Settings(SettingsView),
+    Player(Box<player::PlayerState>),
 }
 
 /// A two-button confirmation waiting for an answer.
@@ -139,6 +144,7 @@ struct Ui {
     scheduler: RefreshScheduler,
     /// Playlists being refreshed in the background.
     refreshing: std::collections::HashSet<PlaylistId>,
+    playback: player::Playback,
 }
 
 thread_local! {
@@ -164,8 +170,14 @@ fn post(f: impl FnOnce(&mut Ui) + Send + 'static) {
     }
 }
 
-pub fn run(services: Services, settings: Settings, options: Options) -> Result<(), String> {
+pub fn run(
+    services: Services,
+    settings: Settings,
+    options: Options,
+    engine: Option<Engine>,
+) -> Result<(), String> {
     let app = AppWindow::new().map_err(|e| e.to_string())?;
+    let playback = player::Playback::new(&app, engine);
     if let Err(err) = slint::select_bundled_translation(settings.language.code()) {
         log::warn!("translation not selected: {err:?}");
     }
@@ -183,16 +195,30 @@ pub fn run(services: Services, settings: Settings, options: Options) -> Result<(
         confirm: None,
         scheduler: RefreshScheduler::new(Arc::new(SystemClock)),
         refreshing: std::collections::HashSet::new(),
+        playback,
     }));
     UI.with(|cell| *cell.borrow_mut() = Some(Rc::clone(&ui)));
 
     connect(&app);
+    player::connect(&app);
     with_ui(Ui::start);
     with_ui(Ui::check_refreshes);
     match options.screen.as_deref() {
         Some("playlists") => with_ui(Ui::open_playlists),
         Some("settings") => with_ui(Ui::open_settings),
         _ => {}
+    }
+    if let Some(number) = options.play {
+        with_ui(|ui| {
+            let channel = ui.browse.as_ref().and_then(|s| s.browse.by_number(number));
+            match channel {
+                Some(channel) => {
+                    ui.browse_select(|b| b.reveal(channel));
+                    ui.play(channel);
+                }
+                None => log::warn!("--play: no channel {number}"),
+            }
+        });
     }
     if options.open_form {
         with_ui(Ui::open_form);
@@ -608,6 +634,7 @@ impl Ui {
         let context = match &self.view {
             View::Form { form, .. } if form.text_focused() => InputContext::TextInput,
             View::Search(search) if search.text_focused() => InputContext::TextInput,
+            View::Player(_) if !self.player_error_shown() => InputContext::Playback,
             View::Browse if self.browse.as_ref().is_some_and(|s| s.browse.moving()) => {
                 InputContext::Moving
             }
@@ -640,6 +667,10 @@ impl Ui {
             }
             View::Settings(_) => {
                 self.settings_do(|v| v.apply(action));
+                true
+            }
+            View::Player(_) => {
+                self.player_do(|p| p.apply(action));
                 true
             }
             View::Search(_) => {
