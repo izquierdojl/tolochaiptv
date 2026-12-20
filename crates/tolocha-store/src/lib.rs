@@ -2,4 +2,5 @@
 #![forbid(unsafe_code)]
 
 pub mod db;
+pub mod snapshot;
 pub mod store;

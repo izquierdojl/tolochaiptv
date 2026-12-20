@@ -13,6 +13,7 @@ publish = false
 testing = []
 
 [dependencies]
+blake3.workspace = true
 encoding_rs.workspace = true
 serde.workspace = true
 thiserror.workspace = true

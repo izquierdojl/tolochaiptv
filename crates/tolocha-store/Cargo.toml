@@ -9,6 +9,8 @@ repository.workspace = true
 publish = false
 
 [dependencies]
+blake3.workspace = true
+postcard.workspace = true
 rusqlite.workspace = true
 thiserror.workspace = true
 tolocha-core.workspace = true

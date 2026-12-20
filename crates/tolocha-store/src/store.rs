@@ -373,17 +373,15 @@ impl Store for SqliteStore {
         }
     }
 
-    fn load_snapshot(&self, _id: PlaylistId) -> Result<Option<PlaylistSnapshot>, StoreError> {
-        // Implemented with postcard in T052 (US1).
-        Err(StoreError::Io("snapshots are not implemented yet".into()))
+    fn load_snapshot(&self, id: PlaylistId) -> Result<Option<PlaylistSnapshot>, StoreError> {
+        crate::snapshot::read(&snapshot_path(&self.dir, id))
+            .map_err(|e| StoreError::Io(e.kind().to_string()))
     }
 
-    fn save_snapshot(
-        &self,
-        _id: PlaylistId,
-        _snapshot: &PlaylistSnapshot,
-    ) -> Result<(), StoreError> {
-        Err(StoreError::Io("snapshots are not implemented yet".into()))
+    fn save_snapshot(&self, id: PlaylistId, snapshot: &PlaylistSnapshot) -> Result<(), StoreError> {
+        let bytes = crate::snapshot::encode(snapshot)?;
+        crate::snapshot::write_atomic(&snapshot_path(&self.dir, id), &bytes)
+            .map_err(|e| StoreError::Io(e.kind().to_string()))
     }
 
     fn favorites(&self, id: PlaylistId) -> Result<Vec<Favorite>, StoreError> {

@@ -5,6 +5,7 @@
 #![forbid(unsafe_code)]
 
 pub mod identity;
+pub mod library;
 pub mod m3u;
 pub mod model;
 pub mod normalize;
