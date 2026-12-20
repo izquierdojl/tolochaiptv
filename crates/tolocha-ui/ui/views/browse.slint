@@ -1,0 +1,141 @@
+// Groups → Channels navigation (FR-011, FR-012). TV and desktop: two columns; compact: one
+// screen at a time. Lists are virtualized (research.md R-03).
+import { ListView } from "std-widgets.slint";
+import { Theme } from "../theme.slint";
+import { FocusRow } from "../components/focus_row.slint";
+import { ChannelRow, ChannelItem } from "../components/channel_row.slint";
+import { TopBar } from "../components/top_bar.slint";
+import { FocusButton } from "../components/focus_button.slint";
+
+export struct GroupItem {
+    name: string,
+    count: int,
+    ungrouped: bool,
+}
+
+export enum BrowseColumn { top-bar, groups, channels }
+
+export global BrowseBridge {
+    in property <string> playlist-name;
+    in property <[GroupItem]> groups;
+    in property <[ChannelItem]> channels;
+    in property <int> group-index;
+    in property <int> channel-index;
+    in property <BrowseColumn> column: BrowseColumn.channels;
+    in property <int> top-item;
+    in property <bool> compact;
+    in property <bool> showing-channels;
+
+    callback group-clicked(index: int);
+    callback channel-clicked(index: int);
+    callback add-playlist();
+    callback back();
+}
+
+export component BrowseView inherits Rectangle {
+    background: Theme.surface;
+
+    property <int> group-index: BrowseBridge.group-index;
+    property <int> channel-index: BrowseBridge.channel-index;
+    property <length> gap: 2 * Theme.spacing;
+    property <bool> show-groups: !BrowseBridge.compact || !BrowseBridge.showing-channels;
+    property <bool> show-channels: !BrowseBridge.compact || BrowseBridge.showing-channels;
+
+    changed group-index => { groups-list.ensure-row-visible(root.group-index, ScrollBehavior.instant); }
+    changed channel-index => { channels-list.ensure-row-visible(root.channel-index, ScrollBehavior.instant); }
+
+    function group-label(g: GroupItem) -> string {
+        return g.ungrouped ? @tr("Ungrouped") : g.name;
+    }
+
+    bar := TopBar {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        subtitle: BrowseBridge.playlist-name;
+        focused-item: BrowseBridge.column == BrowseColumn.top-bar ? BrowseBridge.top-item : -1;
+        add-playlist => { BrowseBridge.add-playlist(); }
+    }
+
+    content := Rectangle {
+        x: root.gap;
+        y: bar.height + root.gap;
+        width: parent.width - 2 * root.gap;
+        height: parent.height - bar.height - 2 * root.gap;
+
+        groups-panel := Rectangle {
+            x: 0;
+            width: !root.show-groups ? 0px : (BrowseBridge.compact ? parent.width : min(parent.width * 0.32, Theme.tv ? 560px : 320px));
+            visible: root.show-groups;
+            background: Theme.surface-raised;
+            border-radius: Theme.radius-card;
+
+            groups-list := ListView {
+                x: Theme.spacing;
+                y: Theme.spacing;
+                width: parent.width - 2 * Theme.spacing;
+                height: parent.height - 2 * Theme.spacing;
+                for group[i] in BrowseBridge.groups: FocusRow {
+                    focused: BrowseBridge.column == BrowseColumn.groups && i == root.group-index;
+                    selected: i == root.group-index;
+                    clicked => { BrowseBridge.group-clicked(i); }
+                    HorizontalLayout {
+                        padding-left: 1.5 * Theme.spacing;
+                        padding-right: 1.5 * Theme.spacing;
+                        spacing: Theme.spacing;
+                        Text {
+                            horizontal-stretch: 1;
+                            text: root.group-label(group);
+                            color: Theme.foreground;
+                            font-size: Theme.font-channel;
+                            font-weight: i == root.group-index ? Theme.weight-strong : Theme.weight-regular;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                        Text {
+                            text: group.count;
+                            color: Theme.muted;
+                            font-size: Theme.font-secondary;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+            }
+        }
+
+        channels-panel := Rectangle {
+            x: BrowseBridge.compact ? 0px : groups-panel.width + root.gap;
+            width: !root.show-channels ? 0px : parent.width - self.x;
+            visible: root.show-channels;
+
+            if BrowseBridge.compact: back-row := HorizontalLayout {
+                y: 0;
+                height: Theme.touch-min;
+                spacing: Theme.spacing;
+                FocusButton {
+                    text: "‹ " + @tr("Groups");
+                    clicked => { BrowseBridge.back(); }
+                }
+                Text {
+                    text: BrowseBridge.group-index >= 0 && BrowseBridge.group-index < BrowseBridge.groups.length
+                        ? root.group-label(BrowseBridge.groups[BrowseBridge.group-index]) : "";
+                    color: Theme.foreground;
+                    font-size: Theme.font-title;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+            }
+
+            channels-list := ListView {
+                y: BrowseBridge.compact ? Theme.touch-min + Theme.spacing : 0px;
+                height: parent.height - self.y;
+                for channel[i] in BrowseBridge.channels: ChannelRow {
+                    item: channel;
+                    focused: BrowseBridge.column == BrowseColumn.channels && i == root.channel-index;
+                    selected: i == root.channel-index;
+                    clicked => { BrowseBridge.channel-clicked(i); }
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,149 @@
+//! Copies controller state into the Slint globals. The views hold no state of their own.
+
+use std::rc::Rc;
+
+use slint::{ComponentHandle, ModelRc};
+
+use crate::controllers::browse::{Browse, Column};
+use crate::controllers::notifications::Notice;
+use crate::controllers::playlist_form::{Field, FormError, FormState, PlaylistForm, SourceKind};
+use crate::models::{ChannelsModel, GroupsModel};
+use crate::{
+    AppState, AppWindow, BrowseBridge, BrowseColumn, DialogKind, FormBridge, FormErrorKind,
+    FormField, ToastKind,
+};
+
+/// Updates the form view. `with_text` also overwrites the text fields (when the form opens);
+/// otherwise they keep what the user is typing.
+pub fn form(app: &AppWindow, form: &PlaylistForm, with_text: bool) {
+    let bridge = app.global::<FormBridge>();
+    if with_text {
+        bridge.set_url(form.url().into());
+        bridge.set_name(form.name().into());
+        bridge.set_user_agent(form.user_agent().into());
+        bridge.set_referrer(form.referrer().into());
+    }
+    bridge.set_file_mode(form.kind() == SourceKind::File);
+    bridge.set_picked_name(
+        form.picked()
+            .map(crate::file_picker::PickedFile::display_name)
+            .unwrap_or_default()
+            .into(),
+    );
+    bridge.set_name_placeholder(form.proposed_name().unwrap_or_default().into());
+    let (loading, bytes) = match form.state() {
+        FormState::Editing => (false, 0),
+        FormState::Loading { bytes } => (true, bytes),
+    };
+    bridge.set_loading(loading);
+    bridge.set_loaded_kib(i32::try_from(bytes / 1024).unwrap_or(i32::MAX));
+    let (error, status) = form_error(form.error());
+    bridge.set_error(error);
+    bridge.set_http_status(i32::from(status));
+    bridge.set_focused(match form.focused() {
+        Field::Kind => FormField::Kind,
+        Field::Source => FormField::Source,
+        Field::Name => FormField::Name,
+        Field::UserAgent => FormField::UserAgent,
+        Field::Referrer => FormField::Referrer,
+        Field::Cancel => FormField::Cancel,
+        Field::Save => FormField::Save,
+    });
+}
+
+fn form_error(error: Option<FormError>) -> (FormErrorKind, u16) {
+    let Some(error) = error else {
+        return (FormErrorKind::None, 0);
+    };
+    let kind = match error {
+        FormError::MissingUrl => FormErrorKind::MissingUrl,
+        FormError::InvalidUrl => FormErrorKind::InvalidUrl,
+        FormError::MissingFile => FormErrorKind::MissingFile,
+        FormError::NameTooLong => FormErrorKind::NameTooLong,
+        FormError::DuplicateName => FormErrorKind::DuplicateName,
+        FormError::Unreachable => FormErrorKind::Unreachable,
+        FormError::Timeout => FormErrorKind::Timeout,
+        FormError::HttpStatus(code) => return (FormErrorKind::HttpStatus, code),
+        FormError::NotM3u => FormErrorKind::NotM3u,
+        FormError::LooksLikeStream => FormErrorKind::LooksLikeStream,
+        FormError::Empty => FormErrorKind::Empty,
+        FormError::Unreadable => FormErrorKind::Unreadable,
+        FormError::Storage => FormErrorKind::Storage,
+    };
+    (kind, 0)
+}
+
+/// Models of the browse view, created once per window and refilled on every change.
+#[derive(Debug, Clone)]
+pub struct BrowseModels {
+    pub groups: Rc<GroupsModel>,
+    pub channels: Rc<ChannelsModel>,
+}
+
+impl BrowseModels {
+    pub fn install(app: &AppWindow, browse: &Browse) -> Self {
+        let models = Self {
+            groups: Rc::new(GroupsModel::new(
+                browse.snapshot().clone(),
+                browse.visible_groups().to_vec(),
+            )),
+            channels: Rc::new(ChannelsModel::new(
+                browse.snapshot().clone(),
+                browse.channel_range(),
+            )),
+        };
+        let bridge = app.global::<BrowseBridge>();
+        bridge.set_groups(ModelRc::from(models.groups.clone()));
+        bridge.set_channels(ModelRc::from(models.channels.clone()));
+        models
+    }
+
+    /// Refills both models (new snapshot).
+    pub fn reload(&self, browse: &Browse) {
+        self.groups
+            .set(browse.snapshot().clone(), browse.visible_groups().to_vec());
+        self.group_changed(browse);
+    }
+
+    /// Refills the channels of the selected group.
+    pub fn group_changed(&self, browse: &Browse) {
+        self.channels
+            .set(browse.snapshot().clone(), browse.channel_range());
+    }
+}
+
+/// Updates focus and selection of the browse view.
+pub fn browse(app: &AppWindow, browse: &Browse, playlist_name: &str) {
+    let bridge = app.global::<BrowseBridge>();
+    bridge.set_playlist_name(playlist_name.into());
+    bridge.set_group_index(i32::try_from(browse.group_index()).unwrap_or(0));
+    bridge.set_channel_index(i32::try_from(browse.channel_index()).unwrap_or(0));
+    bridge.set_column(match browse.column() {
+        Column::TopBar => BrowseColumn::TopBar,
+        Column::Groups => BrowseColumn::Groups,
+        Column::Channels => BrowseColumn::Channels,
+    });
+    bridge.set_top_item(0);
+    bridge.set_compact(browse.compact());
+    bridge.set_showing_channels(browse.showing_channels());
+}
+
+/// Shows a notice, or hides both kinds with `None`.
+pub fn notice(app: &AppWindow, notice: Option<Notice>) {
+    let state = app.global::<AppState>();
+    let (toast, count, dialog) = match notice {
+        None => (ToastKind::None, 0, DialogKind::None),
+        Some(Notice::SkippedEntries(n)) => (
+            ToastKind::SkippedEntries,
+            i32::try_from(n).unwrap_or(i32::MAX),
+            DialogKind::None,
+        ),
+        Some(Notice::RefreshFailed) => (ToastKind::RefreshFailed, 0, DialogKind::None),
+        Some(Notice::InsecureSecretStorage) => {
+            (ToastKind::None, 0, DialogKind::InsecureSecretStorage)
+        }
+    };
+    state.set_toast(toast);
+    state.set_toast_count(count);
+    state.set_dialog(dialog);
+}

@@ -1,6 +1,164 @@
-# English: source strings are English, so entries only appear here when wording differs.
+# English: source strings are English; every entry repeats them so tests/i18n.rs can check coverage.
 msgid ""
 msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Language: en\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgctxt "AppWindow"
+msgid "TolochaIPTV"
+msgstr "TolochaIPTV"
+
+msgctxt "AppWindow"
+msgid "{n} invalid entry was ignored"
+msgid_plural "{n} invalid entries were ignored"
+msgstr[0] "{n} invalid entry was ignored"
+msgstr[1] "{n} invalid entries were ignored"
+
+msgctxt "AppWindow"
+msgid "The playlist could not be updated; showing the saved copy."
+msgstr "The playlist could not be updated; showing the saved copy."
+
+msgctxt "AppWindow"
+msgid "No secure keyring available"
+msgstr "No secure keyring available"
+
+msgctxt "AppWindow"
+msgid "This system has no keyring, so the playlist address with its credentials is stored in a file that only your user can read."
+msgstr "This system has no keyring, so the playlist address with its credentials is stored in a file that only your user can read."
+
+msgctxt "AppWindow"
+msgid "Understood"
+msgstr "Understood"
+
+msgctxt "TopBar"
+msgid "Add playlist"
+msgstr "Add playlist"
+
+msgctxt "WelcomeView"
+msgid "Welcome to TolochaIPTV"
+msgstr "Welcome to TolochaIPTV"
+
+msgctxt "WelcomeView"
+msgid "Add an M3U playlist from a URL or a file to start watching your channels."
+msgstr "Add an M3U playlist from a URL or a file to start watching your channels."
+
+msgctxt "WelcomeView"
+msgid "Add playlist"
+msgstr "Add playlist"
+
+msgctxt "PlaylistFormView"
+msgid "Enter the address of the playlist."
+msgstr "Enter the address of the playlist."
+
+msgctxt "PlaylistFormView"
+msgid "The address must start with http:// or https://."
+msgstr "The address must start with http:// or https://."
+
+msgctxt "PlaylistFormView"
+msgid "Choose a playlist file."
+msgstr "Choose a playlist file."
+
+msgctxt "PlaylistFormView"
+msgid "The name can have at most 80 characters."
+msgstr "The name can have at most 80 characters."
+
+msgctxt "PlaylistFormView"
+msgid "There is already a playlist with that name."
+msgstr "There is already a playlist with that name."
+
+msgctxt "PlaylistFormView"
+msgid "The playlist could not be reached. Check the address and your connection."
+msgstr "The playlist could not be reached. Check the address and your connection."
+
+msgctxt "PlaylistFormView"
+msgid "The server took too long to answer."
+msgstr "The server took too long to answer."
+
+msgctxt "PlaylistFormView"
+msgid "The server answered with error {}."
+msgstr "The server answered with error {}."
+
+msgctxt "PlaylistFormView"
+msgid "The content is not an M3U playlist."
+msgstr "The content is not an M3U playlist."
+
+msgctxt "PlaylistFormView"
+msgid "This address is a single stream, not a channel list."
+msgstr "This address is a single stream, not a channel list."
+
+msgctxt "PlaylistFormView"
+msgid "The playlist has no channels."
+msgstr "The playlist has no channels."
+
+msgctxt "PlaylistFormView"
+msgid "The file could not be read."
+msgstr "The file could not be read."
+
+msgctxt "PlaylistFormView"
+msgid "The playlist could not be saved on this device."
+msgstr "The playlist could not be saved on this device."
+
+msgctxt "PlaylistFormView"
+msgid "Add playlist"
+msgstr "Add playlist"
+
+msgctxt "PlaylistFormView"
+msgid "Address (URL)"
+msgstr "Address (URL)"
+
+msgctxt "PlaylistFormView"
+msgid "File"
+msgstr "File"
+
+msgctxt "PlaylistFormView"
+msgid "Playlist address"
+msgstr "Playlist address"
+
+msgctxt "PlaylistFormView"
+msgid "Playlist file"
+msgstr "Playlist file"
+
+msgctxt "PlaylistFormView"
+msgid "Choose file…"
+msgstr "Choose file…"
+
+msgctxt "PlaylistFormView"
+msgid "No file chosen"
+msgstr "No file chosen"
+
+msgctxt "PlaylistFormView"
+msgid "Name (optional)"
+msgstr "Name (optional)"
+
+msgctxt "PlaylistFormView"
+msgid "User-Agent (optional)"
+msgstr "User-Agent (optional)"
+
+msgctxt "PlaylistFormView"
+msgid "Referer (optional)"
+msgstr "Referer (optional)"
+
+msgctxt "PlaylistFormView"
+msgid "Cancel"
+msgstr "Cancel"
+
+msgctxt "PlaylistFormView"
+msgid "Save"
+msgstr "Save"
+
+msgctxt "PlaylistFormView"
+msgid "Loading playlist…"
+msgstr "Loading playlist…"
+
+msgctxt "PlaylistFormView"
+msgid "{} KB received"
+msgstr "{} KB received"
+
+msgctxt "BrowseView"
+msgid "Ungrouped"
+msgstr "Ungrouped"
+
+msgctxt "BrowseView"
+msgid "Groups"
+msgstr "Groups"

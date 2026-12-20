@@ -1,0 +1,6 @@
+//! View controllers: plain state machines driven by [`crate::input::Action`]s and service
+//! results, independent of Slint so they can be tested without a window.
+
+pub mod browse;
+pub mod notifications;
+pub mod playlist_form;

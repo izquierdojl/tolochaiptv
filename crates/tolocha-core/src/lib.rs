@@ -8,6 +8,7 @@ pub mod identity;
 pub mod library;
 pub mod m3u;
 pub mod model;
+pub mod monogram;
 pub mod normalize;
 pub mod ports;
 pub mod redact;

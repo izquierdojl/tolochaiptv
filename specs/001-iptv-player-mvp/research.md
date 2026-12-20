@@ -168,6 +168,10 @@ confirmar con un prototipo en la primera fase de implementación antes de constr
   `android-native-keyring-store` 2.0 (cifrado con Android Keystore). En Linux, si crear el almacén
   o la sonda inicial devuelven `PlatformFailure` o `NoStorageAccess`, se usa `OwnerOnlyFile`:
   `secrets.json` con permisos `0600` en el directorio de datos y aviso único (FR-046, SC-012).
+- **Cifrado del transporte**: `dbus-secret-service-keyring-store` exige elegir backend de cifrado
+  de la sesión con el servicio de secretos; se usa `crypto-rust` (Rust puro, sin OpenSSL del
+  sistema). La conexión al bus tiene un límite de 3 s (`connect-timeout`) para no bloquear el
+  arranque.
 - **Una sola pila D-Bus en Linux**: este almacén usa la libdbus del sistema (crate `dbus`), y el
   selector de archivos (`rfd`, R-18) también: su backend de portal carga libdbus en tiempo de
   ejecución con su propia FFI, sin `zbus` ni GTK. Se verificó en el código fuente de `rfd` 0.18.0

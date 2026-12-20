@@ -1,0 +1,29 @@
+// Static sierra and pine forest illustration for the welcome and empty states (FR-054).
+import { Theme } from "../theme.slint";
+
+export component Landscape inherits Rectangle {
+    Path {
+        width: 100%;
+        height: 100%;
+        viewbox-width: 1000;
+        viewbox-height: 200;
+        fill: Theme.pine-850;
+        commands: "M 0 200 L 0 120 L 80 90 L 160 110 L 250 60 L 330 95 L 420 70 L 520 30 L 600 80 L 690 55 L 780 95 L 870 65 L 1000 100 L 1000 200 Z";
+    }
+    Path {
+        width: 100%;
+        height: 100%;
+        viewbox-width: 1000;
+        viewbox-height: 200;
+        fill: Theme.pine-800;
+        commands: "M 0 200 L 0 165 L 120 150 L 260 160 L 400 140 L 560 158 L 700 145 L 850 162 L 1000 150 L 1000 200 Z";
+    }
+    Path {
+        width: 100%;
+        height: 100%;
+        viewbox-width: 1000;
+        viewbox-height: 200;
+        fill: Theme.pine-700;
+        commands: "M -10 200 L 10 152 L 30 200 Z M -6 178 L 10 142 L 26 178 Z M 32 200 L 53 150 L 74 200 Z M 36 178 L 53 140 L 70 178 Z M 73 200 L 90 160 L 107 200 Z M 77 182 L 90 150 L 103 182 Z M 141 200 L 158 159 L 175 200 Z M 144 182 L 158 149 L 172 182 Z M 191 200 L 215 144 L 239 200 Z M 196 175 L 215 134 L 234 175 Z M 229 200 L 252 146 L 275 200 Z M 234 176 L 252 136 L 270 176 Z M 283 200 L 299 161 L 315 200 Z M 286 182 L 299 151 L 312 182 Z M 317 200 L 338 149 L 359 200 Z M 321 177 L 338 139 L 355 177 Z M 381 200 L 398 160 L 415 200 Z M 385 182 L 398 150 L 411 182 Z M 430 200 L 447 160 L 464 200 Z M 434 182 L 447 150 L 460 182 Z M 495 200 L 516 149 L 537 200 Z M 499 177 L 516 139 L 533 177 Z M 529 200 L 553 144 L 577 200 Z M 534 175 L 553 134 L 572 175 Z M 575 200 L 594 155 L 613 200 Z M 579 180 L 594 145 L 609 180 Z M 607 200 L 631 144 L 655 200 Z M 612 175 L 631 134 L 650 175 Z M 674 200 L 690 161 L 706 200 Z M 677 182 L 690 151 L 703 182 Z M 722 200 L 738 161 L 754 200 Z M 725 182 L 738 151 L 751 182 Z M 789 200 L 807 158 L 825 200 Z M 793 181 L 807 148 L 821 181 Z M 838 200 L 859 149 L 880 200 Z M 842 177 L 859 139 L 876 177 Z M 879 200 L 902 145 L 925 200 Z M 884 175 L 902 135 L 920 175 Z M 919 200 L 943 144 L 967 200 Z M 924 175 L 943 134 L 962 175 Z M 973 200 L 996 145 L 1019 200 Z M 978 175 L 996 135 L 1014 175 Z";
+    }
+}

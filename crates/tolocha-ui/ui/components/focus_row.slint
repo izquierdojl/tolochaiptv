@@ -1,0 +1,21 @@
+// Focusable list row (FR-040, FR-042): rows are at least 48 px for touch.
+import { Theme } from "../theme.slint";
+
+export component FocusRow inherits Rectangle {
+    in property <bool> focused;
+    in property <bool> selected;
+    callback clicked();
+
+    height: max(Theme.row-height, Theme.touch-min);
+    border-radius: Theme.radius-control;
+    background: root.focused ? Theme.focus-fill : (root.selected || touch.has-hover ? Theme.surface-soft : transparent);
+    border-width: root.focused ? Theme.focus-ring-width : 0px;
+    border-color: Theme.focus-ring;
+    animate background { duration: Theme.focus-transition; }
+
+    @children
+
+    touch := TouchArea {
+        clicked => { root.clicked(); }
+    }
+}

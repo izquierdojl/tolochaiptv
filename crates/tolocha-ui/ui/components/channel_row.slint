@@ -1,0 +1,45 @@
+// Channel row: number, logo slot (monogram until logos arrive) and name (FR-012).
+import { Theme } from "../theme.slint";
+import { FocusRow } from "focus_row.slint";
+import { Monogram } from "monogram.slint";
+
+export struct ChannelItem {
+    name: string,
+    number: int,
+    initials: string,
+    tone: int,
+}
+
+export component ChannelRow inherits FocusRow {
+    in property <ChannelItem> item;
+
+    HorizontalLayout {
+        padding-left: Theme.spacing;
+        padding-right: Theme.spacing;
+        spacing: 1.5 * Theme.spacing;
+        Text {
+            min-width: Theme.tv ? 72px : 40px;
+            text: root.item.number;
+            color: Theme.muted;
+            font-size: Theme.font-secondary;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+        }
+        Monogram {
+            width: root.height - 2 * Theme.spacing;
+            height: root.height - 2 * Theme.spacing;
+            y: Theme.spacing;
+            initials: root.item.initials;
+            tone: root.item.tone;
+        }
+        Text {
+            horizontal-stretch: 1;
+            text: root.item.name;
+            color: Theme.foreground;
+            font-size: Theme.font-channel;
+            font-weight: root.focused ? Theme.weight-strong : Theme.weight-regular;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+}

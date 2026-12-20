@@ -11,7 +11,12 @@ build = "build.rs"
 
 [dependencies]
 slint.workspace = true
+tolocha-core.workspace = true
 
+[dev-dependencies]
+# Headless Slint platform for tests/ui_keys.rs; must match the slint version exactly.
+i-slint-backend-testing = "=1.19.1"
+tolocha-core = { workspace = true, features = ["testing"] }
 
 [build-dependencies]
 slint-build.workspace = true
