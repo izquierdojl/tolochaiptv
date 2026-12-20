@@ -17,7 +17,11 @@ jobs:
       - uses: actions/checkout@v4
       - uses: Swatinem/rust-cache@v2
       - name: Run benchmarks
-        run: cargo bench -p tolocha-core -p tolocha-store -- --output-format bencher | tee bench.txt
+        # A partial target/criterion restored by rust-cache makes Criterion print load errors
+        # into the bencher output; the baseline lives in bench-data instead.
+        run: |
+          rm -rf target/criterion
+          cargo bench -p tolocha-core -p tolocha-store -- --output-format bencher | tee bench.txt
       # Regression gate (research.md R-13). The end-to-end startup/memory step is added by T109.
       # Results of main are kept in the Actions cache (no gh-pages branch); pull requests
       # compare against the latest of them.
