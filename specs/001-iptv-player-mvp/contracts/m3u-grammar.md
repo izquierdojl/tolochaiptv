@@ -51,8 +51,11 @@ título y URL son válidos.
 
 - Una entrada es válida si tiene URL con esquema y título no vacío (tras recortar, o `tvg-name`).
 - `#EXTINF` sin URL antes del siguiente `#EXTINF` o del fin → entrada ignorada (`skipped += 1`).
-- URL sin `#EXTINF` previo → canal con título derivado de la URL (último segmento de ruta), grupo
-  `Sin grupo`.
+- URL sin `#EXTINF` previo → canal con título derivado de la URL (último segmento de ruta,
+  decodificado), en el grupo sin nombre.
+- Grupo sin nombre: `group-title` ausente o vacío y sin `#EXTGRP`. El núcleo lo guarda con nombre
+  vacío (`Group::is_ungrouped`); la interfaz muestra la etiqueta traducida ("Sin grupo" / "No
+  group").
 - Esquemas: `http`, `https` → `protocol` se deduce (`.m3u8` → `Hls`, `.ts` → `MpegTs`, resto
   `Http`). `rtmp`, `rtsp`, `udp`, `rtp`, `mms` y otros → `Unsupported(esquema)`: el canal se carga
   pero no se reproduce (FR-022a).

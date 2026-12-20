@@ -13,14 +13,20 @@ publish = false
 testing = []
 
 [dependencies]
+encoding_rs.workspace = true
 serde.workspace = true
 thiserror.workspace = true
 unicode-normalization.workspace = true
 
 [dev-dependencies]
+criterion.workspace = true
 proptest.workspace = true
 unicode-normalization.workspace = true
 tolocha-core = { path = ".", features = ["testing"] }
 
 [lints]
 workspace = true
+
+[[bench]]
+name = "parse"
+harness = false

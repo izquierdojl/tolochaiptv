@@ -1,5 +1,5 @@
 //! T028 — playlist CRUD (data-model.md Playlist.id, Playlist.name, Playlist.source).
-#![allow(clippy::unwrap_used, clippy::expect_used)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::path::PathBuf;
 

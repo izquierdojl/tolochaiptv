@@ -7,8 +7,14 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish = false
+build = "build.rs"
 
 [dependencies]
+slint.workspace = true
+
+
+[build-dependencies]
+slint-build.workspace = true
 
 [lints]
 workspace = true

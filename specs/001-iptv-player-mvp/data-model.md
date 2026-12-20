@@ -58,7 +58,7 @@ implementa `Display`, y su `Debug` imprime `SecretUrl(****)`.
 
 | Campo | Tipo | Reglas |
 |---|---|---|
-| `name` | `GroupName(String)` | Del atributo `group-title` (o `#EXTGRP`); vacío o ausente → grupo `Sin grupo` |
+| `name` | `GroupName(String)` | Del atributo `group-title` (o `#EXTGRP`); vacío o ausente → nombre vacío (grupo sin nombre); la interfaz muestra la etiqueta traducida "Sin grupo" |
 | `position` | `u32` | Orden de primera aparición en la lista |
 | `channel_range` | `Range<u32>` | Rango de índices de sus canales en el vector de canales del snapshot |
 

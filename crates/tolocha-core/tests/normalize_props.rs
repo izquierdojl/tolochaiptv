@@ -1,5 +1,5 @@
 //! T024 — property tests for normalization.
-#![allow(clippy::unwrap_used, clippy::expect_used)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use proptest::prelude::*;
 use tolocha_core::normalize::{normalize_name, strip_quality_suffixes};

@@ -22,7 +22,11 @@ repository = "https://github.com/izquierdojl/tolochaiptv"
 # specs/001-iptv-player-mvp/research.md (R-01…R-21).
 tolocha-core = { path = "crates/tolocha-core" }
 
+criterion = "0.8"
+encoding_rs = "0.8"
 proptest = "1.12"
+slint = "1.19"
+slint-build = "1.19"
 rusqlite = { version = "0.44", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
 thiserror = "2"

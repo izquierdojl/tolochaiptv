@@ -1,5 +1,5 @@
 //! T025 — opening the database, pragmas and migrations.
-#![allow(clippy::unwrap_used, clippy::expect_used)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use tolocha_store::db::{Db, SCHEMA_VERSION};
 

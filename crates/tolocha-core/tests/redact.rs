@@ -1,5 +1,5 @@
 //! T015 — SecretUrl / RedactedUrl (FR-045, contracts/core-services.md `redact`).
-#![allow(clippy::unwrap_used, clippy::expect_used)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use tolocha_core::redact::{RedactedUrl, SecretUrl, has_credentials};
 

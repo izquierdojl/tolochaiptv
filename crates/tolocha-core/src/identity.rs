@@ -83,3 +83,86 @@ impl FromStr for ChannelKey {
         })
     }
 }
+
+/// What key derivation needs from each channel.
+#[derive(Debug, Clone, Copy)]
+pub struct KeyInput<'a> {
+    pub name: &'a str,
+    pub tvg_id: Option<&'a str>,
+    pub group: &'a str,
+}
+
+/// Derives a unique key for each channel, in order (data-model.md ChannelKey):
+/// unique `tvg-id` → `id:`; otherwise `name:<base>`, tie-broken by group and then by order of
+/// appearance within the group.
+pub fn derive_keys<'a>(channels: &[KeyInput<'a>]) -> Vec<ChannelKey> {
+    use std::collections::HashMap;
+
+    use crate::normalize::{normalize_name, strip_quality_suffixes};
+
+    let mut id_count: HashMap<&'a str, u32> = HashMap::new();
+    for c in channels {
+        if let Some(id) = c.tvg_id {
+            *id_count.entry(id).or_default() += 1;
+        }
+    }
+    let unique_id = |c: &KeyInput<'a>| -> Option<&'a str> {
+        c.tvg_id.filter(|id| id_count.get(id) == Some(&1))
+    };
+
+    let bases: Vec<Option<(String, String)>> = channels
+        .iter()
+        .map(|c| {
+            unique_id(c).is_none().then(|| {
+                let normalized = normalize_name(c.name);
+                (
+                    strip_quality_suffixes(&normalized).to_owned(),
+                    normalize_name(c.group),
+                )
+            })
+        })
+        .collect();
+    let mut base_count: HashMap<&str, u32> = HashMap::new();
+    let mut pair_count: HashMap<(&str, &str), u32> = HashMap::new();
+    for (base, group) in bases.iter().flatten() {
+        *base_count.entry(base).or_default() += 1;
+        *pair_count.entry((base, group)).or_default() += 1;
+    }
+
+    let mut ordinal: HashMap<(&str, &str), u32> = HashMap::new();
+    channels
+        .iter()
+        .zip(&bases)
+        .map(|(c, base)| match (unique_id(c), base) {
+            (Some(id), _) => ChannelKey::Id(id.to_owned()),
+            (None, Some((base, group))) => {
+                if base_count[base.as_str()] == 1 {
+                    ChannelKey::Name {
+                        base: base.clone(),
+                        group: None,
+                        ordinal: None,
+                    }
+                } else if pair_count[&(base.as_str(), group.as_str())] == 1 {
+                    ChannelKey::Name {
+                        base: base.clone(),
+                        group: Some(group.clone()),
+                        ordinal: None,
+                    }
+                } else {
+                    let n = ordinal.entry((base, group)).or_default();
+                    *n += 1;
+                    ChannelKey::Name {
+                        base: base.clone(),
+                        group: Some(group.clone()),
+                        ordinal: Some(*n),
+                    }
+                }
+            }
+            (None, None) => ChannelKey::Name {
+                base: String::new(),
+                group: None,
+                ordinal: None,
+            },
+        })
+        .collect()
+}

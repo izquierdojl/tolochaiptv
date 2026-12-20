@@ -1,0 +1,5 @@
+#EXTM3U
+#EXTINF:-1 tvg-id=cuatro.es group-title=Entretenimiento tvg-chno=4,Cuatro
+http://s.example/cuatro
+#EXTINF:0 TVG-ID='tele5.es' Group-Title='Entretenimiento',Telecinco
+http://s.example/t5

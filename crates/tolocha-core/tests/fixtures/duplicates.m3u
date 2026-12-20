@@ -1,0 +1,9 @@
+#EXTM3U
+#EXTINF:-1 group-title="A",Dup
+http://s.example/dup
+#EXTINF:-1 group-title="A",Dup
+http://s.example/dup
+#EXTINF:-1 group-title="B",Dup
+http://s.example/dup
+#EXTINF:-1 group-title="A",Dup
+http://s.example/other

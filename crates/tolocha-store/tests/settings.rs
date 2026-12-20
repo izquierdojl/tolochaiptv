@@ -1,5 +1,5 @@
 //! T027 — settings defaults and persistence (data-model.md Settings).
-#![allow(clippy::unwrap_used, clippy::expect_used)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use tolocha_core::model::{Language, PlaylistId, Settings, StartupChannel};
 use tolocha_core::ports::Store;

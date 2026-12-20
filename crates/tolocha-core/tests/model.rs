@@ -1,5 +1,5 @@
 //! T018 — PlaylistName validation (data-model.md Playlist.name) and redacted sources.
-#![allow(clippy::unwrap_used, clippy::expect_used)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::path::PathBuf;
 use tolocha_core::model::{PlaylistName, PlaylistNameError, PlaylistSource};

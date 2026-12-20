@@ -1,5 +1,5 @@
 //! T022 — name normalization and quality suffixes (data-model.md ChannelKey).
-#![allow(clippy::unwrap_used, clippy::expect_used)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use tolocha_core::normalize::{normalize_name, search_tokens, strip_quality_suffixes};
 
