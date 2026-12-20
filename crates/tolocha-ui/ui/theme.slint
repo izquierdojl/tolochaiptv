@@ -1,0 +1,74 @@
+// Design tokens of docs/identidad-visual.md. This is the only file allowed to contain color
+// literals (checked by tests/theme_tokens.rs).
+
+export enum FormFactor { tv, desktop, compact }
+
+export global Theme {
+    // Set by the app from FormFactor detection (src/form_factor.rs).
+    in property <FormFactor> form-factor: FormFactor.desktop;
+    out property <bool> tv: form-factor == FormFactor.tv;
+
+    // --- Palette (shared with TolochaRadio) ---
+    out property <color> pine-950: #08100b;
+    out property <color> pine-900: #0f1a12;
+    out property <color> pine-850: #122016;
+    out property <color> pine-800: #17291c;
+    out property <color> pine-700: #203a28;
+    out property <color> pine-600: #2c4f38;
+    out property <color> pine-500: #3c6a4d;
+    out property <color> pine-400: #5f8f73;
+    out property <color> pine-300: #8cb29a;
+    out property <color> pine-200: #bcd2c4;
+    out property <color> pine-100: #deeae2;
+    out property <color> ochre-300: #e2c091;
+    out property <color> ochre-400: #d3a568;
+    out property <color> ochre-600: #a67430;
+    out property <color> moss-400: #b4c47e;
+
+    // --- Semantic tokens ---
+    out property <color> surface: pine-950;
+    out property <color> surface-raised: pine-900;
+    out property <color> surface-soft: pine-850;
+    out property <color> foreground: pine-100;
+    out property <color> muted: #74a288;
+    out property <color> line: pine-800;
+    out property <color> line-strong: pine-700;
+    out property <color> brand: ochre-400;
+    out property <color> brand-pressed: ochre-600;
+    out property <color> on-brand: #21160a;
+    out property <color> focus-ring: ochre-400;
+    out property <color> focus-fill: pine-700;
+    out property <color> success: moss-400;
+    out property <color> danger-text: #fb7185;
+    out property <color> playing: ochre-300;
+    out property <color> overlay: #08100be6; // pine-950 at 90 %
+
+    // --- Monograms (channels without logo) ---
+    out property <[color]> monogram-tones: [#2c4f38, #4a5a2a, #7a5520, #7a3e2e, #34495e, #5a3a5e, #22555a, #6b5d45];
+    out property <color> monogram-text: #f0f5f1;
+
+    // --- Typography (system fonts) ---
+    out property <length> font-title: tv ? 40px : 22px;
+    out property <length> font-channel: tv ? 28px : 15px;
+    out property <length> font-secondary: tv ? 22px : 13px;
+    out property <length> font-overlay: tv ? 36px : 20px;
+    out property <int> weight-strong: 600;
+    out property <int> weight-regular: 400;
+
+    // --- Focus ---
+    out property <length> focus-ring-width: tv ? 4px : 3px;
+    out property <length> focus-ring-gap: 2px;
+    out property <float> focus-scale: tv ? 1.04 : 1.0;
+    out property <duration> focus-transition: 120ms;
+
+    // --- Shape, spacing and layout ---
+    out property <length> radius-control: 10px;
+    out property <length> radius-card: 14px;
+    out property <length> radius-dialog: 20px;
+    out property <length> spacing-unit: 4px;
+    out property <length> spacing: tv ? 16px : 8px;
+    out property <length> row-height: tv ? 72px : form-factor == FormFactor.compact ? 56px : 48px;
+    out property <length> touch-min: 48px;
+    out property <float> overscan: tv ? 0.05 : 0.0;
+    out property <length> desktop-min-width: 840px;
+}

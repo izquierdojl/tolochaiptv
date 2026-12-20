@@ -59,3 +59,11 @@ fn search_tokens_are_normalized_words() {
     assert_eq!(search_tokens("Telemadrid HD"), vec!["telemadrid", "hd"]);
     assert!(search_tokens("  --  ").is_empty());
 }
+
+#[test]
+fn letters_without_lower_case_or_with_combining_lower_case() {
+    // Found by proptest: U+1F150 is an upper-case letter with no lower-case mapping.
+    assert_eq!(normalize_name("A🅐B"), "a b");
+    // 'İ' lower-cases to "i" + U+0307 COMBINING DOT ABOVE.
+    assert_eq!(normalize_name("İstanbul"), "istanbul");
+}

@@ -1,4 +1,11 @@
+# Spanish translation of TolochaIPTV (default language).
+# Source strings are English; every UI string goes through @tr() (research.md R-11).
 msgid ""
 msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Language: es\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgctxt "AppWindow"
+msgid "TolochaIPTV"
+msgstr "TolochaIPTV"

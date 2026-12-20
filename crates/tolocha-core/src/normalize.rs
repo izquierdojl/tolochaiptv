@@ -15,13 +15,21 @@ pub fn normalize_name(name: &str) -> String {
     let mut out = String::with_capacity(name.len());
     let mut pending_space = false;
     for c in name.nfkd().filter(|c| !is_combining_mark(*c)) {
-        if c.is_alphanumeric() {
-            if pending_space && !out.is_empty() {
+        // Lower-casing can yield combining marks ('İ' → "i\u{307}") and some letters have no
+        // lower-case form ('🅐'); both are dropped so the result is caseless and idempotent.
+        let mut kept = false;
+        let lowered = c.to_lowercase().nfkd();
+        for l in
+            lowered.filter(|l| l.is_alphanumeric() && !l.is_uppercase() && !is_combining_mark(*l))
+        {
+            if !kept && pending_space && !out.is_empty() {
                 out.push(' ');
             }
+            kept = true;
             pending_space = false;
-            out.extend(c.to_lowercase());
-        } else {
+            out.push(l);
+        }
+        if !kept {
             pending_space = true;
         }
     }

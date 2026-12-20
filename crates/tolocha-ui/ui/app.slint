@@ -1,1 +1,9 @@
-export component AppWindow inherits Window { title: @tr("TolochaIPTV"); }
+import { Theme, FormFactor } from "theme.slint";
+
+export { Theme, FormFactor }
+
+export component AppWindow inherits Window {
+    title: @tr("TolochaIPTV");
+    background: Theme.surface;
+    default-font-size: Theme.font-channel;
+}
