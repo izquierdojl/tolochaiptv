@@ -125,8 +125,8 @@ confirmar con un prototipo en la primera fase de implementación antes de constr
 ## R-07 Caché binaria del snapshot (arranque < 1 s)
 
 - **Decisión**: `postcard` 1.2 (formato estable y documentado, sin `unsafe` propio). Archivo
-  `snapshots/<id>.bin` = cabecera (`TOLO`, versión de formato, longitud, CRC32) + carga útil. Si la
-  versión o la suma de control no cuadran, se descarta y se vuelve a parsear desde el origen. Se
+  `snapshots/<id>.bin` = cabecera (`TOLO`, versión de formato, longitud, huella BLAKE3 de la carga útil, R-19) + carga
+  útil. Si la versión o la huella no cuadran, se descarta y se vuelve a parsear desde el origen. Se
   escribe en un archivo temporal y se renombra de forma atómica.
 - **Arranque**: ajustes y listas desde SQLite → lectura y decodificación del snapshot de la lista
   activa → primer grupo en pantalla. El índice de búsqueda y la conciliación se construyen después,
@@ -205,7 +205,8 @@ confirmar con un prototipo en la primera fase de implementación antes de constr
 ## R-14 Android
 
 - **Decisión**:
-  - **Compilación**: `cargo-ndk` 4.1 + proyecto Gradle en `platform/android/` (NativeActivity,
+  - **Compilación**: `cargo-ndk` 4.1 + proyecto Gradle en `platform/android/` (subclase de
+  NativeActivity `TolochaActivity` para recibir el resultado del selector de archivos, R-18;
     `cdylib` con `android_main`, feature `backend-android-activity-06`), API mínima 26.
   - **ABIs**: `arm64-v8a`, `armeabi-v7a` (muchas TV box económicas usan sistema de 32 bits) y
     `x86_64` (emulador).
@@ -239,6 +240,51 @@ confirmar con un prototipo en la primera fase de implementación antes de constr
   cobertura de glifos, se revisará incluyendo una fuente; añadirla requiere justificación
   (principio VIII).
 
+## R-18 Selector de archivos locales
+
+- **Decisión**:
+  - **Linux y Windows**: `rfd` 0.18 (MIT) con la feature `xdg-portal` en Linux (portal de
+    escritorio de freedesktop: funciona en X11, Wayland y Flatpak sin enlazar GTK) y el diálogo
+    nativo en Windows. Devuelve una ruta, y la lista guarda una **referencia** al archivo
+    (`PlaylistSource::File`), que se vuelve a leer al actualizar.
+  - **Android**: Storage Access Framework (`ACTION_OPEN_DOCUMENT`, tipos `audio/x-mpegurl`,
+    `application/vnd.apple.mpegurl`, `application/x-mpegurl` y `*/*` como alternativa). SAF
+    devuelve URIs `content://`, no rutas. Por eso `TolochaActivity` (subclase Kotlin de
+    NativeActivity) recibe el resultado, **copia** el contenido a `files/imports/<id>.m3u` y
+    avisa a Rust por JNI con el crate `jni` 0.22 (MIT/Apache-2.0). La lista se guarda como
+    `PlaylistSource::ImportedFile`: actualizarla vuelve a leer la copia, y editar el origen abre de
+    nuevo el selector y reemplaza la copia.
+- **Justificación**: los permisos persistentes de URI de SAF dependen del proveedor y pueden
+  revocarse. La copia privada garantiza el funcionamiento sin conexión (FR-043) y cumple las
+  restricciones de almacenamiento de Android 10+.
+- **Alternativas**: un campo de texto con la ruta. Se descarta porque no es usable con mando ni
+  en Android. Diálogos GTK con `rfd`: arrastran GTK y fallan en Flatpak sin portal.
+  `ndk-context` + `jni` desde Rust sin Kotlin: NativeActivity no expone `onActivityResult`.
+
+## R-19 Huellas e integridad
+
+- **Decisión**: `blake3` 1.8 (CC0-1.0 / Apache-2.0) para tres usos:
+  - la huella del contenido descargado (`Playlist.content_hash`), para omitir el reprocesado si no
+    cambia;
+  - la huella de la URL del logo (`LogoCacheEntry.url_hash`), que da el nombre del archivo y
+    evita guardar la URL en claro;
+  - la integridad de los snapshots (R-07).
+
+  Una sola dependencia sustituye a CRC32 y a un hash criptográfico por separado.
+- **Alternativas**: `crc32fast` + `sha2`: dos dependencias. `DefaultHasher` de std: 64 bits y sin
+  estabilidad garantizada entre versiones de Rust.
+
+## R-20 Logos sin decodificación propia
+
+- **Decisión**: no se añade un crate de imágenes. Se guardan los bytes originales del logo tal
+  como llegan, con un **máximo de 512 KB**; uno mayor se rechaza y se marca como fallido. Slint
+  decodifica y escala al dibujar (`slint::Image::load_from_path`), y solo para las filas visibles
+  gracias a la virtualización. Un formato que Slint no pueda decodificar se trata como logo roto y
+  se muestra el monograma.
+- **Alternativas**: el crate `image` para redimensionar al guardar. Ahorraría memoria de
+  decodificación, pero añade una dependencia grande. Se revisará si las medidas de memoria
+  (SC-007) lo exigen.
+
 ## Spikes obligatorios antes de construir encima
 
 | ID | Qué se valida | Criterio de éxito | Plataforma |
@@ -246,7 +292,7 @@ confirmar con un prototipo en la primera fase de implementación antes de constr
 | S-1 | mpv dibujado bajo Slint con interfaz semitransparente encima | 60 fps de interfaz con vídeo 1080p; sin artefactos de estado GL | Linux X11, Linux Wayland, Android TV |
 | S-2 | `video-sync=display-resample` con `report_swap` | Sin saltos ni desincronización en 30 min a 50 y 60 Hz | Linux |
 | S-3 | `hwdec=mediacodec` sin copia en el contexto EGL de Slint/Skia | `hwdec-current=mediacodec`; si no, `mediacodec-copy` dentro del presupuesto de memoria | Android TV box 2 GB |
-| S-4 | Compilación cruzada de `ureq`/rustls (`aws-lc-rs`) y `keyring` con el NDK | APK que descarga una lista HTTPS y guarda un secreto | Android |
+| S-4 | Compilación cruzada de `ureq`/rustls (`aws-lc-rs`), `keyring` y `blake3` con el NDK; importación por SAF con `TolochaActivity` y JNI | APK que importa un archivo con el selector, descarga una lista HTTPS y guarda un secreto | Android |
 
 ## Decisiones que se apartan de la descripción técnica aportada
 

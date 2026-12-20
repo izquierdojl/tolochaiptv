@@ -31,14 +31,14 @@ grupo), nunca índices ni URLs. Así sobreviven a las actualizaciones de la list
 |---|---|---|
 | `id` | `PlaylistId(i64)` | Asignado por el almacén; inmutable |
 | `name` | `String` | 1–80 caracteres tras recortar; único entre listas (sin distinguir mayúsculas) |
-| `source` | `PlaylistSource` | `Url { redacted: String, secret: bool }` o `File { path: PathBuf }` |
+| `source` | `PlaylistSource` | `Url { redacted: String, secret: bool }` · `File { path: PathBuf }` (escritorio: referencia, se relee al actualizar) · `ImportedFile { original_name: String, stored: PathBuf }` (Android: copia privada en `files/imports/`, R-18) |
 | `user_agent` | `Option<String>` | Por defecto para lista, logos y canales sin los suyos (FR-022b) |
 | `referrer` | `Option<String>` | Ídem |
-| `refresh` | `RefreshPolicy` | `OnStartup` · `Daily` · `Never`; por defecto `OnStartup` (URL) / `Never` (archivo) (FR-007) |
+| `refresh` | `RefreshPolicy` | `OnStartup` · `Daily` · `Never`; por defecto `OnStartup` (URL) / `Never` (`File` e `ImportedFile`) (FR-007) |
 | `last_success_at` | `Option<Timestamp>` | Última carga correcta |
 | `last_attempt` | `Option<LoadOutcome>` | Resultado del último intento (ver más abajo) |
 | `last_used_at` | `Timestamp` | Para elegir la lista activa al eliminar la actual (historia 6) |
-| `content_hash` | `Option<[u8; 32]>` | Huella del contenido descargado; si no cambia, se omite el reprocesado |
+| `content_hash` | `Option<[u8; 32]>` | Huella BLAKE3 del contenido descargado (R-19); si no cambia, se omite el reprocesado |
 
 **Origen y credenciales (FR-045, FR-046)**: si la URL contiene credenciales (userinfo, o parámetros
 de consulta como `username`, `password`, `token`, `key`, `auth`), la URL completa se guarda solo
@@ -130,15 +130,25 @@ Máximo de 50 entradas por lista: al insertar la 51.ª se elimina la más antigu
 
 ### HiddenGroup
 
-`(playlist_id, group_name_normalized)`: excluye el grupo de la navegación, el zapping y la búsqueda
-(FR-038, FR-027). Sobrevive a las actualizaciones por nombre normalizado.
+| Campo | Tipo | Reglas |
+|---|---|---|
+| `playlist_id` | `PlaylistId` | Se borra en cascada con la lista |
+| `group_norm` | `String` | Nombre del grupo normalizado con `normalize_name` (sin quitar sufijos de calidad); único por lista. `Sin grupo` se representa como cadena vacía |
+
+Excluye el grupo de la navegación, el zapping y la búsqueda (FR-038, FR-027), y sobrevive a las
+actualizaciones al buscarse por nombre normalizado.
+
+### PlaybackEvent (salida de la sesión)
+
+`Played { playlist_id, key: ChannelKey, name: String, at: Timestamp }` se emite al recibir
+`FirstFrame`. El historial (US5) lo persiste; la sesión no escribe en el almacén.
 
 ### LogoCacheEntry
 
 | Campo | Tipo | Reglas |
 |---|---|---|
-| `url_hash` | `[u8; 32]` | Huella de la URL del logo (la URL no se guarda en claro) |
-| `file` | ruta relativa | Imagen ya redimensionada al tamaño máximo de uso |
+| `url_hash` | `[u8; 32]` | Huella BLAKE3 de la URL del logo (la URL no se guarda en claro; R-19) |
+| `file` | ruta relativa | `logos/<url_hash en hex>`: bytes originales tal como se descargaron, ≤ 512 KB; uno mayor se rechaza y queda `Failed` (R-20) |
 | `size_bytes` | `u32` | |
 | `last_used_at` | `Timestamp` | Expulsión LRU cuando la caché supera su límite (por defecto 64 MB) |
 | `status` | `Ok` · `Failed { at }` | Un fallo no se reintenta en 24 h (caso límite de logo roto) |

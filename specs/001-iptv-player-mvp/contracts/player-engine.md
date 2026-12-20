@@ -57,7 +57,8 @@ las reglas de la especificación:
 - `StreamLost` en `Playing` → `Reconnecting(1..=3)` con esperas de 1, 2 y 4 s; al agotarse,
   `Failed` (FR-020).
 - Un nuevo `play` o `stop` cancela de inmediato temporizadores y reintentos.
-- Registra la entrada de historial al recibir `FirstFrame` (no al pulsar).
+- Emite `PlaybackEvent::Played` al recibir `FirstFrame` (no al pulsar). La sesión no escribe en
+  el almacén: el historial (US5) consume el evento y llama a `Store::record_play`.
 
 Los tests de la sesión usan `FakeEngine` y un reloj simulado: cubren cada transición sin red ni
 vídeo.

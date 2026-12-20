@@ -32,7 +32,8 @@ GPL-3.0-or-later. Detalle de decisiones en [research.md](./research.md).
 **Primary Dependencies**: Slint 1.19 (UI; FemtoVG en escritorio, Skia GLES en Android),
 `libmpv2` 7.0 sobre libmpv ≥ 0.38, `ureq` 3.6 + rustls, `rusqlite` 0.44 (`bundled`), `postcard`
 1.2, `unicode-normalization`, `encoding_rs`, `keyring-core` 1.1 + almacenes por plataforma,
-`thiserror`, `anyhow` (solo binario), `log`
+`thiserror`, `anyhow` (solo binario), `log`, `blake3` (huellas), `rfd` (selector de
+archivos en escritorio), `jni` (solo Android, selector SAF)
 
 **Storage**: SQLite en modo WAL (listas, favoritos, historial, grupos ocultos, ajustes, índice de
 logos); snapshots binarios `postcard` por lista; caché de logos en disco con LRU de 64 MB;
@@ -67,7 +68,7 @@ búsqueda, gestor de listas, formulario de lista, ajustes, diálogos); 2 idiomas
 | Principio | Cómo lo cumple el diseño | Estado |
 |---|---|---|
 | I. Rendimiento | Presupuestos medidos con criterion (parseo, decodificación del snapshot, búsqueda, conciliación) y puerta de regresión del 10 % en CI; arranque a partir del snapshot binario; índice de búsqueda en segundo plano; E/S solo en hilos de trabajo; listas virtualizadas; `hwdec` activado; métricas de extremo a extremo con `--bench-startup`/`--bench-zap` en el equipo de referencia | ✅ |
-| II. Rust seguro | `unsafe` solo en `tolocha-player::mpv` (FFI/GL) y en el punto de entrada Android (`#[unsafe(no_mangle)]`), con `// SAFETY:`; `#![forbid(unsafe_code)]` en el resto de crates; `clippy::unwrap_used`/`expect_used` denegados fuera de tests; `thiserror` en librerías y `anyhow` en `tolocha-app`; fmt, clippy `-D warnings` y deny en CI | ✅ |
+| II. Rust seguro | `unsafe` solo en `tolocha-player::mpv` (FFI/GL) y en los puntos de entrada Android (`android_main` y la retrollamada JNI del selector SAF, `#[unsafe(no_mangle)]`), con `// SAFETY:`; `#![forbid(unsafe_code)]` en el resto de crates; `clippy::unwrap_used`/`expect_used` denegados fuera de tests; `thiserror` en librerías y `anyhow` en `tolocha-app`; fmt, clippy `-D warnings` y deny en CI | ✅ |
 | III. Capas desacopladas | `tolocha-core` sin dependencias de UI, vídeo, red ni SQLite: define puertos (`Fetcher`, `Store`, `SecretStore`, `LogoCache`, `Clock`) y la sesión de reproducción. El motor (`PlayerEngine`, `VideoSurface`) y la UI se acceden por traits; el código de plataforma vive en `tolocha-app/src/platform/*` y `platform/android` | ✅ |
 | IV. Calidad test-first | TDD en parser, `ChannelKey`, búsqueda, conciliación, `Session` y `tolocha-store`; fixtures sucios ([m3u-grammar.md](./contracts/m3u-grammar.md)); proptest y fuzzing sin pánicos; cobertura ≥ 85 % en `tolocha-core` y `tolocha-store` | ✅ |
 | V. Paridad de entrada | Todo pasa por `Action` ([input-actions.md](./contracts/input-actions.md)); navegación espacial propia (Slint solo trae Tab); teclas de mando no mapeadas por Slint capturadas con el gancho de `android-activity`; test por vista de cobertura de acciones; foco con relleno, anillo y escala | ✅ |
