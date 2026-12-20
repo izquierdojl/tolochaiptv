@@ -20,4 +20,6 @@ jobs:
         run: |
           SECS=300
           if [ "${{ github.event_name }}" = "schedule" ]; then SECS=3600; fi
-          cargo +nightly fuzz run parse_m3u -- -max_total_time=$SECS
+          # The prebuilt cargo-fuzz is a musl binary and would default to that target, which
+          # the address sanitizer does not support.
+          cargo +nightly fuzz run --target x86_64-unknown-linux-gnu parse_m3u -- -max_total_time=$SECS

@@ -6,7 +6,7 @@ on:
     branches: [main]
 
 permissions:
-  contents: write
+  contents: read
   pull-requests: write
 
 jobs:
@@ -19,12 +19,27 @@ jobs:
       - name: Run benchmarks
         run: cargo bench -p tolocha-core -p tolocha-store -- --output-format bencher | tee bench.txt
       # Regression gate (research.md R-13). The end-to-end startup/memory step is added by T109.
+      # Results of main are kept in the Actions cache (no gh-pages branch); pull requests
+      # compare against the latest of them.
+      - name: Restore results of main
+        uses: actions/cache/restore@v4
+        with:
+          path: bench-data
+          key: criterion-${{ runner.os }}-${{ github.sha }}
+          restore-keys: criterion-${{ runner.os }}-
       - uses: benchmark-action/github-action-benchmark@v1
         with:
           tool: cargo
           output-file-path: bench.txt
+          external-data-json-path: bench-data/benchmark-data.json
           github-token: ${{ secrets.GITHUB_TOKEN }}
-          auto-push: ${{ github.event_name == 'push' }}
+          save-data-file: ${{ github.event_name == 'push' }}
           alert-threshold: "110%"
           fail-on-alert: true
           comment-on-alert: true
+      - name: Save results of main
+        if: github.event_name == 'push'
+        uses: actions/cache/save@v4
+        with:
+          path: bench-data
+          key: criterion-${{ runner.os }}-${{ github.sha }}

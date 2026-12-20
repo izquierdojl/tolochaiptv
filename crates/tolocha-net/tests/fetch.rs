@@ -142,7 +142,16 @@ fn unreachable_host() {
         .unwrap()
         .port();
     let err = read_all(&fetcher(0), &req(&format!("http://127.0.0.1:{port}/x"))).unwrap_err();
-    assert_eq!(err, FetchError::Unreachable);
+    if cfg!(windows) {
+        // Windows retries the SYN to a closed port for about 2 s, so the short connect
+        // timeout of the test may fire first. Both mean "not reachable" to the user.
+        assert!(
+            matches!(err, FetchError::Unreachable | FetchError::Timeout),
+            "{err:?}"
+        );
+    } else {
+        assert_eq!(err, FetchError::Unreachable);
+    }
 }
 
 #[test]
