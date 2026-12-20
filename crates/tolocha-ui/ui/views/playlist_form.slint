@@ -25,6 +25,8 @@ export enum FormErrorKind {
 export enum FormField { kind, source, name, user-agent, referrer, save, cancel }
 
 export global FormBridge {
+    // Editing an existing playlist (FR-006) rather than adding one.
+    in property <bool> editing;
     in-out property <bool> file-mode;
     in-out property <string> url;
     in-out property <string> name;
@@ -98,7 +100,7 @@ export component PlaylistFormView inherits Rectangle {
         spacing: 2 * Theme.spacing;
 
         Text {
-            text: @tr("Add playlist");
+            text: FormBridge.editing ? @tr("Edit playlist") : @tr("Add playlist");
             color: Theme.foreground;
             font-size: Theme.font-title;
             font-weight: Theme.weight-strong;

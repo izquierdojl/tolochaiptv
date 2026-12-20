@@ -11,6 +11,14 @@ pub enum ConfirmEffect {
     Cancelled,
 }
 
+/// What is being confirmed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ConfirmKind {
+    ClearHistory,
+    /// Delete the named playlist (FR-006).
+    DeletePlaylist(String),
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Confirm {
     confirm_focused: bool,

@@ -79,7 +79,17 @@ fn up_from_the_first_row_reaches_the_top_bar() {
     b.apply(Action::MoveFocus(Direction::Right));
     assert_eq!(
         b.apply(Action::Activate),
-        BrowseEffect::TopBar(TopBarItem::AddPlaylist)
+        BrowseEffect::TopBar(TopBarItem::Playlists)
+    );
+    b.apply(Action::MoveFocus(Direction::Right));
+    b.apply(Action::MoveFocus(Direction::Right));
+    assert_eq!(
+        b.apply(Action::Activate),
+        BrowseEffect::TopBar(TopBarItem::Settings)
+    );
+    assert_eq!(
+        b.apply(Action::OpenPlaylistSwitcher),
+        BrowseEffect::TopBar(TopBarItem::Playlists)
     );
     b.apply(down());
     assert_eq!(b.column(), Column::Channels);
@@ -357,4 +367,21 @@ fn unavailable_resume_is_not_offered() {
     b.set_resume(Some(gone("Viejo")));
     assert!(b.resume().is_none());
     assert_eq!(b.column(), Column::Channels);
+}
+
+#[test]
+fn hiding_groups_rebuilds_the_list() {
+    let mut b = browse(false);
+    b.apply(Action::MoveFocus(Direction::Left));
+    b.apply(down());
+    assert_eq!(b.current_group().unwrap().name, "Deportes");
+    b.set_hidden(["noticias".to_owned()].into());
+    assert_eq!(names(&b), ["Deportes", ""]);
+    assert_eq!(
+        b.current_group().unwrap().name,
+        "Deportes",
+        "selection kept"
+    );
+    b.set_hidden(["deportes".to_owned(), "noticias".to_owned()].into());
+    assert_eq!(names(&b), [""]);
 }

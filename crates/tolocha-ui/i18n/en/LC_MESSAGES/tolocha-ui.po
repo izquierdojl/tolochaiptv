@@ -31,9 +31,6 @@ msgctxt "AppWindow"
 msgid "Understood"
 msgstr "Understood"
 
-msgctxt "TopBar"
-msgid "Add playlist"
-msgstr "Add playlist"
 
 msgctxt "WelcomeView"
 msgid "Welcome to TolochaIPTV"
@@ -278,3 +275,141 @@ msgstr "Move"
 msgctxt "ContextMenu"
 msgid "Remove from favorites"
 msgstr "Remove from favorites"
+
+msgctxt "AppWindow"
+msgid "Delete"
+msgstr "Delete"
+
+msgctxt "AppWindow"
+msgid "Delete “{}”?"
+msgstr "Delete “{}”?"
+
+msgctxt "AppWindow"
+msgid "Its favorites, history and saved copy will be deleted too. The source is not touched."
+msgstr "Its favorites, history and saved copy will be deleted too. The source is not touched."
+
+msgctxt "PlaylistCard"
+msgid "Active"
+msgstr "Active"
+
+msgctxt "PlaylistCard"
+msgid "Could not update; showing the saved copy"
+msgstr "Could not update; showing the saved copy"
+
+msgctxt "PlaylistCard"
+msgid "Delete"
+msgstr "Delete"
+
+msgctxt "PlaylistCard"
+msgid "Edit"
+msgstr "Edit"
+
+msgctxt "PlaylistCard"
+msgid "Never updated"
+msgstr "Never updated"
+
+msgctxt "PlaylistCard"
+msgid "Update now"
+msgstr "Update now"
+
+msgctxt "PlaylistCard"
+msgid "Update: daily"
+msgstr "Update: daily"
+
+msgctxt "PlaylistCard"
+msgid "Update: never"
+msgstr "Update: never"
+
+msgctxt "PlaylistCard"
+msgid "Update: on startup"
+msgstr "Update: on startup"
+
+msgctxt "PlaylistCard"
+msgid "Updated {n} minute ago"
+msgid_plural "Updated {n} minutes ago"
+msgstr[0] "Updated {n} minute ago"
+msgstr[1] "Updated {n} minutes ago"
+
+msgctxt "PlaylistCard"
+msgid "Updated {n} hour ago"
+msgid_plural "Updated {n} hours ago"
+msgstr[0] "Updated {n} hour ago"
+msgstr[1] "Updated {n} hours ago"
+
+msgctxt "PlaylistCard"
+msgid "Updated {n} day ago"
+msgid_plural "Updated {n} days ago"
+msgstr[0] "Updated {n} day ago"
+msgstr[1] "Updated {n} days ago"
+
+msgctxt "PlaylistCard"
+msgid "Updating…"
+msgstr "Updating…"
+
+msgctxt "PlaylistFormView"
+msgid "Edit playlist"
+msgstr "Edit playlist"
+
+msgctxt "PlaylistsView"
+msgid "Add playlist"
+msgstr "Add playlist"
+
+msgctxt "PlaylistsView"
+msgid "Back"
+msgstr "Back"
+
+msgctxt "PlaylistsView"
+msgid "Playlists"
+msgstr "Playlists"
+
+msgctxt "TopBar"
+msgid "Playlists"
+msgstr "Playlists"
+
+msgctxt "TopBar"
+msgid "Settings"
+msgstr "Settings"
+
+msgctxt "SettingsView"
+msgid "Back"
+msgstr "Back"
+
+msgctxt "SettingsView"
+msgid "Settings"
+msgstr "Settings"
+
+msgctxt "SettingsView"
+msgid "Language"
+msgstr "Language"
+
+msgctxt "SettingsView"
+msgid "Channel at startup"
+msgstr "Channel at startup"
+
+msgctxt "SettingsView"
+msgid "None"
+msgstr "None"
+
+msgctxt "SettingsView"
+msgid "Last watched"
+msgstr "Last watched"
+
+msgctxt "SettingsView"
+msgid "Groups"
+msgstr "Groups"
+
+msgctxt "SettingsView"
+msgid "Groups of {}"
+msgstr "Groups of {}"
+
+msgctxt "SettingsView"
+msgid "Ungrouped"
+msgstr "Ungrouped"
+
+msgctxt "SettingsView"
+msgid "Hidden"
+msgstr "Hidden"
+
+msgctxt "SettingsView"
+msgid "Visible"
+msgstr "Visible"

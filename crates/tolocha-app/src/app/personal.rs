@@ -9,12 +9,13 @@ use tolocha_core::model::PlaylistId;
 use tolocha_core::ports::{Clock, Store};
 use tolocha_core::snapshot::PlaylistSnapshot;
 use tolocha_ui::controllers::browse::{Entry, Target};
-use tolocha_ui::controllers::confirm::{Confirm, ConfirmEffect};
+use tolocha_ui::controllers::confirm::{Confirm, ConfirmEffect, ConfirmKind};
 use tolocha_ui::controllers::context_menu::{ContextMenu, MenuEffect, MenuItem};
+use tolocha_ui::controllers::startup::{StartupAction, startup_action};
 use tolocha_ui::input::Action;
 use tolocha_ui::present;
 
-use super::{SystemClock, Ui};
+use super::{Pending, SystemClock, Ui};
 
 /// Favorites and history of a playlist; a read error shows them empty rather than failing.
 pub(super) fn load(store: &dyn Store, id: PlaylistId) -> (Favorites, History) {
@@ -90,17 +91,28 @@ impl Ui {
         present::browse(&app, &state.browse, &state.name);
     }
 
-    /// "Continuar: <canal>" with the last watched channel (FR-031).
+    /// At start-up: "Continuar: <canal>" with the last watched channel (FR-031), or play it
+    /// right away when the startup channel is "Último visto" (FR-037).
     pub(super) fn offer_resume(&mut self) {
         let Some(app) = self.window() else { return };
         let Some(state) = self.browse.as_mut() else {
             return;
         };
-        let resume = state.history.last().and_then(|last| {
+        let last = state.history.last().and_then(|last| {
             let snapshot = state.browse.snapshot();
             identity::resolve(snapshot, &last.key).map(|i| entry(snapshot, &last.key, i))
         });
-        state.browse.set_resume(resume);
+        match startup_action(self.settings.startup_channel, last) {
+            StartupAction::Nothing => {}
+            StartupAction::Offer(entry) => state.browse.set_resume(Some(entry)),
+            StartupAction::Play(channel) => {
+                state.browse.reveal(channel);
+                state.models.group_changed(&state.browse);
+                present::browse(&app, &state.browse, &state.name);
+                self.play(channel);
+                return;
+            }
+        }
         present::browse(&app, &state.browse, &state.name);
     }
 
@@ -193,15 +205,19 @@ impl Ui {
     }
 
     pub(super) fn ask_clear_history(&mut self) {
-        self.confirm = Some(Confirm::default());
+        self.confirm = Some(Pending {
+            kind: ConfirmKind::ClearHistory,
+            confirm: Confirm::default(),
+            playlist: None,
+        });
         self.show_notice();
     }
 
     pub(super) fn confirm_do(&mut self, action: Action) {
-        let Some(confirm) = self.confirm.as_mut() else {
+        let Some(pending) = self.confirm.as_mut() else {
             return;
         };
-        match confirm.apply(action) {
+        match pending.confirm.apply(action) {
             ConfirmEffect::None => {}
             ConfirmEffect::Changed => self.show_notice(),
             ConfirmEffect::Confirmed => self.dialog_answer(true),
@@ -209,14 +225,22 @@ impl Ui {
         }
     }
 
-    /// A dialog button was activated: the "Borrar historial" confirmation if it is open,
-    /// otherwise the notice dialog.
+    /// A dialog button was activated: the pending confirmation if there is one, otherwise the
+    /// notice dialog.
     pub(super) fn dialog_answer(&mut self, confirmed: bool) {
-        if self.confirm.take().is_none() {
+        let Some(pending) = self.confirm.take() else {
             self.dismiss_notice();
             return;
+        };
+        if let (true, Some(id)) = (confirmed, pending.playlist) {
+            self.show_notice();
+            self.delete_playlist(id);
+            return;
         }
-        if confirmed && let Some(state) = self.browse.as_mut() {
+        if confirmed
+            && pending.kind == ConfirmKind::ClearHistory
+            && let Some(state) = self.browse.as_mut()
+        {
             state.history.clear();
             if let Err(err) = self.services.store.clear_history(state.playlist) {
                 log::warn!("could not clear history: {err}");

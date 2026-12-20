@@ -1,0 +1,134 @@
+// Settings (FR-036…FR-038). State lives in src/controllers/settings.rs.
+import { ListView } from "std-widgets.slint";
+import { Theme } from "../theme.slint";
+import { FocusButton } from "../components/focus_button.slint";
+import { FocusRow } from "../components/focus_row.slint";
+
+export struct SettingsGroup {
+    name: string,
+    hidden: bool,
+}
+
+export global SettingsBridge {
+    in property <bool> english;
+    in property <bool> start-last-watched;
+    in property <string> playlist-name;
+    in property <[SettingsGroup]> groups;
+    // 0: language, 1: startup channel, 2..: groups.
+    in property <int> focused;
+    callback set-language(english: bool);
+    callback set-startup(last-watched: bool);
+    callback group-toggled(index: int);
+    callback close();
+}
+
+component SectionTitle inherits Text {
+    color: Theme.muted;
+    font-size: Theme.font-secondary;
+    font-weight: Theme.weight-strong;
+}
+
+export component SettingsView inherits Rectangle {
+    background: Theme.surface;
+
+    property <int> focused: SettingsBridge.focused;
+    changed focused => {
+        if root.focused >= 2 {
+            groups-list.ensure-row-visible(root.focused - 2, ScrollBehavior.instant);
+        }
+    }
+
+    VerticalLayout {
+        padding: 2 * Theme.spacing;
+        padding-left: max(2 * Theme.spacing, (parent.width - (Theme.tv ? 1400px : 820px)) / 2);
+        padding-right: self.padding-left;
+        spacing: 1.5 * Theme.spacing;
+
+        HorizontalLayout {
+            alignment: start;
+            vertical-stretch: 0;
+            spacing: 2 * Theme.spacing;
+            FocusButton {
+                text: "‹ " + @tr("Back");
+                clicked => { SettingsBridge.close(); }
+            }
+            Text {
+                text: @tr("Settings");
+                color: Theme.foreground;
+                font-size: Theme.font-title;
+                font-weight: Theme.weight-strong;
+                vertical-alignment: center;
+            }
+        }
+
+        SectionTitle { text: @tr("Language"); }
+        HorizontalLayout {
+            alignment: start;
+            vertical-stretch: 0;
+            spacing: Theme.spacing;
+            FocusButton {
+                text: "Español";
+                primary: !SettingsBridge.english;
+                focused: root.focused == 0 && !SettingsBridge.english;
+                clicked => { SettingsBridge.set-language(false); }
+            }
+            FocusButton {
+                text: "English";
+                primary: SettingsBridge.english;
+                focused: root.focused == 0 && SettingsBridge.english;
+                clicked => { SettingsBridge.set-language(true); }
+            }
+        }
+
+        SectionTitle { text: @tr("Channel at startup"); }
+        HorizontalLayout {
+            alignment: start;
+            vertical-stretch: 0;
+            spacing: Theme.spacing;
+            FocusButton {
+                text: @tr("None");
+                primary: !SettingsBridge.start-last-watched;
+                focused: root.focused == 1 && !SettingsBridge.start-last-watched;
+                clicked => { SettingsBridge.set-startup(false); }
+            }
+            FocusButton {
+                text: @tr("Last watched");
+                primary: SettingsBridge.start-last-watched;
+                focused: root.focused == 1 && SettingsBridge.start-last-watched;
+                clicked => { SettingsBridge.set-startup(true); }
+            }
+        }
+
+        SectionTitle {
+            text: SettingsBridge.playlist-name == "" ? @tr("Groups") : @tr("Groups of {}", SettingsBridge.playlist-name);
+        }
+        groups-list := ListView {
+            vertical-stretch: 1;
+            for group[i] in SettingsBridge.groups: FocusRow {
+                focused: root.focused == i + 2;
+                clicked => { SettingsBridge.group-toggled(i); }
+                accessible-role: AccessibleRole.checkbox;
+                accessible-checked: !group.hidden;
+                accessible-label: group.name == "" ? @tr("Ungrouped") : group.name;
+                HorizontalLayout {
+                    padding-left: 1.5 * Theme.spacing;
+                    padding-right: 1.5 * Theme.spacing;
+                    Text {
+                        horizontal-stretch: 1;
+                        text: group.name == "" ? @tr("Ungrouped") : group.name;
+                        color: group.hidden ? Theme.muted : Theme.foreground;
+                        font-size: Theme.font-channel;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                    Text {
+                        text: group.hidden ? @tr("Hidden") : "✓ " + @tr("Visible");
+                        color: group.hidden ? Theme.muted : Theme.success;
+                        font-size: Theme.font-secondary;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+        }
+    }
+}

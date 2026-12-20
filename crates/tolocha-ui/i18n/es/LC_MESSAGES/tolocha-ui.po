@@ -33,9 +33,6 @@ msgctxt "AppWindow"
 msgid "Understood"
 msgstr "Entendido"
 
-msgctxt "TopBar"
-msgid "Add playlist"
-msgstr "Añadir lista"
 
 msgctxt "WelcomeView"
 msgid "Welcome to TolochaIPTV"
@@ -280,3 +277,141 @@ msgstr "Mover"
 msgctxt "ContextMenu"
 msgid "Remove from favorites"
 msgstr "Quitar de favoritos"
+
+msgctxt "AppWindow"
+msgid "Delete"
+msgstr "Eliminar"
+
+msgctxt "AppWindow"
+msgid "Delete “{}”?"
+msgstr "¿Eliminar «{}»?"
+
+msgctxt "AppWindow"
+msgid "Its favorites, history and saved copy will be deleted too. The source is not touched."
+msgstr "También se borran sus favoritos, su historial y su copia guardada. El origen no se toca."
+
+msgctxt "PlaylistCard"
+msgid "Active"
+msgstr "Activa"
+
+msgctxt "PlaylistCard"
+msgid "Could not update; showing the saved copy"
+msgstr "No se pudo actualizar; se muestra la copia guardada"
+
+msgctxt "PlaylistCard"
+msgid "Delete"
+msgstr "Eliminar"
+
+msgctxt "PlaylistCard"
+msgid "Edit"
+msgstr "Editar"
+
+msgctxt "PlaylistCard"
+msgid "Never updated"
+msgstr "Nunca actualizada"
+
+msgctxt "PlaylistCard"
+msgid "Update now"
+msgstr "Actualizar ahora"
+
+msgctxt "PlaylistCard"
+msgid "Update: daily"
+msgstr "Actualizar: a diario"
+
+msgctxt "PlaylistCard"
+msgid "Update: never"
+msgstr "Actualizar: nunca"
+
+msgctxt "PlaylistCard"
+msgid "Update: on startup"
+msgstr "Actualizar: al arrancar"
+
+msgctxt "PlaylistCard"
+msgid "Updated {n} minute ago"
+msgid_plural "Updated {n} minutes ago"
+msgstr[0] "Actualizada hace {n} minuto"
+msgstr[1] "Actualizada hace {n} minutos"
+
+msgctxt "PlaylistCard"
+msgid "Updated {n} hour ago"
+msgid_plural "Updated {n} hours ago"
+msgstr[0] "Actualizada hace {n} hora"
+msgstr[1] "Actualizada hace {n} horas"
+
+msgctxt "PlaylistCard"
+msgid "Updated {n} day ago"
+msgid_plural "Updated {n} days ago"
+msgstr[0] "Actualizada hace {n} día"
+msgstr[1] "Actualizada hace {n} días"
+
+msgctxt "PlaylistCard"
+msgid "Updating…"
+msgstr "Actualizando…"
+
+msgctxt "PlaylistFormView"
+msgid "Edit playlist"
+msgstr "Editar lista"
+
+msgctxt "PlaylistsView"
+msgid "Add playlist"
+msgstr "Añadir lista"
+
+msgctxt "PlaylistsView"
+msgid "Back"
+msgstr "Volver"
+
+msgctxt "PlaylistsView"
+msgid "Playlists"
+msgstr "Listas"
+
+msgctxt "TopBar"
+msgid "Playlists"
+msgstr "Listas"
+
+msgctxt "TopBar"
+msgid "Settings"
+msgstr "Ajustes"
+
+msgctxt "SettingsView"
+msgid "Back"
+msgstr "Volver"
+
+msgctxt "SettingsView"
+msgid "Settings"
+msgstr "Ajustes"
+
+msgctxt "SettingsView"
+msgid "Language"
+msgstr "Idioma"
+
+msgctxt "SettingsView"
+msgid "Channel at startup"
+msgstr "Canal al arrancar"
+
+msgctxt "SettingsView"
+msgid "None"
+msgstr "Ninguno"
+
+msgctxt "SettingsView"
+msgid "Last watched"
+msgstr "Último visto"
+
+msgctxt "SettingsView"
+msgid "Groups"
+msgstr "Grupos"
+
+msgctxt "SettingsView"
+msgid "Groups of {}"
+msgstr "Grupos de {}"
+
+msgctxt "SettingsView"
+msgid "Ungrouped"
+msgstr "Sin grupo"
+
+msgctxt "SettingsView"
+msgid "Hidden"
+msgstr "Oculto"
+
+msgctxt "SettingsView"
+msgid "Visible"
+msgstr "Visible"

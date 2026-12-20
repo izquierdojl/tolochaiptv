@@ -16,6 +16,7 @@ pub mod normalize;
 pub mod playback;
 pub mod ports;
 pub mod redact;
+pub mod refresh;
 pub mod search;
 pub mod snapshot;
 #[cfg(feature = "testing")]

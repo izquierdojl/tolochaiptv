@@ -18,10 +18,16 @@ use crate::input::{Action, Direction};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TopBarItem {
     Search,
-    AddPlaylist,
+    /// Playlist switcher and manager (FR-009); adding a playlist lives there.
+    Playlists,
+    Settings,
 }
 
-const TOP_BAR: &[TopBarItem] = &[TopBarItem::Search, TopBarItem::AddPlaylist];
+const TOP_BAR: &[TopBarItem] = &[
+    TopBarItem::Search,
+    TopBarItem::Playlists,
+    TopBarItem::Settings,
+];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Column {
@@ -205,6 +211,18 @@ impl Browse {
             self.column = Column::Groups;
         }
         BrowseEffect::GroupChanged
+    }
+
+    /// Hidden groups changed (FR-038): rebuilds the groups, keeping the selection if visible.
+    pub fn set_hidden(&mut self, hidden: HashSet<String>) -> BrowseEffect {
+        self.hidden = hidden;
+        let snapshot = Arc::clone(&self.snapshot);
+        self.set_snapshot(snapshot);
+        BrowseEffect::GroupChanged
+    }
+
+    pub fn hidden(&self) -> &HashSet<String> {
+        &self.hidden
     }
 
     /// The "Continuar" banner (FR-031): shown and focused until something is played.
@@ -408,6 +426,8 @@ impl Browse {
             Action::Activate => self.activate(),
             Action::Back => self.back(),
             Action::OpenSearch => BrowseEffect::OpenSearch,
+            Action::OpenPlaylistSwitcher => BrowseEffect::TopBar(TopBarItem::Playlists),
+            Action::Settings => BrowseEffect::TopBar(TopBarItem::Settings),
             Action::ToggleFavorite => match (self.column, self.focused_target()) {
                 (Column::Channels, Some(t)) => BrowseEffect::ToggleFavorite {
                     key: t.key,

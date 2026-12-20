@@ -15,26 +15,30 @@ use tolocha_core::history::History;
 use tolocha_core::library::{AddError, Added, Library, LoadProgress};
 use tolocha_core::model::{LoadError, PlaylistId, Settings, Timestamp};
 use tolocha_core::ports::{CancelToken, Clock, Store, StoredPlaylist};
+use tolocha_core::refresh::RefreshScheduler;
 use tolocha_core::search::SearchIndex;
 use tolocha_core::snapshot::PlaylistSnapshot;
 use tolocha_ui::controllers::browse::{Browse, BrowseEffect, TopBarItem};
-use tolocha_ui::controllers::confirm::Confirm;
+use tolocha_ui::controllers::confirm::{Confirm, ConfirmKind};
 use tolocha_ui::controllers::context_menu::{ContextMenu, MenuEffect};
 use tolocha_ui::controllers::notifications::{Notice, Notifications, after_load};
 use tolocha_ui::controllers::playlist_form::{Field, FormEffect, PlaylistForm, SourceKind};
+use tolocha_ui::controllers::playlists::PlaylistsView;
 use tolocha_ui::controllers::search::{SearchEffect, SearchFocus, SearchView};
+use tolocha_ui::controllers::settings::SettingsView;
 use tolocha_ui::file_picker::FilePicker;
 use tolocha_ui::form_factor::{self, FormFactor};
 use tolocha_ui::input::{Action, InputContext, Key, KeyPress, map_key};
 use tolocha_ui::models::ResultsModel;
 use tolocha_ui::present::{self, BrowseModels};
 use tolocha_ui::{
-    AppState, AppWindow, BrowseBridge, FormBridge, FormField, MenuBridge, Screen, SearchBridge,
-    Theme, WelcomeBridge,
+    AppState, AppWindow, BrowseBridge, FormBridge, FormField, MenuBridge, PlaylistsBridge, Screen,
+    SearchBridge, SettingsBridge, Theme, WelcomeBridge,
 };
 
 use crate::search_worker::{SearchRequest, SearchWorker};
 
+mod manage;
 mod personal;
 use crate::workers::Workers;
 
@@ -84,17 +88,30 @@ pub struct Options {
     pub open_form: bool,
     /// Debug builds only: open the search with this query at start-up.
     pub search: Option<String>,
+    /// Debug builds only: open "playlists" or "settings" at start-up.
+    pub screen: Option<String>,
 }
 
 enum View {
     Loading,
     Welcome,
     Form {
-        form: PlaylistForm,
+        form: Box<PlaylistForm>,
         cancel: Option<CancelToken>,
+        /// Opened from the playlist manager: go back there when it closes.
+        back_to_playlists: bool,
     },
     Browse,
     Search(SearchView),
+    Playlists(PlaylistsView),
+    Settings(SettingsView),
+}
+
+/// A two-button confirmation waiting for an answer.
+struct Pending {
+    kind: ConfirmKind,
+    confirm: Confirm,
+    playlist: Option<PlaylistId>,
 }
 
 struct BrowseState {
@@ -118,7 +135,10 @@ struct Ui {
     form_factor: FormFactor,
     results: Option<Rc<ResultsModel>>,
     menu: Option<ContextMenu>,
-    confirm: Option<Confirm>,
+    confirm: Option<Pending>,
+    scheduler: RefreshScheduler,
+    /// Playlists being refreshed in the background.
+    refreshing: std::collections::HashSet<PlaylistId>,
 }
 
 thread_local! {
@@ -161,11 +181,19 @@ pub fn run(services: Services, settings: Settings, options: Options) -> Result<(
         results: None,
         menu: None,
         confirm: None,
+        scheduler: RefreshScheduler::new(Arc::new(SystemClock)),
+        refreshing: std::collections::HashSet::new(),
     }));
     UI.with(|cell| *cell.borrow_mut() = Some(Rc::clone(&ui)));
 
     connect(&app);
     with_ui(Ui::start);
+    with_ui(Ui::check_refreshes);
+    match options.screen.as_deref() {
+        Some("playlists") => with_ui(Ui::open_playlists),
+        Some("settings") => with_ui(Ui::open_settings),
+        _ => {}
+    }
     if options.open_form {
         with_ui(Ui::open_form);
     }
@@ -247,7 +275,8 @@ fn connect(app: &AppWindow) {
     browse.on_channel_clicked(|i| {
         with_ui(|ui| ui.browse_select(|b| b.select_channel(usize::try_from(i).unwrap_or(0))));
     });
-    browse.on_add_playlist(|| with_ui(Ui::open_form));
+    browse.on_playlists(|| with_ui(Ui::open_playlists));
+    browse.on_settings(|| with_ui(Ui::open_settings));
     browse.on_search(|| with_ui(Ui::open_search));
     browse.on_star_clicked(|i| {
         with_ui(|ui| {
@@ -279,6 +308,51 @@ fn connect(app: &AppWindow) {
         });
     });
     browse.on_clear_history(|| with_ui(Ui::ask_clear_history));
+
+    let lists = app.global::<PlaylistsBridge>();
+    lists.on_add(|| with_ui(|ui| ui.playlists_do(|v| v.apply(Action::Activate))));
+    lists.on_row_clicked(|i| {
+        with_ui(|ui| ui.playlists_do(|v| v.select_row(usize::try_from(i).unwrap_or(0))));
+    });
+    lists.on_action_clicked(|i, a| {
+        with_ui(|ui| {
+            ui.playlists_do(|v| {
+                v.select_action(
+                    usize::try_from(i).unwrap_or(0),
+                    usize::try_from(a).unwrap_or(0),
+                )
+            });
+        });
+    });
+    lists.on_close(|| with_ui(|ui| ui.playlists_do(|v| v.apply(Action::Back))));
+
+    let settings = app.global::<SettingsBridge>();
+    settings.on_set_language(|english| {
+        with_ui(|ui| {
+            ui.settings_do(|v| {
+                v.set_language(if english {
+                    tolocha_core::model::Language::En
+                } else {
+                    tolocha_core::model::Language::Es
+                })
+            });
+        });
+    });
+    settings.on_set_startup(|last| {
+        with_ui(|ui| {
+            ui.settings_do(|v| {
+                v.set_startup(if last {
+                    tolocha_core::model::StartupChannel::LastWatched
+                } else {
+                    tolocha_core::model::StartupChannel::None
+                })
+            });
+        });
+    });
+    settings.on_group_toggled(|i| {
+        with_ui(|ui| ui.settings_do(|v| v.toggle_group(usize::try_from(i).unwrap_or(0))));
+    });
+    settings.on_close(|| with_ui(|ui| ui.settings_do(|v| v.apply(Action::Back))));
 
     let search = app.global::<SearchBridge>();
     search.on_query_edited(|text| {
@@ -373,12 +447,19 @@ impl Ui {
     fn load_in_background(&mut self, id: PlaylistId, name: String) {
         self.view = View::Loading;
         self.set_screen(Screen::Loading);
+        // Counts as this session's refresh: the scheduler must not load it a second time.
+        self.refreshing.insert(id);
         let library = Arc::clone(&self.services.library);
         self.services.workers.run(move || {
             let result = library.load(id, &CancelToken::new(), &mut |_| {});
             post(move |ui| match result {
-                Ok(loaded) => ui.show_browse(id, name, loaded.snapshot),
+                Ok(loaded) => {
+                    ui.refreshing.remove(&id);
+                    ui.show_browse(id, name, loaded.snapshot);
+                    ui.offer_resume();
+                }
                 Err(err) => {
+                    ui.refreshing.remove(&id);
                     log::warn!("could not load the active playlist: {err}");
                     ui.show_welcome();
                     ui.push_notices([Notice::RefreshFailed]);
@@ -400,7 +481,11 @@ impl Ui {
                 if state.playlist == id {
                     state.browse.set_snapshot(Arc::clone(&snapshot));
                 } else {
-                    state.browse = Browse::new(Arc::clone(&snapshot), compact);
+                    state.browse = Browse::with_hidden(
+                        Arc::clone(&snapshot),
+                        manage::hidden_groups(&*self.services.store, id),
+                        compact,
+                    );
                     (state.favorites, state.history) = personal::load(&*self.services.store, id);
                 }
                 state.index = None;
@@ -410,7 +495,11 @@ impl Ui {
                 state.name = name;
             }
             None => {
-                let browse = Browse::new(Arc::clone(&snapshot), compact);
+                let browse = Browse::with_hidden(
+                    Arc::clone(&snapshot),
+                    manage::hidden_groups(&*self.services.store, id),
+                    compact,
+                );
                 let models = BrowseModels::install(&app, &browse);
                 let (favorites, history) = personal::load(&*self.services.store, id);
                 self.browse = Some(BrowseState {
@@ -455,12 +544,24 @@ impl Ui {
         if let Some(app) = self.window() {
             present::form(&app, &form, true);
         }
-        self.view = View::Form { form, cancel: None };
+        self.view = View::Form {
+            form: Box::new(form),
+            cancel: None,
+            back_to_playlists: false,
+        };
         self.set_screen(Screen::Form);
     }
 
     fn close_form(&mut self) {
-        if self.browse.is_some() {
+        if matches!(
+            self.view,
+            View::Form {
+                back_to_playlists: true,
+                ..
+            }
+        ) {
+            self.open_playlists();
+        } else if self.browse.is_some() {
             self.view = View::Browse;
             self.set_screen(Screen::Browse);
         } else {
@@ -533,6 +634,14 @@ impl Ui {
                 self.browse_select(|b| b.apply(action));
                 true
             }
+            View::Playlists(_) => {
+                self.playlists_do(|v| v.apply(action));
+                true
+            }
+            View::Settings(_) => {
+                self.settings_do(|v| v.apply(action));
+                true
+            }
             View::Search(_) => {
                 let mut handled = false;
                 self.search_do(|s| {
@@ -550,7 +659,13 @@ impl Ui {
             FormEffect::None => {}
             FormEffect::Changed => self.edit_form(|_| {}),
             FormEffect::PickFile => self.pick_file(),
-            FormEffect::Submit => self.submit(),
+            FormEffect::Submit => {
+                if matches!(&self.view, View::Form { form, .. } if form.editing().is_some()) {
+                    self.submit_edit();
+                } else {
+                    self.submit();
+                }
+            }
             FormEffect::Close => self.close_form(),
             FormEffect::CancelLoad => {
                 if let View::Form {
@@ -584,7 +699,7 @@ impl Ui {
 
     fn submit(&mut self) {
         let app = self.window();
-        let View::Form { form, cancel } = &mut self.view else {
+        let View::Form { form, cancel, .. } = &mut self.view else {
             return;
         };
         let submitted = form.submit();
@@ -662,7 +777,8 @@ impl Ui {
             BrowseEffect::ToggleFavorite { key, name } => self.toggle_favorite(key, &name),
             BrowseEffect::ContextMenu(target) => self.open_menu(target),
             BrowseEffect::Reordered(keys) => self.reorder_favorites(&keys),
-            BrowseEffect::TopBar(TopBarItem::AddPlaylist) => self.open_form(),
+            BrowseEffect::TopBar(TopBarItem::Playlists) => self.open_playlists(),
+            BrowseEffect::TopBar(TopBarItem::Settings) => self.open_settings(),
             BrowseEffect::TopBar(TopBarItem::Search) | BrowseEffect::OpenSearch => {
                 self.open_search();
             }
@@ -801,7 +917,11 @@ impl Ui {
 
     fn show_notice(&self) {
         let Some(app) = self.window() else { return };
-        present::notice(&app, self.notifications.current(), self.confirm);
+        present::notice(
+            &app,
+            self.notifications.current(),
+            self.confirm.as_ref().map(|p| (&p.kind, p.confirm)),
+        );
         if let Some(deadline) = self.notifications.deadline() {
             let wait = deadline.saturating_duration_since(Instant::now());
             slint::Timer::single_shot(wait, || with_ui(Ui::poll_notices));

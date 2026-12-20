@@ -6,4 +6,7 @@ pub mod confirm;
 pub mod context_menu;
 pub mod notifications;
 pub mod playlist_form;
+pub mod playlists;
 pub mod search;
+pub mod settings;
+pub mod startup;

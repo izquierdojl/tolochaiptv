@@ -1,0 +1,172 @@
+// Playlist switcher and manager (FR-006, FR-007, FR-009). State lives in
+// src/controllers/playlists.rs.
+import { ListView } from "std-widgets.slint";
+import { Theme } from "../theme.slint";
+import { FocusButton } from "../components/focus_button.slint";
+
+export enum PlaylistStatus { ok, updating, failed }
+export enum RefreshKind { on-startup, daily, never }
+export enum AgoUnit { never, minutes, hours, days }
+
+export struct PlaylistItem {
+    name: string,
+    active: bool,
+    status: PlaylistStatus,
+    refresh: RefreshKind,
+    ago: int,
+    ago-unit: AgoUnit,
+}
+
+export global PlaylistsBridge {
+    in property <[PlaylistItem]> rows;
+    in property <bool> add-focused;
+    in property <int> focused-row: -1;
+    // -1: the row itself; 0..3: Edit, Refresh, Policy, Delete.
+    in property <int> focused-action: -1;
+    callback add();
+    callback row-clicked(index: int);
+    callback action-clicked(index: int, action: int);
+    callback close();
+}
+
+component PlaylistCard inherits Rectangle {
+    in property <PlaylistItem> item;
+    in property <bool> row-focused;
+    in property <int> action-focused: -1;
+    callback clicked();
+    callback action(index: int);
+
+    function status-text() -> string {
+        if root.item.status == PlaylistStatus.updating { return @tr("Updating…"); }
+        if root.item.status == PlaylistStatus.failed { return @tr("Could not update; showing the saved copy"); }
+        if root.item.ago-unit == AgoUnit.minutes { return @tr("Updated {n} minute ago" | "Updated {n} minutes ago" % root.item.ago); }
+        if root.item.ago-unit == AgoUnit.hours { return @tr("Updated {n} hour ago" | "Updated {n} hours ago" % root.item.ago); }
+        if root.item.ago-unit == AgoUnit.days { return @tr("Updated {n} day ago" | "Updated {n} days ago" % root.item.ago); }
+        return @tr("Never updated");
+    }
+
+    function refresh-text() -> string {
+        if root.item.refresh == RefreshKind.on-startup { return @tr("Update: on startup"); }
+        if root.item.refresh == RefreshKind.daily { return @tr("Update: daily"); }
+        return @tr("Update: never");
+    }
+
+    height: layout.preferred-height;
+    border-radius: Theme.radius-card;
+    background: root.row-focused ? Theme.focus-fill : Theme.surface-raised;
+    border-width: root.row-focused && root.action-focused < 0 ? Theme.focus-ring-width : 0px;
+    border-color: Theme.focus-ring;
+
+    touch := TouchArea {
+        clicked => { root.clicked(); }
+    }
+
+    layout := VerticalLayout {
+        padding: 1.5 * Theme.spacing;
+        spacing: Theme.spacing;
+        HorizontalLayout {
+            spacing: Theme.spacing;
+            Text {
+                text: root.item.active ? "●" : "";
+                min-width: Theme.font-channel;
+                color: Theme.brand;
+                font-size: Theme.font-channel;
+                vertical-alignment: center;
+            }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                Text {
+                    text: root.item.name;
+                    color: Theme.foreground;
+                    font-size: Theme.font-channel;
+                    font-weight: Theme.weight-strong;
+                    overflow: elide;
+                }
+                Text {
+                    text: root.item.active ? @tr("Active") + " · " + root.status-text() : root.status-text();
+                    color: root.item.status == PlaylistStatus.failed ? Theme.danger-text : Theme.muted;
+                    font-size: Theme.font-secondary;
+                    overflow: elide;
+                }
+            }
+        }
+        HorizontalLayout {
+            alignment: start;
+            spacing: Theme.spacing;
+            FocusButton {
+                text: @tr("Edit");
+                focused: root.row-focused && root.action-focused == 0;
+                clicked => { root.action(0); }
+            }
+            FocusButton {
+                text: @tr("Update now");
+                enabled: root.item.status != PlaylistStatus.updating;
+                focused: root.row-focused && root.action-focused == 1;
+                clicked => { root.action(1); }
+            }
+            FocusButton {
+                text: root.refresh-text();
+                focused: root.row-focused && root.action-focused == 2;
+                clicked => { root.action(2); }
+            }
+            FocusButton {
+                text: @tr("Delete");
+                focused: root.row-focused && root.action-focused == 3;
+                clicked => { root.action(3); }
+            }
+        }
+    }
+}
+
+export component PlaylistsView inherits Rectangle {
+    background: Theme.surface;
+
+    property <int> focused-row: PlaylistsBridge.focused-row;
+    changed focused-row => {
+        if root.focused-row >= 0 {
+            list.ensure-row-visible(root.focused-row, ScrollBehavior.instant);
+        }
+    }
+
+    VerticalLayout {
+        padding: 2 * Theme.spacing;
+        spacing: 1.5 * Theme.spacing;
+
+        HorizontalLayout {
+            vertical-stretch: 0;
+            spacing: 2 * Theme.spacing;
+            FocusButton {
+                text: "‹ " + @tr("Back");
+                clicked => { PlaylistsBridge.close(); }
+            }
+            Text {
+                text: @tr("Playlists");
+                color: Theme.foreground;
+                font-size: Theme.font-title;
+                font-weight: Theme.weight-strong;
+                vertical-alignment: center;
+            }
+            Rectangle { horizontal-stretch: 1; }
+            FocusButton {
+                text: "+ " + @tr("Add playlist");
+                primary: true;
+                focused: PlaylistsBridge.add-focused;
+                clicked => { PlaylistsBridge.add(); }
+            }
+        }
+
+        list := ListView {
+            vertical-stretch: 1;
+            for item[i] in PlaylistsBridge.rows: VerticalLayout {
+                padding-bottom: Theme.spacing;
+                PlaylistCard {
+                    item: item;
+                    row-focused: i == PlaylistsBridge.focused-row;
+                    action-focused: PlaylistsBridge.focused-action;
+                    clicked => { PlaylistsBridge.row-clicked(i); }
+                    action(a) => { PlaylistsBridge.action-clicked(i, a); }
+                }
+            }
+        }
+    }
+}

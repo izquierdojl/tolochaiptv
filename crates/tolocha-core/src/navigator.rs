@@ -23,7 +23,7 @@ impl Navigator {
         let hidden: Vec<bool> = snapshot
             .groups
             .iter()
-            .map(|g| hidden.contains(&normalize_name(&g.name)))
+            .map(|g| hidden.contains(&group_norm(g)))
             .collect();
         let mut visible = Vec::new();
         let mut ungrouped = None;
@@ -91,4 +91,10 @@ impl Navigator {
         let index = *self.snapshot.by_number.get(&number)?;
         (!self.is_channel_hidden(index)).then_some(index)
     }
+}
+
+/// Key of a hidden group (data-model.md HiddenGroup.group_norm): the normalized name, without
+/// removing quality words; "Sin grupo" is the empty string.
+pub fn group_norm(group: &crate::model::Group) -> String {
+    normalize_name(&group.name)
 }

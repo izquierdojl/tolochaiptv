@@ -24,6 +24,7 @@ struct Args {
     snapshot: Option<PathBuf>,
     open_form: bool,
     search: Option<String>,
+    screen: Option<String>,
 }
 
 fn parse_args(mut args: impl Iterator<Item = std::ffi::OsString>) -> Result<Args, String> {
@@ -41,6 +42,10 @@ fn parse_args(mut args: impl Iterator<Item = std::ffi::OsString>) -> Result<Args
             Some("--search") if cfg!(debug_assertions) => {
                 let query = args.next().ok_or("--search needs a query")?;
                 parsed.search = Some(query.to_string_lossy().into_owned());
+            }
+            Some("--screen") if cfg!(debug_assertions) => {
+                let screen = args.next().ok_or("--screen needs playlists or settings")?;
+                parsed.screen = Some(screen.to_string_lossy().into_owned());
             }
             Some("--help" | "-h") => return Err(USAGE.to_owned()),
             _ => return Err(format!("unknown argument {arg:?}\n{USAGE}")),
@@ -103,6 +108,7 @@ fn start(dirs: &platform::Dirs, args: Args) -> Result<(), String> {
             snapshot: args.snapshot,
             open_form: args.open_form,
             search: args.search,
+            screen: args.screen,
         },
     )
 }

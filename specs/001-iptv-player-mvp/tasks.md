@@ -247,15 +247,15 @@ errores claros, volver sin perder la posición y logos en caché.
 
 ### Tests for User Story 6 (TDD) ⚠️
 
-- [ ] T099 [P] [US6] Write failing `Library` tests: rename (unique name), edit source triggers refresh, delete active selects most recently used (data-model.md Playlist.last_used_at) or none, per-playlist isolation of favorites/history/hidden groups, in `crates/tolocha-core/tests/library_manage.rs` (FR-006, FR-009, FR-033)
-- [ ] T100 [P] [US6] Write failing `RefreshScheduler` tests with `FakeClock`: `OnStartup`, `Daily`, `Never`; offline postpones silently; failure keeps snapshot and records data-model.md Playlist.last_attempt, in `crates/tolocha-core/tests/refresh.rs` (data-model.md Playlist.refresh; FR-007, FR-008)
+- [X] T099 [P] [US6] Write failing `Library` tests: rename (unique name), edit source triggers refresh, delete active selects most recently used (data-model.md Playlist.last_used_at) or none, per-playlist isolation of favorites/history/hidden groups, in `crates/tolocha-core/tests/library_manage.rs` (FR-006, FR-009, FR-033)
+- [X] T100 [P] [US6] Write failing `RefreshScheduler` tests with `FakeClock`: `OnStartup`, `Daily`, `Never`; offline postpones silently; failure keeps snapshot and records data-model.md Playlist.last_attempt, in `crates/tolocha-core/tests/refresh.rs` (data-model.md Playlist.refresh; FR-007, FR-008)
 
 ### Implementation for User Story 6
 
-- [ ] T101 [US6] Implement rename, edit source, delete (cascade + secret delete), activate in `crates/tolocha-core/src/library.rs`
-- [ ] T102 [US6] Implement `RefreshScheduler` and atomic snapshot publication with reconciliation in `crates/tolocha-core/src/refresh.rs`
-- [ ] T103 [US6] Build playlist switcher (name, last update, status) reachable from every browse view, and playlist manager (rename, edit, refresh now, refresh policy, delete with confirmation) in `crates/tolocha-ui/ui/views/playlists.slint` and `crates/tolocha-ui/src/controllers/playlists.rs`
-- [ ] T104 [US6] Ensure background refresh never interrupts playback and stops playback when the active playlist is deleted, in `crates/tolocha-app/src/app.rs`
+- [X] T101 [US6] Implement rename, edit source, delete (cascade + secret delete), activate in `crates/tolocha-core/src/library.rs`
+- [X] T102 [US6] Implement `RefreshScheduler` and atomic snapshot publication with reconciliation in `crates/tolocha-core/src/refresh.rs`
+- [X] T103 [US6] Build playlist switcher (name, last update, status) reachable from every browse view, and playlist manager (rename, edit, refresh now, refresh policy, delete with confirmation) in `crates/tolocha-ui/ui/views/playlists.slint` and `crates/tolocha-ui/src/controllers/playlists.rs`
+- [X] T104 [US6] Ensure background refresh never interrupts playback and stops playback when the active playlist is deleted, in `crates/tolocha-app/src/app.rs` — *Nota: la actualización corre en workers y publica el snapshot sin cambiar de vista; detener la reproducción al borrar la lista activa queda enganchado en `delete_playlist` (app/manage.rs) a la espera del motor (T072).*
 
 **Checkpoint**: US6 validada de forma independiente.
 
@@ -269,14 +269,14 @@ errores claros, volver sin perder la posición y logos en caché.
 
 ### Tests for User Story 7 (TDD) ⚠️
 
-- [ ] T105 [P] [US7] Write failing tests for hidden groups (excluded from navigation, zapping and search; survive refresh by normalized name; empty `group_norm` = Sin grupo) in `crates/tolocha-core/tests/hidden_groups.rs` and `crates/tolocha-store/tests/hidden_groups.rs` (data-model.md HiddenGroup.playlist_id, HiddenGroup.group_norm)
+- [X] T105 [P] [US7] Write failing tests for hidden groups (excluded from navigation, zapping and search; survive refresh by normalized name; empty `group_norm` = Sin grupo) in `crates/tolocha-core/tests/hidden_groups.rs` and `crates/tolocha-store/tests/hidden_groups.rs` (data-model.md HiddenGroup.playlist_id, HiddenGroup.group_norm)
 
 ### Implementation for User Story 7
 
-- [ ] T106 [US7] Implement hidden groups keyed by data-model.md HiddenGroup.playlist_id and HiddenGroup.group_norm in `crates/tolocha-core/src/navigator.rs`, `crates/tolocha-core/src/search/mod.rs` and `crates/tolocha-store/src/store.rs` (FR-038, FR-027)
-- [ ] T107 [US7] Build settings view (language es/en applied immediately via `select_bundled_translation`, startup channel None/LastWatched, per-playlist group visibility) in `crates/tolocha-ui/ui/views/settings.slint` and `crates/tolocha-ui/src/controllers/settings.rs` (data-model.md Settings.language, Settings.startup_channel; FR-036, FR-037)
-- [ ] T108 [US7] Implement startup channel autoplay in `crates/tolocha-ui/src/controllers/startup.rs`
-- [ ] T109 [P] [US7] Complete English and Spanish translations in `crates/tolocha-ui/i18n/en/LC_MESSAGES/tolocha.po` and `crates/tolocha-ui/i18n/es/LC_MESSAGES/tolocha.po`
+- [X] T106 [US7] Implement hidden groups keyed by data-model.md HiddenGroup.playlist_id and HiddenGroup.group_norm in `crates/tolocha-core/src/navigator.rs`, `crates/tolocha-core/src/search/mod.rs` and `crates/tolocha-store/src/store.rs` (FR-038, FR-027)
+- [X] T107 [US7] Build settings view (language es/en applied immediately via `select_bundled_translation`, startup channel None/LastWatched, per-playlist group visibility) in `crates/tolocha-ui/ui/views/settings.slint` and `crates/tolocha-ui/src/controllers/settings.rs` (data-model.md Settings.language, Settings.startup_channel; FR-036, FR-037)
+- [X] T108 [US7] Implement startup channel autoplay in `crates/tolocha-ui/src/controllers/startup.rs` — *Nota: `startup_action` decide; la reproducción real llega con el motor (T072), hasta entonces se registra en el historial.*
+- [X] T109 [P] [US7] Complete English and Spanish translations in `crates/tolocha-ui/i18n/en/LC_MESSAGES/tolocha.po` and `crates/tolocha-ui/i18n/es/LC_MESSAGES/tolocha.po`
 
 **Checkpoint**: Las siete historias funcionan.
 

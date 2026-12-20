@@ -5,21 +5,26 @@ use std::rc::Rc;
 use slint::{ComponentHandle, ModelRc, VecModel};
 
 use crate::controllers::browse::{Browse, Column, GroupRef};
-use crate::controllers::confirm::Confirm;
+use crate::controllers::confirm::{Confirm, ConfirmKind};
 use crate::controllers::context_menu::{ContextMenu, MenuItem};
 use crate::controllers::notifications::Notice;
 use crate::controllers::playlist_form::{Field, FormError, FormState, PlaylistForm, SourceKind};
+use crate::controllers::playlists::{PlaylistsFocus, PlaylistsView, RowStatus};
 use crate::controllers::search::{SearchFocus, SearchView};
+use crate::controllers::settings::SettingsView;
 use crate::models::{ChannelsModel, GroupsModel, ResultsModel};
 use crate::{
-    AppState, AppWindow, BrowseBridge, BrowseColumn, DialogKind, FormBridge, FormErrorKind,
-    FormField, GroupKind, MenuBridge, MenuItemKind, SearchBridge, SearchFocusKind, ToastKind,
+    AgoUnit, AppState, AppWindow, BrowseBridge, BrowseColumn, DialogKind, FormBridge,
+    FormErrorKind, FormField, GroupKind, MenuBridge, MenuItemKind, PlaylistItem, PlaylistStatus,
+    PlaylistsBridge, RefreshKind, SearchBridge, SearchFocusKind, SettingsBridge, SettingsGroup,
+    ToastKind,
 };
 
 /// Updates the form view. `with_text` also overwrites the text fields (when the form opens);
 /// otherwise they keep what the user is typing.
 pub fn form(app: &AppWindow, form: &PlaylistForm, with_text: bool) {
     let bridge = app.global::<FormBridge>();
+    bridge.set_editing(form.editing().is_some());
     if with_text {
         bridge.set_url(form.url().into());
         bridge.set_name(form.name().into());
@@ -139,8 +144,8 @@ pub fn browse(app: &AppWindow, browse: &Browse, playlist_name: &str) {
 }
 
 /// Shows a notice, or hides both kinds with `None`.
-/// A pending "Borrar historial" confirmation takes the dialog slot before notices.
-pub fn notice(app: &AppWindow, notice: Option<Notice>, confirm: Option<Confirm>) {
+/// A pending confirmation takes the dialog slot before notices.
+pub fn notice(app: &AppWindow, notice: Option<Notice>, confirm: Option<(&ConfirmKind, Confirm)>) {
     let state = app.global::<AppState>();
     let (toast, count, dialog) = match notice {
         None => (ToastKind::None, 0, DialogKind::None),
@@ -157,8 +162,14 @@ pub fn notice(app: &AppWindow, notice: Option<Notice>, confirm: Option<Confirm>)
     state.set_toast(toast);
     state.set_toast_count(count);
     match confirm {
-        Some(confirm) => {
-            state.set_dialog(DialogKind::ClearHistory);
+        Some((kind, confirm)) => {
+            state.set_dialog(match kind {
+                ConfirmKind::ClearHistory => DialogKind::ClearHistory,
+                ConfirmKind::DeletePlaylist(name) => {
+                    state.set_dialog_subject(name.as_str().into());
+                    DialogKind::DeletePlaylist
+                }
+            });
             state.set_dialog_confirm_focused(confirm.confirm_focused());
         }
         None => state.set_dialog(dialog),
@@ -213,4 +224,74 @@ pub fn search(app: &AppWindow, view: &SearchView) {
     };
     bridge.set_focused(focus);
     bridge.set_result_index(i32::try_from(index).unwrap_or(0));
+}
+
+/// Shows the playlist switcher and manager.
+pub fn playlists(app: &AppWindow, view: &PlaylistsView) {
+    let bridge = app.global::<PlaylistsBridge>();
+    let rows: Vec<PlaylistItem> = view
+        .rows()
+        .iter()
+        .map(|r| {
+            let (ago, unit) = match r.updated_minutes_ago {
+                None => (0, AgoUnit::Never),
+                Some(m) if m < 60 => (m, AgoUnit::Minutes),
+                Some(m) if m < 24 * 60 => (m / 60, AgoUnit::Hours),
+                Some(m) => (m / (24 * 60), AgoUnit::Days),
+            };
+            PlaylistItem {
+                name: r.name.as_str().into(),
+                active: r.active,
+                status: match r.status {
+                    RowStatus::Ok => PlaylistStatus::Ok,
+                    RowStatus::Updating => PlaylistStatus::Updating,
+                    RowStatus::Failed => PlaylistStatus::Failed,
+                },
+                refresh: match r.refresh {
+                    tolocha_core::model::RefreshPolicy::OnStartup => RefreshKind::OnStartup,
+                    tolocha_core::model::RefreshPolicy::Daily => RefreshKind::Daily,
+                    tolocha_core::model::RefreshPolicy::Never => RefreshKind::Never,
+                },
+                ago: i32::try_from(ago).unwrap_or(i32::MAX),
+                ago_unit: unit,
+            }
+        })
+        .collect();
+    bridge.set_rows(ModelRc::new(VecModel::from(rows)));
+    let (add, row, action) = match view.focused() {
+        PlaylistsFocus::Add => (true, -1, -1),
+        PlaylistsFocus::Row { row, action } => (
+            false,
+            i32::try_from(row).unwrap_or(0),
+            action.and_then(|a| i32::try_from(a).ok()).unwrap_or(-1),
+        ),
+    };
+    bridge.set_add_focused(add);
+    bridge.set_focused_row(row);
+    bridge.set_focused_action(action);
+}
+
+/// Shows the settings.
+pub fn settings(app: &AppWindow, view: &SettingsView, playlist_name: &str) {
+    use crate::controllers::settings::SettingsItem;
+    use tolocha_core::model::{Language, StartupChannel};
+
+    let bridge = app.global::<SettingsBridge>();
+    bridge.set_english(view.language() == Language::En);
+    bridge.set_start_last_watched(view.startup() == StartupChannel::LastWatched);
+    bridge.set_playlist_name(playlist_name.into());
+    let groups: Vec<SettingsGroup> = view
+        .groups()
+        .iter()
+        .map(|g| SettingsGroup {
+            name: g.name.as_str().into(),
+            hidden: g.hidden,
+        })
+        .collect();
+    bridge.set_groups(ModelRc::new(VecModel::from(groups)));
+    bridge.set_focused(match view.focused() {
+        SettingsItem::Language => 0,
+        SettingsItem::Startup => 1,
+        SettingsItem::Group(i) => i32::try_from(i + 2).unwrap_or(0),
+    });
 }

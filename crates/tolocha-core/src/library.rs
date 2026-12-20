@@ -70,6 +70,41 @@ pub enum AddError {
     Secret(SecretError),
 }
 
+/// Changes to a playlist from the manager (FR-006).
+#[derive(Debug, Clone)]
+pub struct PlaylistEdit {
+    pub name: String,
+    /// `None` keeps the current source.
+    pub source: Option<PlaylistSource>,
+    pub user_agent: Option<String>,
+    pub referrer: Option<String>,
+    pub refresh: RefreshPolicy,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum ManageError {
+    #[error("invalid name: {0}")]
+    InvalidName(PlaylistNameError),
+    #[error("a playlist with that name already exists")]
+    DuplicateName,
+    #[error("playlist not found")]
+    NotFound,
+    #[error(transparent)]
+    Store(StoreError),
+    #[error(transparent)]
+    Secret(SecretError),
+}
+
+impl From<StoreError> for ManageError {
+    fn from(err: StoreError) -> Self {
+        match err {
+            StoreError::DuplicateName => Self::DuplicateName,
+            StoreError::NotFound => Self::NotFound,
+            other => Self::Store(other),
+        }
+    }
+}
+
 /// A playlist that was added.
 #[derive(Debug, Clone)]
 pub struct Added {
@@ -249,6 +284,119 @@ impl Library {
         id: PlaylistId,
     ) -> Result<Option<Arc<PlaylistSnapshot>>, StoreError> {
         Ok(self.store.load_snapshot(id)?.map(Arc::new))
+    }
+
+    pub fn playlists(&self) -> Result<Vec<StoredPlaylist>, StoreError> {
+        self.store.playlists()
+    }
+
+    /// Renames a playlist; names stay unique without distinguishing case.
+    pub fn rename(&self, id: PlaylistId, raw: &str) -> Result<(), ManageError> {
+        let row = self.row(id)?;
+        let edit = PlaylistEdit {
+            name: raw.to_owned(),
+            source: None,
+            user_agent: row.user_agent.clone(),
+            referrer: row.referrer.clone(),
+            refresh: row.refresh,
+        };
+        self.edit(id, edit).map(drop)
+    }
+
+    pub fn set_refresh(&self, id: PlaylistId, refresh: RefreshPolicy) -> Result<(), ManageError> {
+        let row = self.row(id)?;
+        let edit = PlaylistEdit {
+            name: row.name.as_str().to_owned(),
+            source: None,
+            user_agent: row.user_agent.clone(),
+            referrer: row.referrer.clone(),
+            refresh,
+        };
+        self.edit(id, edit).map(drop)
+    }
+
+    /// Saves the changes. Returns `true` when the source changed and the playlist must be
+    /// reloaded (the previous snapshot stays until then).
+    pub fn edit(&self, id: PlaylistId, edit: PlaylistEdit) -> Result<bool, ManageError> {
+        let playlists = self.store.playlists()?;
+        let row = playlists
+            .iter()
+            .find(|p| p.id == id)
+            .ok_or(ManageError::NotFound)?;
+        let name = PlaylistName::new(&edit.name).map_err(ManageError::InvalidName)?;
+        if playlists
+            .iter()
+            .any(|p| p.id != id && p.name.uniqueness_key() == name.uniqueness_key())
+        {
+            return Err(ManageError::DuplicateName);
+        }
+        let (source, source_changed) = match &edit.source {
+            Some(new) => {
+                let stored = stored_source(new);
+                let changed = stored != row.source || new.has_secret();
+                (stored, changed)
+            }
+            None => (row.source.clone(), false),
+        };
+        if let Some(new) = &edit.source {
+            match new {
+                PlaylistSource::Url { url } if new.has_secret() => {
+                    self.secrets.put(id, url).map_err(ManageError::Secret)?;
+                }
+                _ => self.secrets.delete(id).map_err(ManageError::Secret)?,
+            }
+        }
+        let draft = PlaylistDraft {
+            id: Some(id),
+            name,
+            source,
+            user_agent: edit.user_agent,
+            referrer: edit.referrer,
+            refresh: edit.refresh,
+            last_used_at: row.last_used_at,
+        };
+        self.store.upsert_playlist(&draft)?;
+        Ok(source_changed)
+    }
+
+    /// Makes `id` the active playlist (FR-009).
+    pub fn activate(&self, id: PlaylistId) -> Result<(), ManageError> {
+        self.row(id)?;
+        self.store.touch_used(id, self.clock.now())?;
+        let mut settings = self.store.settings()?;
+        settings.active_playlist = Some(id);
+        self.store.save_settings(&settings)?;
+        Ok(())
+    }
+
+    /// Deletes a playlist with its personal data and secret. Returns the active playlist
+    /// afterwards: unchanged, or the most recently used one when the active was deleted.
+    pub fn delete(&self, id: PlaylistId) -> Result<Option<PlaylistId>, ManageError> {
+        self.remove(id)?;
+        let mut settings = self.store.settings()?;
+        let remaining = self.store.playlists()?;
+        let still_active = settings
+            .active_playlist
+            .filter(|active| remaining.iter().any(|p| p.id == *active));
+        let active = still_active.or_else(|| {
+            remaining
+                .iter()
+                .max_by_key(|p| (p.last_used_at, p.id))
+                .map(|p| p.id)
+        });
+        if active != settings.active_playlist {
+            settings.active_playlist = active;
+            self.store.save_settings(&settings)?;
+        }
+        Ok(active)
+    }
+
+    fn row(&self, id: PlaylistId) -> Result<StoredPlaylist, ManageError> {
+        self.store
+            .playlists()?
+            .into_iter()
+            .find(|p| p.id == id)
+            .ok_or(ManageError::NotFound)
     }
 
     /// Removes the playlist, everything that depends on it and its secret.

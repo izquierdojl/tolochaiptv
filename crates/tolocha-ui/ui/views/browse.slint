@@ -38,8 +38,9 @@ export global BrowseBridge {
 
     callback group-clicked(index: int);
     callback channel-clicked(index: int);
-    callback add-playlist();
     callback search();
+    callback playlists();
+    callback settings();
     callback back();
     callback star-clicked(index: int);
     callback channel-menu(index: int);
@@ -73,8 +74,9 @@ export component BrowseView inherits Rectangle {
         width: parent.width;
         subtitle: BrowseBridge.playlist-name;
         focused-item: BrowseBridge.column == BrowseColumn.top-bar ? BrowseBridge.top-item : -1;
-        add-playlist => { BrowseBridge.add-playlist(); }
         search => { BrowseBridge.search(); }
+        playlists => { BrowseBridge.playlists(); }
+        settings => { BrowseBridge.settings(); }
     }
 
     property <length> resume-height: BrowseBridge.show-resume ? Theme.touch-min * 1.25 + root.gap : 0px;

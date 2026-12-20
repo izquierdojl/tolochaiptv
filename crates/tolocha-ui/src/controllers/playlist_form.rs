@@ -1,10 +1,13 @@
-//! Add-playlist form (FR-001, FR-004, FR-005, FR-045).
+//! Add-playlist form (FR-001, FR-004, FR-005, FR-045), also used to edit a playlist (FR-006).
 //!
 //! The form never loses what the user typed: cancelling the file picker, a failed load or a
 //! cancelled load all go back to editing with every field intact.
 
-use tolocha_core::library::{AddError, NewPlaylist, propose_name};
-use tolocha_core::model::{LoadError, PlaylistName, PlaylistNameError, PlaylistSource};
+use tolocha_core::library::{AddError, ManageError, NewPlaylist, PlaylistEdit, propose_name};
+use tolocha_core::model::{
+    LoadError, PlaylistId, PlaylistName, PlaylistNameError, PlaylistSource, RefreshPolicy,
+};
+use tolocha_core::ports::{StoredPlaylist, StoredSource};
 use tolocha_core::redact::SecretUrl;
 
 use crate::file_picker::{FilePicker, PickedFile};
@@ -114,6 +117,19 @@ pub struct PlaylistForm {
     /// `PlaylistName::uniqueness_key` of the existing playlists.
     taken: Vec<String>,
     focused: Field,
+    editing: Option<Original>,
+}
+
+/// The playlist being edited, as it was when the form opened.
+#[derive(Debug, Clone)]
+struct Original {
+    id: PlaylistId,
+    name: String,
+    kind: SourceKind,
+    /// The text the URL field started with (the redacted URL: credentials are never shown).
+    url: String,
+    file: Option<PickedFile>,
+    refresh: RefreshPolicy,
 }
 
 impl PlaylistForm {
@@ -130,7 +146,101 @@ impl PlaylistForm {
             error: None,
             taken: taken.into_iter().map(|n| n.to_lowercase()).collect(),
             focused: Field::Source,
+            editing: None,
         }
+    }
+
+    /// A form filled with an existing playlist. `taken` are the names of the other playlists.
+    /// The URL field shows the redacted URL; the source changes only if the user edits it.
+    pub fn edit(row: &StoredPlaylist, taken: impl IntoIterator<Item = String>) -> Self {
+        let mut form = Self::new(taken);
+        let (kind, url, file) = match &row.source {
+            StoredSource::Url { redacted, .. } => (SourceKind::Url, redacted.to_string(), None),
+            StoredSource::File { path } => (
+                SourceKind::File,
+                String::new(),
+                Some(PickedFile::Path(path.clone())),
+            ),
+            StoredSource::ImportedFile {
+                original_name,
+                stored,
+            } => (
+                SourceKind::File,
+                String::new(),
+                Some(PickedFile::Imported {
+                    original_name: original_name.clone(),
+                    stored: stored.clone(),
+                }),
+            ),
+        };
+        form.kind = kind;
+        form.url.clone_from(&url);
+        form.picked.clone_from(&file);
+        form.name = row.name.as_str().to_owned();
+        form.user_agent = row.user_agent.clone().unwrap_or_default();
+        form.referrer = row.referrer.clone().unwrap_or_default();
+        form.focused = Field::Name;
+        form.editing = Some(Original {
+            id: row.id,
+            name: form.name.clone(),
+            kind,
+            url,
+            file,
+            refresh: row.refresh,
+        });
+        form
+    }
+
+    /// The playlist being edited, if this is the edit form.
+    pub fn editing(&self) -> Option<PlaylistId> {
+        self.editing.as_ref().map(|o| o.id)
+    }
+
+    /// Validates the edit form. The source is `None` when it was not changed.
+    pub fn submit_edit(&mut self) -> Result<PlaylistEdit, FormError> {
+        let result = self.validate_edit();
+        self.error = result.as_ref().err().copied();
+        result
+    }
+
+    fn validate_edit(&self) -> Result<PlaylistEdit, FormError> {
+        let original = self.editing.as_ref().ok_or(FormError::Storage)?;
+        let unchanged = self.kind == original.kind
+            && match self.kind {
+                SourceKind::Url => self.url.trim() == original.url,
+                SourceKind::File => self.picked == original.file,
+            };
+        let source = if unchanged {
+            None
+        } else {
+            Some(self.source()?)
+        };
+        let name = match self.name.trim() {
+            "" => original.name.clone(),
+            name => name.to_owned(),
+        };
+        let parsed = PlaylistName::new(&name).map_err(|_| FormError::NameTooLong)?;
+        if self.taken.contains(&parsed.uniqueness_key()) {
+            return Err(FormError::DuplicateName);
+        }
+        Ok(PlaylistEdit {
+            name,
+            source,
+            user_agent: non_empty(&self.user_agent),
+            referrer: non_empty(&self.referrer),
+            refresh: original.refresh,
+        })
+    }
+
+    /// Saving the edit failed.
+    pub fn edit_failed(&mut self, error: &ManageError) {
+        self.error = Some(match error {
+            ManageError::DuplicateName => FormError::DuplicateName,
+            ManageError::InvalidName(_) => FormError::NameTooLong,
+            ManageError::NotFound | ManageError::Store(_) | ManageError::Secret(_) => {
+                FormError::Storage
+            }
+        });
     }
 
     pub fn kind(&self) -> SourceKind {

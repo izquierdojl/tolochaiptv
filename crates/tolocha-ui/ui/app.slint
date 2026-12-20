@@ -4,17 +4,19 @@ import { PlaylistFormView, FormBridge, FormErrorKind, FormField } from "views/pl
 import { BrowseView, BrowseBridge, GroupItem, BrowseColumn, GroupKind } from "views/browse.slint";
 import { ContextMenu, MenuBridge, MenuItemKind } from "components/context_menu.slint";
 import { SearchView, SearchBridge, SearchFocusKind } from "views/search.slint";
+import { PlaylistsView, PlaylistsBridge, PlaylistItem, PlaylistStatus, RefreshKind, AgoUnit } from "views/playlists.slint";
+import { SettingsView, SettingsBridge, SettingsGroup } from "views/settings.slint";
 import { ChannelItem } from "components/channel_row.slint";
 import { Toast } from "components/toast.slint";
 import { ConfirmDialog } from "components/confirm_dialog.slint";
 
-export { Theme, FormFactor, WelcomeBridge, FormBridge, FormErrorKind, FormField, BrowseBridge, GroupItem, BrowseColumn, GroupKind, ChannelItem, SearchBridge, SearchFocusKind, MenuBridge, MenuItemKind }
+export { Theme, FormFactor, WelcomeBridge, FormBridge, FormErrorKind, FormField, BrowseBridge, GroupItem, BrowseColumn, GroupKind, ChannelItem, SearchBridge, SearchFocusKind, MenuBridge, MenuItemKind, PlaylistsBridge, PlaylistItem, PlaylistStatus, RefreshKind, AgoUnit, SettingsBridge, SettingsGroup }
 
-export enum Screen { loading, welcome, form, browse, search }
+export enum Screen { loading, welcome, form, browse, search, playlists, settings }
 
 export enum ToastKind { none, skipped-entries, refresh-failed }
 
-export enum DialogKind { none, insecure-secret-storage, clear-history }
+export enum DialogKind { none, insecure-secret-storage, clear-history, delete-playlist }
 
 export global AppState {
     in property <Screen> screen: Screen.loading;
@@ -23,6 +25,8 @@ export global AppState {
     in property <DialogKind> dialog: DialogKind.none;
     // Two-button dialogs: the confirm button has the focus.
     in property <bool> dialog-confirm-focused;
+    // Name shown in the delete-playlist dialog.
+    in property <string> dialog-subject;
     callback dialog-confirmed();
     callback dialog-cancelled();
 }
@@ -71,6 +75,8 @@ export component AppWindow inherits Window {
             if AppState.screen == Screen.form: PlaylistFormView { }
             if AppState.screen == Screen.browse: BrowseView { }
             if AppState.screen == Screen.search: SearchView { }
+            if AppState.screen == Screen.playlists: PlaylistsView { }
+            if AppState.screen == Screen.settings: SettingsView { }
 
             if AppState.toast != ToastKind.none: Toast {
                 shown: true;
@@ -88,6 +94,16 @@ export component AppWindow inherits Window {
                 title: @tr("Clear history?");
                 message: @tr("The list of recently watched channels of this playlist will be emptied.");
                 confirm-text: @tr("Clear");
+                cancel-text: @tr("Cancel");
+                focused-button: AppState.dialog-confirm-focused ? 0 : 1;
+                confirmed => { AppState.dialog-confirmed(); }
+                cancelled => { AppState.dialog-cancelled(); }
+            }
+
+            if AppState.dialog == DialogKind.delete-playlist: ConfirmDialog {
+                title: @tr("Delete “{}”?", AppState.dialog-subject);
+                message: @tr("Its favorites, history and saved copy will be deleted too. The source is not touched.");
+                confirm-text: @tr("Delete");
                 cancel-text: @tr("Cancel");
                 focused-button: AppState.dialog-confirm-focused ? 0 : 1;
                 confirmed => { AppState.dialog-confirmed(); }
