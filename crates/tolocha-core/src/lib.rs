@@ -4,6 +4,8 @@
 //! infrastructure is reached through the traits in [`ports`].
 #![forbid(unsafe_code)]
 
+pub mod favorites;
+pub mod history;
 pub mod identity;
 pub mod library;
 pub mod m3u;

@@ -10,12 +10,16 @@ use std::sync::Arc;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use slint::ComponentHandle;
+use tolocha_core::favorites::Favorites;
+use tolocha_core::history::History;
 use tolocha_core::library::{AddError, Added, Library, LoadProgress};
 use tolocha_core::model::{LoadError, PlaylistId, Settings, Timestamp};
 use tolocha_core::ports::{CancelToken, Clock, Store, StoredPlaylist};
 use tolocha_core::search::SearchIndex;
 use tolocha_core::snapshot::PlaylistSnapshot;
 use tolocha_ui::controllers::browse::{Browse, BrowseEffect, TopBarItem};
+use tolocha_ui::controllers::confirm::Confirm;
+use tolocha_ui::controllers::context_menu::{ContextMenu, MenuEffect};
 use tolocha_ui::controllers::notifications::{Notice, Notifications, after_load};
 use tolocha_ui::controllers::playlist_form::{Field, FormEffect, PlaylistForm, SourceKind};
 use tolocha_ui::controllers::search::{SearchEffect, SearchFocus, SearchView};
@@ -25,11 +29,13 @@ use tolocha_ui::input::{Action, InputContext, Key, KeyPress, map_key};
 use tolocha_ui::models::ResultsModel;
 use tolocha_ui::present::{self, BrowseModels};
 use tolocha_ui::{
-    AppState, AppWindow, BrowseBridge, FormBridge, FormField, Screen, SearchBridge, Theme,
-    WelcomeBridge,
+    AppState, AppWindow, BrowseBridge, FormBridge, FormField, MenuBridge, Screen, SearchBridge,
+    Theme, WelcomeBridge,
 };
 
 use crate::search_worker::{SearchRequest, SearchWorker};
+
+mod personal;
 use crate::workers::Workers;
 
 /// Report progress to the UI at most every this many bytes.
@@ -98,6 +104,8 @@ struct BrowseState {
     name: String,
     /// Built on a worker after the snapshot is shown, or on first search if not ready.
     index: Option<Arc<SearchIndex>>,
+    favorites: Favorites,
+    history: History,
 }
 
 struct Ui {
@@ -109,6 +117,8 @@ struct Ui {
     notifications: Notifications,
     form_factor: FormFactor,
     results: Option<Rc<ResultsModel>>,
+    menu: Option<ContextMenu>,
+    confirm: Option<Confirm>,
 }
 
 thread_local! {
@@ -149,6 +159,8 @@ pub fn run(services: Services, settings: Settings, options: Options) -> Result<(
         notifications: Notifications::default(),
         form_factor: FormFactor::Desktop,
         results: None,
+        menu: None,
+        confirm: None,
     }));
     UI.with(|cell| *cell.borrow_mut() = Some(Rc::clone(&ui)));
 
@@ -185,7 +197,12 @@ fn connect(app: &AppWindow) {
     app.on_resized(|width| with_ui(|ui| ui.on_resized(width)));
 
     let state = app.global::<AppState>();
-    state.on_dialog_confirmed(|| with_ui(Ui::dismiss_notice));
+    state.on_dialog_confirmed(|| with_ui(|ui| ui.dialog_answer(true)));
+    state.on_dialog_cancelled(|| with_ui(|ui| ui.dialog_answer(false)));
+
+    let menu = app.global::<MenuBridge>();
+    menu.on_chosen(|i| with_ui(|ui| ui.menu_do(|m| m.choose(usize::try_from(i).unwrap_or(0)))));
+    menu.on_dismissed(|| with_ui(|ui| ui.menu_do(|_| MenuEffect::Close)));
 
     app.global::<WelcomeBridge>()
         .on_add_playlist(|| with_ui(Ui::open_form));
@@ -232,6 +249,36 @@ fn connect(app: &AppWindow) {
     });
     browse.on_add_playlist(|| with_ui(Ui::open_form));
     browse.on_search(|| with_ui(Ui::open_search));
+    browse.on_star_clicked(|i| {
+        with_ui(|ui| {
+            ui.browse_select(|b| match b.row_target(usize::try_from(i).unwrap_or(0)) {
+                Some(t) => BrowseEffect::ToggleFavorite {
+                    key: t.key,
+                    name: t.name,
+                },
+                None => BrowseEffect::None,
+            });
+        });
+    });
+    browse.on_channel_menu(|i| {
+        with_ui(|ui| ui.browse_select(|b| b.context_menu_at(usize::try_from(i).unwrap_or(0))));
+    });
+    browse.on_channel_dropped(|i, rows| {
+        with_ui(|ui| ui.browse_select(|b| b.drag_favorite(usize::try_from(i).unwrap_or(0), rows)));
+    });
+    browse.on_resume_clicked(|| with_ui(|ui| ui.browse_select(Browse::activate_resume)));
+    browse.on_move_done(|confirm| {
+        with_ui(|ui| {
+            ui.browse_select(|b| {
+                b.apply(if confirm {
+                    Action::Activate
+                } else {
+                    Action::Back
+                })
+            });
+        });
+    });
+    browse.on_clear_history(|| with_ui(Ui::ask_clear_history));
 
     let search = app.global::<SearchBridge>();
     search.on_query_edited(|text| {
@@ -314,7 +361,10 @@ impl Ui {
         };
         let (id, name) = (playlist.id, playlist.name.as_str().to_owned());
         match self.services.library.cached_snapshot(id) {
-            Ok(Some(snapshot)) => self.show_browse(id, name, snapshot),
+            Ok(Some(snapshot)) => {
+                self.show_browse(id, name, snapshot);
+                self.offer_resume();
+            }
             Ok(None) | Err(_) => self.load_in_background(id, name),
         }
     }
@@ -351,6 +401,7 @@ impl Ui {
                     state.browse.set_snapshot(Arc::clone(&snapshot));
                 } else {
                     state.browse = Browse::new(Arc::clone(&snapshot), compact);
+                    (state.favorites, state.history) = personal::load(&*self.services.store, id);
                 }
                 state.index = None;
                 state.browse.set_compact(compact);
@@ -361,15 +412,19 @@ impl Ui {
             None => {
                 let browse = Browse::new(Arc::clone(&snapshot), compact);
                 let models = BrowseModels::install(&app, &browse);
+                let (favorites, history) = personal::load(&*self.services.store, id);
                 self.browse = Some(BrowseState {
                     browse,
                     models,
                     playlist: id,
                     name,
                     index: None,
+                    favorites,
+                    history,
                 });
             }
         }
+        self.refresh_personal();
         self.services.workers.run(move || {
             let index = Arc::new(SearchIndex::build(Arc::clone(&snapshot)));
             post(move |ui| {
@@ -428,6 +483,18 @@ impl Ui {
             return false;
         };
         let press = KeyPress { key, shift, ctrl };
+        if self.confirm.is_some() {
+            if let Some(action) = map_key(press, InputContext::Browse) {
+                self.confirm_do(action);
+            }
+            return true;
+        }
+        if self.menu.is_some() {
+            if let Some(action) = map_key(press, InputContext::Browse) {
+                self.menu_do(|m| m.apply(action));
+            }
+            return true;
+        }
         if self.notifications.current().is_some_and(Notice::is_dialog) {
             if matches!(
                 map_key(press, InputContext::Browse),
@@ -440,6 +507,9 @@ impl Ui {
         let context = match &self.view {
             View::Form { form, .. } if form.text_focused() => InputContext::TextInput,
             View::Search(search) if search.text_focused() => InputContext::TextInput,
+            View::Browse if self.browse.as_ref().is_some_and(|s| s.browse.moving()) => {
+                InputContext::Moving
+            }
             _ => InputContext::Browse,
         };
         let Some(action) = map_key(press, context) else {
@@ -587,9 +657,11 @@ impl Ui {
             }
             BrowseEffect::Play(index) => {
                 present::browse(&app, &state.browse, &state.name);
-                // Playback arrives with user story 2.
-                log::info!("play channel #{index} requested");
+                self.play(index);
             }
+            BrowseEffect::ToggleFavorite { key, name } => self.toggle_favorite(key, &name),
+            BrowseEffect::ContextMenu(target) => self.open_menu(target),
+            BrowseEffect::Reordered(keys) => self.reorder_favorites(&keys),
             BrowseEffect::TopBar(TopBarItem::AddPlaylist) => self.open_form(),
             BrowseEffect::TopBar(TopBarItem::Search) | BrowseEffect::OpenSearch => {
                 self.open_search();
@@ -665,8 +737,7 @@ impl Ui {
             SearchEffect::Play(channel) => {
                 self.close_search();
                 self.browse_select(|b| b.reveal(channel));
-                // Playback arrives with user story 2; zapping then follows the channel's group.
-                log::info!("play channel #{channel} requested from the search");
+                self.play(channel);
             }
             SearchEffect::Close => self.close_search(),
         }
@@ -730,7 +801,7 @@ impl Ui {
 
     fn show_notice(&self) {
         let Some(app) = self.window() else { return };
-        present::notice(&app, self.notifications.current());
+        present::notice(&app, self.notifications.current(), self.confirm);
         if let Some(deadline) = self.notifications.deadline() {
             let wait = deadline.saturating_duration_since(Instant::now());
             slint::Timer::single_shot(wait, || with_ui(Ui::poll_notices));

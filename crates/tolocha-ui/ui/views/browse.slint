@@ -7,13 +7,16 @@ import { ChannelRow, ChannelItem } from "../components/channel_row.slint";
 import { TopBar } from "../components/top_bar.slint";
 import { FocusButton } from "../components/focus_button.slint";
 
+export enum GroupKind { playlist, favorites, recent }
+
 export struct GroupItem {
     name: string,
     count: int,
     ungrouped: bool,
+    kind: GroupKind,
 }
 
-export enum BrowseColumn { top-bar, groups, channels }
+export enum BrowseColumn { top-bar, resume, groups, channels }
 
 export global BrowseBridge {
     in property <string> playlist-name;
@@ -25,12 +28,25 @@ export global BrowseBridge {
     in property <int> top-item;
     in property <bool> compact;
     in property <bool> showing-channels;
+    // Kind of the selected group.
+    in property <GroupKind> group-kind;
+    // "Mover" mode in Favoritos (FR-029).
+    in property <bool> moving;
+    // "Continuar: <canal>" banner (FR-031).
+    in property <bool> show-resume;
+    in property <string> resume-name;
 
     callback group-clicked(index: int);
     callback channel-clicked(index: int);
     callback add-playlist();
     callback search();
     callback back();
+    callback star-clicked(index: int);
+    callback channel-menu(index: int);
+    callback channel-dropped(index: int, rows: int);
+    callback resume-clicked();
+    callback move-done(confirm: bool);
+    callback clear-history();
 }
 
 export component BrowseView inherits Rectangle {
@@ -46,6 +62,8 @@ export component BrowseView inherits Rectangle {
     changed channel-index => { channels-list.ensure-row-visible(root.channel-index, ScrollBehavior.instant); }
 
     function group-label(g: GroupItem) -> string {
+        if g.kind == GroupKind.favorites { return @tr("Favorites"); }
+        if g.kind == GroupKind.recent { return @tr("Recently watched"); }
         return g.ungrouped ? @tr("Ungrouped") : g.name;
     }
 
@@ -59,11 +77,40 @@ export component BrowseView inherits Rectangle {
         search => { BrowseBridge.search(); }
     }
 
-    content := Rectangle {
+    property <length> resume-height: BrowseBridge.show-resume ? Theme.touch-min * 1.25 + root.gap : 0px;
+
+    if BrowseBridge.show-resume: resume := Rectangle {
         x: root.gap;
         y: bar.height + root.gap;
         width: parent.width - 2 * root.gap;
-        height: parent.height - bar.height - 2 * root.gap;
+        height: Theme.touch-min * 1.25;
+        border-radius: Theme.radius-control;
+        background: resume-touch.pressed ? Theme.brand-pressed : Theme.brand;
+        border-width: BrowseBridge.column == BrowseColumn.resume ? Theme.focus-ring-width : 0px;
+        border-color: Theme.foreground;
+        accessible-role: AccessibleRole.button;
+        accessible-label: resume-text.text;
+        accessible-action-default => { BrowseBridge.resume-clicked(); }
+        resume-text := Text {
+            x: 2 * Theme.spacing;
+            width: parent.width - 4 * Theme.spacing;
+            text: "▶  " + @tr("Continue: {}", BrowseBridge.resume-name);
+            color: Theme.on-brand;
+            font-size: Theme.font-channel;
+            font-weight: Theme.weight-strong;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        resume-touch := TouchArea {
+            clicked => { BrowseBridge.resume-clicked(); }
+        }
+    }
+
+    content := Rectangle {
+        x: root.gap;
+        y: bar.height + root.gap + root.resume-height;
+        width: parent.width - 2 * root.gap;
+        height: parent.height - bar.height - 2 * root.gap - root.resume-height;
 
         groups-panel := Rectangle {
             x: 0;
@@ -128,14 +175,50 @@ export component BrowseView inherits Rectangle {
                 }
             }
 
+            property <length> back-height: BrowseBridge.compact ? Theme.touch-min + Theme.spacing : 0px;
+            property <bool> show-tools: BrowseBridge.moving || BrowseBridge.group-kind == GroupKind.recent;
+
+            if channels-panel.show-tools: HorizontalLayout {
+                y: channels-panel.back-height;
+                height: Theme.touch-min;
+                spacing: Theme.spacing;
+                if BrowseBridge.moving: Text {
+                    horizontal-stretch: 1;
+                    text: @tr("Moving: use the arrows or drag, then confirm.");
+                    color: Theme.muted;
+                    font-size: Theme.font-secondary;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+                if BrowseBridge.moving: FocusButton {
+                    text: @tr("Cancel");
+                    clicked => { BrowseBridge.move-done(false); }
+                }
+                if BrowseBridge.moving: FocusButton {
+                    text: @tr("Done");
+                    primary: true;
+                    clicked => { BrowseBridge.move-done(true); }
+                }
+                if !BrowseBridge.moving: Rectangle { horizontal-stretch: 1; }
+                if !BrowseBridge.moving: FocusButton {
+                    text: @tr("Clear history");
+                    clicked => { BrowseBridge.clear-history(); }
+                }
+            }
+
             channels-list := ListView {
-                y: BrowseBridge.compact ? Theme.touch-min + Theme.spacing : 0px;
+                y: channels-panel.back-height + (channels-panel.show-tools ? Theme.touch-min + Theme.spacing : 0px);
                 height: parent.height - self.y;
                 for channel[i] in BrowseBridge.channels: ChannelRow {
                     item: channel;
                     focused: BrowseBridge.column == BrowseColumn.channels && i == root.channel-index;
                     selected: i == root.channel-index;
+                    draggable: BrowseBridge.group-kind == GroupKind.favorites;
+                    lifted: BrowseBridge.moving && i == root.channel-index;
                     clicked => { BrowseBridge.channel-clicked(i); }
+                    secondary-clicked => { BrowseBridge.channel-menu(i); }
+                    dropped(rows) => { BrowseBridge.channel-dropped(i, rows); }
+                    star-clicked => { BrowseBridge.star-clicked(i); }
                 }
             }
         }

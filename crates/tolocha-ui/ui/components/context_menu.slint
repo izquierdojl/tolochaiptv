@@ -1,0 +1,61 @@
+// Context menu of a channel row (contracts/input-actions.md `ContextMenu`). State lives in
+// src/controllers/context_menu.rs.
+import { Theme } from "../theme.slint";
+import { FocusButton } from "focus_button.slint";
+
+export enum MenuItemKind { add-favorite, remove-favorite, move, clear-history }
+
+export global MenuBridge {
+    in property <bool> open;
+    in property <string> title;
+    in property <[MenuItemKind]> items;
+    in property <int> focused;
+    callback chosen(index: int);
+    callback dismissed();
+}
+
+export component ContextMenu inherits Rectangle {
+    background: Theme.overlay;
+
+    function label(kind: MenuItemKind) -> string {
+        if kind == MenuItemKind.add-favorite { return @tr("Add to favorites"); }
+        if kind == MenuItemKind.remove-favorite { return @tr("Remove from favorites"); }
+        if kind == MenuItemKind.move { return @tr("Move"); }
+        return @tr("Clear history");
+    }
+
+    // A click outside the card closes the menu.
+    TouchArea {
+        clicked => { MenuBridge.dismissed(); }
+    }
+
+    card := Rectangle {
+        width: min(parent.width - 4 * Theme.spacing, Theme.tv ? 760px : 420px);
+        height: layout.preferred-height;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        background: Theme.surface-raised;
+        border-radius: Theme.radius-dialog;
+        border-width: 1px;
+        border-color: Theme.line-strong;
+
+        TouchArea { }
+
+        layout := VerticalLayout {
+            padding: 2 * Theme.spacing;
+            spacing: Theme.spacing;
+            Text {
+                text: MenuBridge.title;
+                color: Theme.foreground;
+                font-size: Theme.font-title;
+                font-weight: Theme.weight-strong;
+                overflow: elide;
+            }
+            for item[i] in MenuBridge.items: FocusButton {
+                text: root.label(item);
+                focused: i == MenuBridge.focused;
+                clicked => { MenuBridge.chosen(i); }
+            }
+        }
+    }
+}

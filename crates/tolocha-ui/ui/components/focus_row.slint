@@ -1,21 +1,49 @@
-// Focusable list row (FR-040, FR-042): rows are at least 48 px for touch.
+// Focusable list row (FR-040, FR-042): rows are at least 48 px for touch. With `draggable`, the
+// row can be dragged up or down with the pointer; `dropped` reports how many rows it moved.
 import { Theme } from "../theme.slint";
 
 export component FocusRow inherits Rectangle {
     in property <bool> focused;
     in property <bool> selected;
+    in property <bool> draggable;
+    // Highlight while being moved ("Mover" mode or dragging).
+    in property <bool> lifted;
     callback clicked();
+    callback secondary-clicked();
+    callback dropped(rows: int);
+
+    property <bool> dragging;
 
     height: max(Theme.row-height, Theme.touch-min);
     border-radius: Theme.radius-control;
-    background: root.focused ? Theme.focus-fill : (root.selected || touch.has-hover ? Theme.surface-soft : transparent);
-    border-width: root.focused ? Theme.focus-ring-width : 0px;
+    background: root.focused || root.dragging || root.lifted ? Theme.focus-fill : (root.selected || touch.has-hover ? Theme.surface-soft : transparent);
+    border-width: root.focused || root.dragging || root.lifted ? Theme.focus-ring-width : 0px;
     border-color: Theme.focus-ring;
+    drop-shadow-blur: root.dragging || root.lifted ? 12px : 0px;
+    drop-shadow-color: #0008;
     animate background { duration: Theme.focus-transition; }
 
     @children
 
     touch := TouchArea {
-        clicked => { root.clicked(); }
+        clicked => {
+            if !root.dragging {
+                root.clicked();
+            }
+        }
+        moved => {
+            if root.draggable && self.pressed && abs(self.mouse-y - self.pressed-y) > root.height / 2 {
+                root.dragging = true;
+            }
+        }
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.down && event.button == PointerEventButton.right {
+                root.secondary-clicked();
+            }
+            if event.kind == PointerEventKind.up && root.dragging {
+                root.dragging = false;
+                root.dropped(round((self.mouse-y - self.pressed-y) / root.height));
+            }
+        }
     }
 }

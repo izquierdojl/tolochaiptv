@@ -208,3 +208,75 @@ msgstr "Sin resultados"
 msgctxt "SearchView"
 msgid "Check the spelling or search the whole playlist."
 msgstr "Revisa la escritura o busca en toda la lista."
+
+msgctxt "AppWindow"
+msgid "Cancel"
+msgstr "Cancelar"
+
+msgctxt "AppWindow"
+msgid "Clear"
+msgstr "Borrar"
+
+msgctxt "AppWindow"
+msgid "Clear history?"
+msgstr "¿Borrar el historial?"
+
+msgctxt "AppWindow"
+msgid "The list of recently watched channels of this playlist will be emptied."
+msgstr "Se vaciará la lista de canales vistos recientemente de esta lista."
+
+msgctxt "BrowseView"
+msgid "Cancel"
+msgstr "Cancelar"
+
+msgctxt "BrowseView"
+msgid "Clear history"
+msgstr "Borrar historial"
+
+msgctxt "BrowseView"
+msgid "Continue: {}"
+msgstr "Continuar: {}"
+
+msgctxt "BrowseView"
+msgid "Done"
+msgstr "Hecho"
+
+msgctxt "BrowseView"
+msgid "Favorites"
+msgstr "Favoritos"
+
+msgctxt "BrowseView"
+msgid "Moving: use the arrows or drag, then confirm."
+msgstr "Moviendo: usa las flechas o arrastra y después confirma."
+
+msgctxt "BrowseView"
+msgid "Recently watched"
+msgstr "Vistos recientemente"
+
+msgctxt "ChannelRow"
+msgid "Add to favorites"
+msgstr "Añadir a favoritos"
+
+msgctxt "ChannelRow"
+msgid "Not available"
+msgstr "No disponible"
+
+msgctxt "ChannelRow"
+msgid "Remove from favorites"
+msgstr "Quitar de favoritos"
+
+msgctxt "ContextMenu"
+msgid "Add to favorites"
+msgstr "Añadir a favoritos"
+
+msgctxt "ContextMenu"
+msgid "Clear history"
+msgstr "Borrar historial"
+
+msgctxt "ContextMenu"
+msgid "Move"
+msgstr "Mover"
+
+msgctxt "ContextMenu"
+msgid "Remove from favorites"
+msgstr "Quitar de favoritos"

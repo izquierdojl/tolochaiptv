@@ -203,17 +203,17 @@ errores claros, volver sin perder la posición y logos en caché.
 
 ### Tests for User Story 4 (TDD) ⚠️
 
-- [ ] T087 [P] [US4] Write failing tests for favorites (toggle, unique per playlist, compact reordering, `NotAvailable` state and recovery) in `crates/tolocha-core/tests/favorites.rs` (data-model.md Favorite.key, Favorite.position, Favorite.last_known_name, Favorite.state)
-- [ ] T088 [P] [US4] Write failing reconciliation tests: favorites survive URL, group and quality-suffix changes; tie-break key degrades to `name:<base>` when the duplicate disappears; unmatched → `NotAvailable` in `crates/tolocha-core/tests/reconcile.rs` (data-model.md ChannelKey "Conciliación al actualizar"; SC-010)
-- [ ] T089 [P] [US4] Write failing store tests for `favorites`/`set_favorites` in `crates/tolocha-store/tests/favorites.rs`
+- [X] T087 [P] [US4] Write failing tests for favorites (toggle, unique per playlist, compact reordering, `NotAvailable` state and recovery) in `crates/tolocha-core/tests/favorites.rs` (data-model.md Favorite.key, Favorite.position, Favorite.last_known_name, Favorite.state)
+- [X] T088 [P] [US4] Write failing reconciliation tests: favorites survive URL, group and quality-suffix changes; tie-break key degrades to `name:<base>` when the duplicate disappears; unmatched → `NotAvailable` in `crates/tolocha-core/tests/reconcile.rs` (data-model.md ChannelKey "Conciliación al actualizar"; SC-010)
+- [X] T089 [P] [US4] Write failing store tests for `favorites`/`set_favorites` in `crates/tolocha-store/tests/favorites.rs`
 
 ### Implementation for User Story 4
 
-- [ ] T090 [US4] Implement `Favorites` service (data-model.md Favorite.key, Favorite.position, Favorite.last_known_name, Favorite.state) in `crates/tolocha-core/src/favorites.rs` and key reconciliation in `crates/tolocha-core/src/identity.rs` (FR-028, FR-029, FR-034, FR-035)
-- [ ] T091 [US4] Implement favorites persistence in `crates/tolocha-store/src/store.rs`
-- [ ] T092 [US4] Add "Favoritos" special group first in browse, star indicator, `ToggleFavorite` from list, context menu and player, "No disponible" rows with remove action, in `crates/tolocha-ui/ui/views/browse.slint`, `crates/tolocha-ui/ui/components/context_menu.slint` and `crates/tolocha-ui/src/controllers/favorites.rs`
-- [ ] T093 [US4] Implement "Mover" mode (drag and drop with mouse; arrows/D-pad + confirm/cancel) for reordering in `crates/tolocha-ui/src/controllers/favorites.rs` (contracts/input-actions.md `MoveItem`)
-- [ ] T094 [P] [US4] Add criterion benchmark `reconcile_50k` in `crates/tolocha-core/benches/reconcile.rs`
+- [X] T090 [US4] Implement `Favorites` service (data-model.md Favorite.key, Favorite.position, Favorite.last_known_name, Favorite.state) in `crates/tolocha-core/src/favorites.rs` and key reconciliation in `crates/tolocha-core/src/identity.rs` (FR-028, FR-029, FR-034, FR-035)
+- [X] T091 [US4] Implement favorites persistence in `crates/tolocha-store/src/store.rs`
+- [X] T092 [US4] Add "Favoritos" special group first in browse, star indicator, `ToggleFavorite` from list, context menu and player, "No disponible" rows with remove action, in `crates/tolocha-ui/ui/views/browse.slint`, `crates/tolocha-ui/ui/components/context_menu.slint` and `crates/tolocha-ui/src/controllers/favorites.rs` — list and context menu done; toggling from the player arrives with the player view (T076)
+- [X] T093 [US4] Implement "Mover" mode (drag and drop with mouse; arrows/D-pad + confirm/cancel) for reordering in `crates/tolocha-ui/src/controllers/favorites.rs` (contracts/input-actions.md `MoveItem`)
+- [X] T094 [P] [US4] Add criterion benchmark `reconcile_50k` in `crates/tolocha-core/benches/reconcile.rs`
 
 **Checkpoint**: US4 validada de forma independiente.
 
@@ -227,13 +227,13 @@ errores claros, volver sin perder la posición y logos en caché.
 
 ### Tests for User Story 5 (TDD) ⚠️
 
-- [ ] T095 [P] [US5] Write failing tests for history (no duplicates, most recent first, max 50 with eviction, clear) in `crates/tolocha-core/tests/history.rs` and `crates/tolocha-store/tests/history.rs` (data-model.md HistoryEntry.key, HistoryEntry.played_at, HistoryEntry.last_known_name)
+- [X] T095 [P] [US5] Write failing tests for history (no duplicates, most recent first, max 50 with eviction, clear) in `crates/tolocha-core/tests/history.rs` and `crates/tolocha-store/tests/history.rs` (data-model.md HistoryEntry.key, HistoryEntry.played_at, HistoryEntry.last_known_name)
 
 ### Implementation for User Story 5
 
-- [ ] T096 [US5] Implement `History` service (data-model.md HistoryEntry.key, HistoryEntry.played_at, HistoryEntry.last_known_name; max 50) in `crates/tolocha-core/src/history.rs`, `record_play`/`history`/`clear_history` in `crates/tolocha-store/src/store.rs`, and subscribe it to `PlaybackEvent::Played` in `crates/tolocha-app/src/app.rs` (FR-030, FR-032)
-- [ ] T097 [US5] Add "Vistos recientemente" special group after Favoritos and "Borrar historial" with confirmation in `crates/tolocha-ui/src/controllers/browse.rs` and `crates/tolocha-ui/ui/views/browse.slint`
-- [ ] T098 [US5] Add prominent "Continuar: <canal>" action on startup when history exists in `crates/tolocha-ui/ui/views/browse.slint` and `crates/tolocha-ui/src/controllers/startup.rs` (FR-031)
+- [X] T096 [US5] Implement `History` service (data-model.md HistoryEntry.key, HistoryEntry.played_at, HistoryEntry.last_known_name; max 50) in `crates/tolocha-core/src/history.rs`, `record_play`/`history`/`clear_history` in `crates/tolocha-store/src/store.rs`, and subscribe it to `PlaybackEvent::Played` in `crates/tolocha-app/src/app.rs` (FR-030, FR-032) — until the engine (T072) emits `Played`, a play request is recorded as played
+- [X] T097 [US5] Add "Vistos recientemente" special group after Favoritos and "Borrar historial" with confirmation in `crates/tolocha-ui/src/controllers/browse.rs` and `crates/tolocha-ui/ui/views/browse.slint`
+- [X] T098 [US5] Add prominent "Continuar: <canal>" action on startup when history exists in `crates/tolocha-ui/ui/views/browse.slint` and `crates/tolocha-ui/src/controllers/startup.rs` (FR-031) — implemented in `controllers/browse.rs` (`Column::Resume`) and `tolocha-app/src/app/personal.rs`
 
 **Checkpoint**: US5 validada de forma independiente.
 

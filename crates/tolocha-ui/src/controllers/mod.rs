@@ -2,6 +2,8 @@
 //! results, independent of Slint so they can be tested without a window.
 
 pub mod browse;
+pub mod confirm;
+pub mod context_menu;
 pub mod notifications;
 pub mod playlist_form;
 pub mod search;

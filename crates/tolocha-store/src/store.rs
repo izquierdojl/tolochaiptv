@@ -16,7 +16,7 @@ use tolocha_core::snapshot::PlaylistSnapshot;
 use crate::db::{Db, DbError};
 
 /// History entries kept per playlist (data-model.md HistoryEntry; FR-030).
-pub const HISTORY_LIMIT: i64 = 50;
+pub const HISTORY_LIMIT: i64 = tolocha_core::history::HISTORY_LIMIT as i64;
 
 const DB_FILE: &str = "tolocha.sqlite";
 

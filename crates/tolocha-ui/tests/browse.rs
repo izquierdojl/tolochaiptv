@@ -2,7 +2,9 @@
 
 use std::sync::Arc;
 
-use tolocha_ui::controllers::browse::{Browse, BrowseEffect, Column, TopBarItem};
+use tolocha_ui::controllers::browse::{
+    Browse, BrowseEffect, Column, Entry, GroupRef, Rows, TopBarItem,
+};
 use tolocha_ui::input::{Action, Direction};
 
 const LIST: &str = "#EXTM3U
@@ -24,7 +26,11 @@ fn browse(compact: bool) -> Browse {
 fn names(b: &Browse) -> Vec<String> {
     b.visible_groups()
         .iter()
-        .map(|&g| b.snapshot().groups[g].name.clone())
+        .map(|&g| match g {
+            GroupRef::Favorites => "★".to_owned(),
+            GroupRef::Recent => "⟲".to_owned(),
+            GroupRef::Playlist(g) => b.snapshot().groups[g].name.clone(),
+        })
         .collect()
 }
 
@@ -138,6 +144,217 @@ fn open_search_and_reveal_a_channel() {
     assert_eq!(b.focused_channel(), Some(d1));
     assert!(b.showing_channels());
     assert_eq!(b.reveal(d1), BrowseEffect::Changed);
-    assert_eq!(b.current_group_index(), Some(b.visible_groups()[1] as u32));
+    assert!(
+        matches!(b.visible_groups()[1], GroupRef::Playlist(g) if b.current_group_index() == Some(g as u32))
+    );
     assert_eq!(b.hidden_mask(), [false; 3]);
+}
+
+fn entry(b: &Browse, name: &str) -> Entry {
+    let c = b
+        .snapshot()
+        .channels
+        .iter()
+        .find(|c| c.name == name)
+        .unwrap();
+    Entry {
+        key: c.key.clone(),
+        name: c.name.clone(),
+        channel: Some(c.index),
+    }
+}
+
+fn gone(name: &str) -> Entry {
+    Entry {
+        key: format!("name:{}", name.to_lowercase()).parse().unwrap(),
+        name: name.into(),
+        channel: None,
+    }
+}
+
+fn row_names(b: &Browse) -> Vec<String> {
+    match b.rows() {
+        Rows::Entries(e) => e.iter().map(|e| e.name.clone()).collect(),
+        Rows::Range(r) => r
+            .map(|i| b.snapshot().channels[i as usize].name.clone())
+            .collect(),
+    }
+}
+
+#[test]
+fn special_groups_come_first_only_when_not_empty() {
+    let mut b = browse(false);
+    let n2 = entry(&b, "N2");
+    b.set_specials(vec![n2.clone()], vec![]);
+    assert_eq!(names(&b), ["★", "Noticias", "Deportes", ""]);
+    b.set_specials(vec![n2.clone()], vec![entry(&b, "D1")]);
+    assert_eq!(names(&b), ["★", "⟲", "Noticias", "Deportes", ""]);
+    assert!(b.is_favorite(&n2.key));
+    b.set_specials(vec![], vec![]);
+    assert_eq!(names(&b), ["Noticias", "Deportes", ""]);
+}
+
+#[test]
+fn toggle_favorite_on_the_focused_channel() {
+    let mut b = browse(false);
+    let n1 = entry(&b, "N1");
+    assert_eq!(
+        b.apply(Action::ToggleFavorite),
+        BrowseEffect::ToggleFavorite {
+            key: n1.key.clone(),
+            name: "N1".into()
+        }
+    );
+    b.apply(Action::MoveFocus(Direction::Left));
+    assert_eq!(
+        b.apply(Action::ToggleFavorite),
+        BrowseEffect::None,
+        "not on groups"
+    );
+}
+
+#[test]
+fn favorites_group_keeps_selection_and_shows_unavailable_rows() {
+    let mut b = browse(false);
+    b.set_specials(
+        vec![entry(&b, "N2"), gone("Viejo"), entry(&b, "D1")],
+        vec![],
+    );
+    b.select_group(0);
+    assert_eq!(b.current_ref(), Some(GroupRef::Favorites));
+    assert_eq!(row_names(&b), ["N2", "Viejo", "D1"]);
+    b.apply(down());
+    assert_eq!(b.focused_channel(), None, "No disponible");
+    assert_eq!(b.apply(Action::Activate), BrowseEffect::None);
+    let BrowseEffect::ContextMenu(target) = b.apply(Action::ContextMenu) else {
+        panic!()
+    };
+    assert_eq!((target.name.as_str(), target.channel), ("Viejo", None));
+
+    // Removing it keeps the group selected and focus on a valid row.
+    b.set_specials(vec![entry(&b, "N2"), entry(&b, "D1")], vec![]);
+    assert_eq!(b.current_ref(), Some(GroupRef::Favorites));
+    assert_eq!(b.channel_index(), 1);
+    // Removing the last favorite drops the group.
+    b.set_specials(vec![], vec![]);
+    assert_eq!(
+        b.current_ref(),
+        Some(GroupRef::Playlist(
+            b.snapshot()
+                .groups
+                .iter()
+                .position(|g| g.name == "Noticias")
+                .unwrap()
+        ))
+    );
+}
+
+#[test]
+fn recent_keeps_focus_on_the_same_channel_when_reordered() {
+    let mut b = browse(false);
+    b.set_specials(vec![], vec![entry(&b, "N1"), entry(&b, "D1")]);
+    b.select_group(0);
+    b.apply(down());
+    let BrowseEffect::Play(d1) = b.apply(Action::Activate) else {
+        panic!()
+    };
+    // D1 was played: it moves to the top of the history and keeps the focus.
+    b.set_specials(vec![], vec![entry(&b, "D1"), entry(&b, "N1")]);
+    assert_eq!(b.channel_index(), 0);
+    assert_eq!(b.focused_channel(), Some(d1));
+}
+
+#[test]
+fn move_mode_reorders_with_keys_and_cancel_restores() {
+    let mut b = browse(false);
+    b.set_specials(
+        vec![entry(&b, "N1"), entry(&b, "N2"), entry(&b, "D1")],
+        vec![],
+    );
+    b.select_group(0);
+    assert_eq!(b.start_move(), BrowseEffect::Changed);
+    assert!(b.moving());
+    assert_eq!(
+        b.apply(Action::MoveItem(Direction::Down)),
+        BrowseEffect::GroupChanged
+    );
+    assert_eq!(
+        b.apply(Action::MoveItem(Direction::Down)),
+        BrowseEffect::GroupChanged
+    );
+    assert_eq!(
+        b.apply(Action::MoveItem(Direction::Down)),
+        BrowseEffect::None
+    );
+    assert_eq!(row_names(&b), ["N2", "D1", "N1"]);
+    let BrowseEffect::Reordered(keys) = b.apply(Action::Activate) else {
+        panic!()
+    };
+    assert_eq!(keys.len(), 3);
+    assert!(!b.moving());
+
+    b.start_move();
+    b.apply(Action::MoveItem(Direction::Up));
+    assert_eq!(row_names(&b), ["N2", "N1", "D1"]);
+    assert_eq!(b.apply(Action::Back), BrowseEffect::GroupChanged);
+    assert_eq!(row_names(&b), ["N2", "D1", "N1"], "cancel restores");
+    assert_eq!(b.channel_index(), 2, "focus follows the item");
+}
+
+#[test]
+fn move_needs_the_favorites_group_and_two_items() {
+    let mut b = browse(false);
+    assert_eq!(b.start_move(), BrowseEffect::None);
+    b.set_specials(vec![entry(&b, "N1")], vec![]);
+    b.select_group(0);
+    assert_eq!(b.start_move(), BrowseEffect::None);
+}
+
+#[test]
+fn drag_and_click_in_move_mode() {
+    let mut b = browse(false);
+    b.set_specials(
+        vec![entry(&b, "N1"), entry(&b, "N2"), entry(&b, "D1")],
+        vec![],
+    );
+    b.select_group(0);
+    let BrowseEffect::Reordered(_) = b.drag_favorite(0, 5) else {
+        panic!()
+    };
+    assert_eq!(row_names(&b), ["N2", "D1", "N1"], "clamped to the end");
+    assert_eq!(b.drag_favorite(1, 0), BrowseEffect::None);
+    b.start_move();
+    assert_eq!(
+        b.select_channel(0),
+        BrowseEffect::GroupChanged,
+        "click drops there"
+    );
+    assert_eq!(row_names(&b), ["N1", "N2", "D1"]);
+}
+
+#[test]
+fn resume_banner_is_focused_and_plays_once() {
+    let mut b = browse(false);
+    let d1 = entry(&b, "D1");
+    b.set_resume(Some(d1.clone()));
+    assert_eq!(b.column(), Column::Resume);
+    assert_eq!(b.resume(), Some(&d1));
+    b.apply(Action::MoveFocus(Direction::Up));
+    assert_eq!(b.column(), Column::TopBar);
+    b.apply(down());
+    assert_eq!(b.column(), Column::Resume);
+    assert_eq!(
+        b.apply(Action::Activate),
+        BrowseEffect::Play(d1.channel.unwrap())
+    );
+    assert!(b.resume().is_none());
+    assert_eq!(b.column(), Column::Channels);
+}
+
+#[test]
+fn unavailable_resume_is_not_offered() {
+    let mut b = browse(false);
+    b.set_resume(Some(gone("Viejo")));
+    assert!(b.resume().is_none());
+    assert_eq!(b.column(), Column::Channels);
 }

@@ -166,3 +166,34 @@ pub fn derive_keys<'a>(channels: &[KeyInput<'a>]) -> Vec<ChannelKey> {
         })
         .collect()
 }
+
+/// Finds the channel a stored key refers to in `snapshot` (data-model.md "Conciliación al
+/// actualizar"). A tie-broken key falls back to fewer tie-breakers when the duplicates that
+/// required them are gone; `None` means the channel is not available (FR-035).
+pub fn resolve(snapshot: &crate::snapshot::PlaylistSnapshot, key: &ChannelKey) -> Option<u32> {
+    if let Some(&index) = snapshot.by_key.get(key) {
+        return Some(index);
+    }
+    let ChannelKey::Name {
+        base,
+        group,
+        ordinal,
+    } = key
+    else {
+        return None;
+    };
+    if ordinal.is_some() {
+        let without_ordinal = ChannelKey::Name {
+            base: base.clone(),
+            group: group.clone(),
+            ordinal: None,
+        };
+        if let Some(&index) = snapshot.by_key.get(&without_ordinal) {
+            return Some(index);
+        }
+    }
+    if group.is_some() {
+        return snapshot.by_key.get(&key.without_tie_break()).copied();
+    }
+    None
+}

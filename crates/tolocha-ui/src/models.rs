@@ -2,6 +2,7 @@
 //! part of the list, never copied (research.md R-03).
 
 use std::cell::RefCell;
+use std::collections::HashSet;
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -9,12 +10,33 @@ use slint::{Model, ModelNotify, ModelTracker, SharedString};
 use tolocha_core::monogram;
 use tolocha_core::snapshot::PlaylistSnapshot;
 
-use crate::{ChannelItem, GroupItem};
+use tolocha_core::identity::ChannelKey;
 
-/// Visible groups of a snapshot.
+use crate::controllers::browse::{Browse, Entry, GroupRef, Rows};
+use crate::{ChannelItem, GroupItem, GroupKind};
+
+/// Groups column: special groups first, then the visible playlist groups.
 pub struct GroupsModel {
-    data: RefCell<(Arc<PlaylistSnapshot>, Vec<usize>)>,
+    data: RefCell<GroupsData>,
     notify: ModelNotify,
+}
+
+struct GroupsData {
+    snapshot: Arc<PlaylistSnapshot>,
+    groups: Vec<GroupRef>,
+    favorites: usize,
+    recent: usize,
+}
+
+impl GroupsData {
+    fn from(browse: &Browse) -> Self {
+        Self {
+            snapshot: Arc::clone(browse.snapshot()),
+            groups: browse.visible_groups().to_vec(),
+            favorites: browse.group_len(GroupRef::Favorites),
+            recent: browse.group_len(GroupRef::Recent),
+        }
+    }
 }
 
 impl std::fmt::Debug for GroupsModel {
@@ -24,15 +46,15 @@ impl std::fmt::Debug for GroupsModel {
 }
 
 impl GroupsModel {
-    pub fn new(snapshot: Arc<PlaylistSnapshot>, visible: Vec<usize>) -> Self {
+    pub fn new(browse: &Browse) -> Self {
         Self {
-            data: RefCell::new((snapshot, visible)),
+            data: RefCell::new(GroupsData::from(browse)),
             notify: ModelNotify::default(),
         }
     }
 
-    pub fn set(&self, snapshot: Arc<PlaylistSnapshot>, visible: Vec<usize>) {
-        *self.data.borrow_mut() = (snapshot, visible);
+    pub fn set(&self, browse: &Browse) {
+        *self.data.borrow_mut() = GroupsData::from(browse);
         self.notify.reset();
     }
 }
@@ -41,16 +63,34 @@ impl Model for GroupsModel {
     type Data = GroupItem;
 
     fn row_count(&self) -> usize {
-        self.data.borrow().1.len()
+        self.data.borrow().groups.len()
     }
 
     fn row_data(&self, row: usize) -> Option<GroupItem> {
         let data = self.data.borrow();
-        let group = data.0.groups.get(*data.1.get(row)?)?;
-        Some(GroupItem {
-            name: SharedString::from(group.name.as_str()),
-            count: i32::try_from(group.channel_range.len()).unwrap_or(i32::MAX),
-            ungrouped: group.is_ungrouped(),
+        let count = |n: usize| i32::try_from(n).unwrap_or(i32::MAX);
+        Some(match *data.groups.get(row)? {
+            GroupRef::Favorites => GroupItem {
+                name: SharedString::new(),
+                count: count(data.favorites),
+                ungrouped: false,
+                kind: GroupKind::Favorites,
+            },
+            GroupRef::Recent => GroupItem {
+                name: SharedString::new(),
+                count: count(data.recent),
+                ungrouped: false,
+                kind: GroupKind::Recent,
+            },
+            GroupRef::Playlist(g) => {
+                let group = data.snapshot.groups.get(g)?;
+                GroupItem {
+                    name: SharedString::from(group.name.as_str()),
+                    count: count(group.channel_range.len()),
+                    ungrouped: group.is_ungrouped(),
+                    kind: GroupKind::Playlist,
+                }
+            }
         })
     }
 
@@ -59,9 +99,33 @@ impl Model for GroupsModel {
     }
 }
 
-/// Channels of one group: a range of the snapshot's channels.
+enum OwnedRows {
+    Range(Range<u32>),
+    Entries(Vec<Entry>),
+}
+
+struct ChannelsData {
+    snapshot: Arc<PlaylistSnapshot>,
+    rows: OwnedRows,
+    favorites: HashSet<ChannelKey>,
+}
+
+impl ChannelsData {
+    fn from(browse: &Browse) -> Self {
+        Self {
+            snapshot: Arc::clone(browse.snapshot()),
+            rows: match browse.rows() {
+                Rows::Range(r) => OwnedRows::Range(r),
+                Rows::Entries(e) => OwnedRows::Entries(e.to_vec()),
+            },
+            favorites: browse.favorite_keys().clone(),
+        }
+    }
+}
+
+/// Channels of the selected group: a range of the snapshot, or the rows of a special group.
 pub struct ChannelsModel {
-    data: RefCell<(Arc<PlaylistSnapshot>, Range<u32>)>,
+    data: RefCell<ChannelsData>,
     notify: ModelNotify,
 }
 
@@ -72,15 +136,15 @@ impl std::fmt::Debug for ChannelsModel {
 }
 
 impl ChannelsModel {
-    pub fn new(snapshot: Arc<PlaylistSnapshot>, range: Range<u32>) -> Self {
+    pub fn new(browse: &Browse) -> Self {
         Self {
-            data: RefCell::new((snapshot, range)),
+            data: RefCell::new(ChannelsData::from(browse)),
             notify: ModelNotify::default(),
         }
     }
 
-    pub fn set(&self, snapshot: Arc<PlaylistSnapshot>, range: Range<u32>) {
-        *self.data.borrow_mut() = (snapshot, range);
+    pub fn set(&self, browse: &Browse) {
+        *self.data.borrow_mut() = ChannelsData::from(browse);
         self.notify.reset();
     }
 }
@@ -89,16 +153,44 @@ impl Model for ChannelsModel {
     type Data = ChannelItem;
 
     fn row_count(&self) -> usize {
-        self.data.borrow().1.len()
+        match &self.data.borrow().rows {
+            OwnedRows::Range(r) => r.len(),
+            OwnedRows::Entries(e) => e.len(),
+        }
     }
 
     fn row_data(&self, row: usize) -> Option<ChannelItem> {
         let data = self.data.borrow();
-        let index = data.1.start.checked_add(u32::try_from(row).ok()?)?;
-        if !data.1.contains(&index) {
-            return None;
+        match &data.rows {
+            OwnedRows::Range(range) => {
+                let index = range.start.checked_add(u32::try_from(row).ok()?)?;
+                if !range.contains(&index) {
+                    return None;
+                }
+                let mut item = channel_item(&data.snapshot, index)?;
+                item.favorite = data
+                    .snapshot
+                    .channel(index)
+                    .is_some_and(|c| data.favorites.contains(&c.key));
+                Some(item)
+            }
+            OwnedRows::Entries(entries) => {
+                let entry = entries.get(row)?;
+                let mut item = match entry.channel {
+                    Some(index) => channel_item(&data.snapshot, index)?,
+                    None => ChannelItem {
+                        name: entry.name.as_str().into(),
+                        number: 0,
+                        initials: monogram::initials(&entry.name).into(),
+                        tone: i32::try_from(monogram::tone(&entry.name)).unwrap_or(0),
+                        favorite: false,
+                        unavailable: true,
+                    },
+                };
+                item.favorite = data.favorites.contains(&entry.key);
+                Some(item)
+            }
         }
-        channel_item(&data.0, index)
     }
 
     fn model_tracker(&self) -> &dyn ModelTracker {
@@ -113,6 +205,8 @@ fn channel_item(snapshot: &PlaylistSnapshot, index: u32) -> Option<ChannelItem> 
         number: i32::try_from(channel.number).unwrap_or(0),
         initials: monogram::initials(&channel.name).into(),
         tone: i32::try_from(monogram::tone(&channel.name)).unwrap_or(0),
+        favorite: false,
+        unavailable: false,
     })
 }
 

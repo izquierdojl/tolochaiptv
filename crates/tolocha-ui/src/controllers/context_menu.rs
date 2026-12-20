@@ -1,0 +1,90 @@
+//! Context menu of a channel row (contracts/input-actions.md `ContextMenu`): favorite on/off,
+//! "Mover" in Favoritos and "Borrar historial" in Vistos recientemente (FR-028, FR-029, FR-032).
+
+use crate::controllers::browse::{GroupRef, Target};
+use crate::input::{Action, Direction};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MenuItem {
+    AddFavorite,
+    RemoveFavorite,
+    Move,
+    ClearHistory,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum MenuEffect {
+    None,
+    Changed,
+    Chosen(MenuItem),
+    Close,
+}
+
+#[derive(Debug, Clone)]
+pub struct ContextMenu {
+    target: Target,
+    items: Vec<MenuItem>,
+    focused: usize,
+}
+
+impl ContextMenu {
+    /// The menu for `target`, or `None` when it would be empty.
+    /// `favorites` is the number of favorites (moving needs two).
+    pub fn for_target(target: Target, is_favorite: bool, favorites: usize) -> Option<Self> {
+        let mut items = Vec::new();
+        if is_favorite {
+            items.push(MenuItem::RemoveFavorite);
+        } else if target.channel.is_some() {
+            items.push(MenuItem::AddFavorite);
+        }
+        if target.group == GroupRef::Favorites && favorites >= 2 {
+            items.push(MenuItem::Move);
+        }
+        if target.group == GroupRef::Recent {
+            items.push(MenuItem::ClearHistory);
+        }
+        (!items.is_empty()).then_some(Self {
+            target,
+            items,
+            focused: 0,
+        })
+    }
+
+    pub fn target(&self) -> &Target {
+        &self.target
+    }
+    pub fn items(&self) -> &[MenuItem] {
+        &self.items
+    }
+    pub fn focused(&self) -> usize {
+        self.focused
+    }
+
+    pub fn choose(&mut self, index: usize) -> MenuEffect {
+        match self.items.get(index) {
+            Some(&item) => {
+                self.focused = index;
+                MenuEffect::Chosen(item)
+            }
+            None => MenuEffect::None,
+        }
+    }
+
+    pub fn apply(&mut self, action: Action) -> MenuEffect {
+        match action {
+            Action::MoveFocus(Direction::Up | Direction::Previous) if self.focused > 0 => {
+                self.focused -= 1;
+                MenuEffect::Changed
+            }
+            Action::MoveFocus(Direction::Down | Direction::Next)
+                if self.focused + 1 < self.items.len() =>
+            {
+                self.focused += 1;
+                MenuEffect::Changed
+            }
+            Action::Activate => self.choose(self.focused),
+            Action::Back | Action::ContextMenu => MenuEffect::Close,
+            _ => MenuEffect::None,
+        }
+    }
+}

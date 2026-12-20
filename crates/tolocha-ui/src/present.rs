@@ -2,16 +2,18 @@
 
 use std::rc::Rc;
 
-use slint::{ComponentHandle, ModelRc};
+use slint::{ComponentHandle, ModelRc, VecModel};
 
-use crate::controllers::browse::{Browse, Column};
+use crate::controllers::browse::{Browse, Column, GroupRef};
+use crate::controllers::confirm::Confirm;
+use crate::controllers::context_menu::{ContextMenu, MenuItem};
 use crate::controllers::notifications::Notice;
 use crate::controllers::playlist_form::{Field, FormError, FormState, PlaylistForm, SourceKind};
 use crate::controllers::search::{SearchFocus, SearchView};
 use crate::models::{ChannelsModel, GroupsModel, ResultsModel};
 use crate::{
     AppState, AppWindow, BrowseBridge, BrowseColumn, DialogKind, FormBridge, FormErrorKind,
-    FormField, SearchBridge, SearchFocusKind, ToastKind,
+    FormField, GroupKind, MenuBridge, MenuItemKind, SearchBridge, SearchFocusKind, ToastKind,
 };
 
 /// Updates the form view. `with_text` also overwrites the text fields (when the form opens);
@@ -84,14 +86,8 @@ pub struct BrowseModels {
 impl BrowseModels {
     pub fn install(app: &AppWindow, browse: &Browse) -> Self {
         let models = Self {
-            groups: Rc::new(GroupsModel::new(
-                browse.snapshot().clone(),
-                browse.visible_groups().to_vec(),
-            )),
-            channels: Rc::new(ChannelsModel::new(
-                browse.snapshot().clone(),
-                browse.channel_range(),
-            )),
+            groups: Rc::new(GroupsModel::new(browse)),
+            channels: Rc::new(ChannelsModel::new(browse)),
         };
         let bridge = app.global::<BrowseBridge>();
         bridge.set_groups(ModelRc::from(models.groups.clone()));
@@ -101,15 +97,13 @@ impl BrowseModels {
 
     /// Refills both models (new snapshot).
     pub fn reload(&self, browse: &Browse) {
-        self.groups
-            .set(browse.snapshot().clone(), browse.visible_groups().to_vec());
+        self.groups.set(browse);
         self.group_changed(browse);
     }
 
     /// Refills the channels of the selected group.
     pub fn group_changed(&self, browse: &Browse) {
-        self.channels
-            .set(browse.snapshot().clone(), browse.channel_range());
+        self.channels.set(browse);
     }
 }
 
@@ -121,16 +115,32 @@ pub fn browse(app: &AppWindow, browse: &Browse, playlist_name: &str) {
     bridge.set_channel_index(i32::try_from(browse.channel_index()).unwrap_or(0));
     bridge.set_column(match browse.column() {
         Column::TopBar => BrowseColumn::TopBar,
+        Column::Resume => BrowseColumn::Resume,
         Column::Groups => BrowseColumn::Groups,
         Column::Channels => BrowseColumn::Channels,
     });
     bridge.set_top_item(i32::try_from(browse.top_bar_index()).unwrap_or(0));
     bridge.set_compact(browse.compact());
     bridge.set_showing_channels(browse.showing_channels());
+    bridge.set_moving(browse.moving());
+    bridge.set_resume_name(
+        browse
+            .resume()
+            .map(|e| e.name.as_str())
+            .unwrap_or_default()
+            .into(),
+    );
+    bridge.set_show_resume(browse.resume().is_some());
+    bridge.set_group_kind(match browse.current_ref() {
+        Some(GroupRef::Favorites) => GroupKind::Favorites,
+        Some(GroupRef::Recent) => GroupKind::Recent,
+        Some(GroupRef::Playlist(_)) | None => GroupKind::Playlist,
+    });
 }
 
 /// Shows a notice, or hides both kinds with `None`.
-pub fn notice(app: &AppWindow, notice: Option<Notice>) {
+/// A pending "Borrar historial" confirmation takes the dialog slot before notices.
+pub fn notice(app: &AppWindow, notice: Option<Notice>, confirm: Option<Confirm>) {
     let state = app.global::<AppState>();
     let (toast, count, dialog) = match notice {
         None => (ToastKind::None, 0, DialogKind::None),
@@ -146,7 +156,36 @@ pub fn notice(app: &AppWindow, notice: Option<Notice>) {
     };
     state.set_toast(toast);
     state.set_toast_count(count);
-    state.set_dialog(dialog);
+    match confirm {
+        Some(confirm) => {
+            state.set_dialog(DialogKind::ClearHistory);
+            state.set_dialog_confirm_focused(confirm.confirm_focused());
+        }
+        None => state.set_dialog(dialog),
+    }
+}
+
+/// Shows the context menu, or hides it with `None`.
+pub fn menu(app: &AppWindow, menu: Option<&ContextMenu>) {
+    let bridge = app.global::<MenuBridge>();
+    let Some(menu) = menu else {
+        bridge.set_open(false);
+        return;
+    };
+    let items: Vec<MenuItemKind> = menu
+        .items()
+        .iter()
+        .map(|item| match item {
+            MenuItem::AddFavorite => MenuItemKind::AddFavorite,
+            MenuItem::RemoveFavorite => MenuItemKind::RemoveFavorite,
+            MenuItem::Move => MenuItemKind::Move,
+            MenuItem::ClearHistory => MenuItemKind::ClearHistory,
+        })
+        .collect();
+    bridge.set_items(ModelRc::new(VecModel::from(items)));
+    bridge.set_title(menu.target().name.as_str().into());
+    bridge.set_focused(i32::try_from(menu.focused()).unwrap_or(0));
+    bridge.set_open(true);
 }
 
 /// Installs the results model of the search view and resets the field.

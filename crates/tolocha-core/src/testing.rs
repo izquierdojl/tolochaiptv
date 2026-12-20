@@ -17,7 +17,7 @@ use crate::redact::SecretUrl;
 use crate::snapshot::PlaylistSnapshot;
 
 /// Maximum history entries per playlist (data-model.md HistoryEntry).
-pub const HISTORY_LIMIT: usize = 50;
+pub use crate::history::HISTORY_LIMIT;
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
