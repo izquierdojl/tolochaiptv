@@ -1,0 +1,14 @@
+[package]
+name = "tolocha-core"
+description = "TolochaIPTV core: domain model, M3U parser, identity, search and playback logic. No UI, video, network or storage dependencies."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+
+[lints]
+workspace = true

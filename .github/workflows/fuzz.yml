@@ -1,0 +1,24 @@
+name: Fuzz
+
+on:
+  pull_request:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+jobs:
+  parse_m3u:
+    name: Fuzz M3U parser
+    runs-on: ubuntu-latest
+    if: hashFiles('fuzz/Cargo.toml') != ''
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install nightly --profile minimal
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-fuzz
+      - name: Run (5 min on PRs, 1 h on schedule)
+        run: |
+          SECS=300
+          if [ "${{ github.event_name }}" = "schedule" ]; then SECS=3600; fi
+          cargo +nightly fuzz run parse_m3u -- -max_total_time=$SECS

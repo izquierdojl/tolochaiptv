@@ -1,0 +1,31 @@
+name: Benchmarks
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  criterion:
+    name: Criterion budgets and 10 % regression gate
+    runs-on: ubuntu-latest
+    if: hashFiles('crates/*/benches/*.rs') != ''
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+      - name: Run benchmarks
+        run: cargo bench -p tolocha-core -p tolocha-store -- --output-format bencher | tee bench.txt
+      # Regression gate (research.md R-13). The end-to-end startup/memory step is added by T109.
+      - uses: benchmark-action/github-action-benchmark@v1
+        with:
+          tool: cargo
+          output-file-path: bench.txt
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          auto-push: ${{ github.event_name == 'push' }}
+          alert-threshold: "110%"
+          fail-on-alert: true
+          comment-on-alert: true

@@ -1,0 +1,14 @@
+[package]
+name = "tolocha-net"
+description = "TolochaIPTV network: HTTP fetcher for playlists and logos."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+
+[lints]
+workspace = true

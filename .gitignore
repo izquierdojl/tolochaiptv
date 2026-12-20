@@ -1,3 +1,17 @@
 .claude/worktrees/
 .claude/settings.local.json
 target/
+*.rs.bk
+*.prof*
+fuzz/artifacts/
+fuzz/corpus/
+fuzz/target/
+platform/android/app/src/main/jniLibs/
+platform/android/.gradle/
+platform/android/build/
+platform/android/app/build/
+.idea/
+.vscode/
+*.swp
+.DS_Store
+.env*

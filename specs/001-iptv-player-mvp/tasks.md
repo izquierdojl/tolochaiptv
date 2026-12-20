@@ -29,16 +29,16 @@ forma independiente.
 
 **Purpose**: Crear el workspace, las herramientas y la CI.
 
-- [ ] T001 Create Cargo workspace `Cargo.toml` with members `crates/tolocha-core`, `crates/tolocha-store`, `crates/tolocha-net`, `crates/tolocha-player`, `crates/tolocha-ui`, `crates/tolocha-app`, `edition = "2024"`, `rust-version = "1.95"`, `license = "GPL-3.0-or-later"`, shared `[workspace.dependencies]` with the versions in research.md R-01…R-12, and `[workspace.lints]` (`clippy::unwrap_used`, `clippy::expect_used` = deny; `unsafe_code` = forbid, overridden only in `tolocha-player` and `tolocha-app`)
-- [ ] T002 Create `rust-toolchain.toml` pinning 1.100.1 with components rustfmt, clippy, llvm-tools-preview and Android targets `aarch64-linux-android`, `armv7-linux-androideabi`, `x86_64-linux-android`
-- [ ] T003 [P] Scaffold the six crates with empty `lib.rs`/`main.rs`, crate-level docs and `#![forbid(unsafe_code)]` where applicable, following the dependency graph in plan.md (`crates/*/Cargo.toml`, `crates/*/src/lib.rs`, `crates/tolocha-app/src/main.rs`)
-- [ ] T004 [P] Create `rustfmt.toml` and `clippy.toml` (allow `unwrap`/`expect` in tests via `allow-unwrap-in-tests`, `allow-expect-in-tests`)
-- [ ] T005 [P] Create `deny.toml` allowing only GPL-3.0-compatible licenses (MIT, Apache-2.0, BSD-2/3-Clause, ISC, Zlib, Unicode-3.0, CDLA-Permissive-2.0, LGPL-2.1-or-later, GPL-3.0-only, GPL-3.0-or-later), denying yanked crates and RUSTSEC advisories, banning `bincode` (research.md R-07)
-- [ ] T006 [P] Create `CHANGELOG.md` (Keep a Changelog, section Unreleased) and update `.gitignore` with `target/`, `fuzz/artifacts/`, `fuzz/corpus/`, `platform/android/app/src/main/jniLibs/`, `platform/android/.gradle/`
-- [ ] T007 Create CI workflow `.github/workflows/ci.yml`: jobs fmt, clippy `-D warnings`, `cargo deny check`, `cargo test --workspace` on Linux (blocking) and Windows (`continue-on-error: true`), coverage with `cargo llvm-cov -p tolocha-core -p tolocha-store --fail-under-lines 85`; install libmpv-dev ≥ 0.38 on Linux
-- [ ] T008 [P] Create fuzz workflow `.github/workflows/fuzz.yml`: nightly toolchain, `cargo fuzz run parse_m3u` 5 min on PRs and 1 h on a nightly schedule
-- [ ] T009 [P] Create benchmark workflow `.github/workflows/bench.yml`: runs `cargo bench` on base and PR in the same job and fails above 110 % with github-action-benchmark (`alert-threshold: "110%"`, `fail-on-alert: true`) (research.md R-13); the end-to-end startup/memory step is added by T114
-- [ ] T010 [P] Create Android CI workflow `.github/workflows/android.yml`: builds/caches libmpv via `platform/android/scripts/build-libmpv.sh`, then `cargo ndk` for the three ABIs and `gradlew assembleDebug` (blocking)
+- [X] T001 Create Cargo workspace `Cargo.toml` with members `crates/tolocha-core`, `crates/tolocha-store`, `crates/tolocha-net`, `crates/tolocha-player`, `crates/tolocha-ui`, `crates/tolocha-app`, `edition = "2024"`, `rust-version = "1.95"`, `license = "GPL-3.0-or-later"`, shared `[workspace.dependencies]` with the versions in research.md R-01…R-12, and `[workspace.lints]` (`clippy::unwrap_used`, `clippy::expect_used` = deny; `unsafe_code` = forbid, overridden only in `tolocha-player` and `tolocha-app`)
+- [X] T002 Create `rust-toolchain.toml` pinning 1.100.1 with components rustfmt, clippy, llvm-tools-preview and Android targets `aarch64-linux-android`, `armv7-linux-androideabi`, `x86_64-linux-android`
+- [X] T003 [P] Scaffold the six crates with empty `lib.rs`/`main.rs`, crate-level docs and `#![forbid(unsafe_code)]` where applicable, following the dependency graph in plan.md (`crates/*/Cargo.toml`, `crates/*/src/lib.rs`, `crates/tolocha-app/src/main.rs`)
+- [X] T004 [P] Create `rustfmt.toml` and `clippy.toml` (allow `unwrap`/`expect` in tests via `allow-unwrap-in-tests`, `allow-expect-in-tests`)
+- [X] T005 [P] Create `deny.toml` allowing only GPL-3.0-compatible licenses (MIT, Apache-2.0, BSD-2/3-Clause, ISC, Zlib, Unicode-3.0, CDLA-Permissive-2.0, LGPL-2.1-or-later, GPL-3.0-only, GPL-3.0-or-later), denying yanked crates and RUSTSEC advisories, banning `bincode` (research.md R-07)
+- [X] T006 [P] Create `CHANGELOG.md` (Keep a Changelog, section Unreleased) and update `.gitignore` with `target/`, `fuzz/artifacts/`, `fuzz/corpus/`, `platform/android/app/src/main/jniLibs/`, `platform/android/.gradle/`
+- [X] T007 Create CI workflow `.github/workflows/ci.yml`: jobs fmt, clippy `-D warnings`, `cargo deny check`, `cargo test --workspace` on Linux (blocking) and Windows (`continue-on-error: true`), coverage with `cargo llvm-cov -p tolocha-core -p tolocha-store --fail-under-lines 85`; install libmpv-dev ≥ 0.38 on Linux
+- [X] T008 [P] Create fuzz workflow `.github/workflows/fuzz.yml`: nightly toolchain, `cargo fuzz run parse_m3u` 5 min on PRs and 1 h on a nightly schedule
+- [X] T009 [P] Create benchmark workflow `.github/workflows/bench.yml`: runs `cargo bench` on base and PR in the same job and fails above 110 % with github-action-benchmark (`alert-threshold: "110%"`, `fail-on-alert: true`) (research.md R-13); the end-to-end startup/memory step is added by T114
+- [X] T010 [P] Create Android CI workflow `.github/workflows/android.yml`: builds/caches libmpv via `platform/android/scripts/build-libmpv.sh`, then `cargo ndk` for the three ABIs and `gradlew assembleDebug` (blocking)
 
 ---
 
