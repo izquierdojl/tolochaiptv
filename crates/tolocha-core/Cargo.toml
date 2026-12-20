@@ -35,3 +35,7 @@ workspace = true
 [[bench]]
 name = "parse"
 harness = false
+
+[[bench]]
+name = "search"
+harness = false

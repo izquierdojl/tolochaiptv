@@ -3,8 +3,10 @@
 //! TV and desktop show both columns side by side; the compact layout shows one screen at a time
 //! (groups, then channels) and `Back` returns to the groups.
 
+use std::collections::HashSet;
 use std::sync::Arc;
 
+use tolocha_core::navigator::Navigator;
 use tolocha_core::snapshot::PlaylistSnapshot;
 
 use crate::input::{Action, Direction};
@@ -42,6 +44,7 @@ pub enum BrowseEffect {
 #[derive(Debug, Clone)]
 pub struct Browse {
     snapshot: Arc<PlaylistSnapshot>,
+    hidden: HashSet<String>,
     /// Indexes into `snapshot.groups`: non-empty groups in list order, "Sin grupo" last.
     groups: Vec<usize>,
     group: usize,
@@ -55,8 +58,18 @@ pub struct Browse {
 
 impl Browse {
     pub fn new(snapshot: Arc<PlaylistSnapshot>, compact: bool) -> Self {
-        let groups = visible_groups(&snapshot);
+        Self::with_hidden(snapshot, HashSet::new(), compact)
+    }
+
+    /// `hidden` holds the normalized names of the hidden groups (FR-038).
+    pub fn with_hidden(
+        snapshot: Arc<PlaylistSnapshot>,
+        hidden: HashSet<String>,
+        compact: bool,
+    ) -> Self {
+        let groups = visible_groups(&snapshot, &hidden);
         Self {
+            hidden,
             snapshot,
             groups,
             group: 0,
@@ -76,7 +89,7 @@ impl Browse {
     pub fn set_snapshot(&mut self, snapshot: Arc<PlaylistSnapshot>) {
         let current = self.current_group().map(|g| g.name.clone());
         self.snapshot = snapshot;
-        self.groups = visible_groups(&self.snapshot);
+        self.groups = visible_groups(&self.snapshot, &self.hidden);
         self.group = current
             .and_then(|name| {
                 self.groups
@@ -307,19 +320,10 @@ impl BrowseEffect {
     }
 }
 
-fn visible_groups(snapshot: &PlaylistSnapshot) -> Vec<usize> {
-    let mut named: Vec<usize> = Vec::new();
-    let mut ungrouped = None;
-    for (i, group) in snapshot.groups.iter().enumerate() {
-        if group.channel_range.is_empty() {
-            continue;
-        }
-        if group.is_ungrouped() {
-            ungrouped = Some(i);
-        } else {
-            named.push(i);
-        }
-    }
-    named.extend(ungrouped);
-    named
+fn visible_groups(snapshot: &Arc<PlaylistSnapshot>, hidden: &HashSet<String>) -> Vec<usize> {
+    Navigator::new(Arc::clone(snapshot), hidden)
+        .visible_groups()
+        .iter()
+        .map(|&g| g as usize)
+        .collect()
 }

@@ -9,6 +9,10 @@ repository.workspace = true
 publish = false
 
 [dependencies]
+tolocha-core.workspace = true
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+tolocha-core = { workspace = true, features = ["testing"] }

@@ -9,9 +9,12 @@ pub mod library;
 pub mod m3u;
 pub mod model;
 pub mod monogram;
+pub mod navigator;
 pub mod normalize;
+pub mod playback;
 pub mod ports;
 pub mod redact;
+pub mod search;
 pub mod snapshot;
 #[cfg(feature = "testing")]
 pub mod testing;

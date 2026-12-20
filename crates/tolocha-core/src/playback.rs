@@ -1,0 +1,372 @@
+//! Playback session: the state machine of data-model.md "Reproducción" (FR-017, FR-019,
+//! FR-020, FR-022a, FR-022b; contracts/player-engine.md).
+//!
+//! The session is pure: it does not own the engine. Every call returns the [`Command`]s the app
+//! must send to the `PlayerEngine`, and timers advance through [`Session::tick`] with the
+//! injected [`Clock`].
+
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use crate::identity::ChannelKey;
+use crate::model::{Channel, StreamProtocol};
+use crate::ports::Clock;
+use crate::redact::SecretUrl;
+
+/// Time allowed from `play` to the first frame (FR-019).
+pub const OPEN_TIMEOUT: Duration = Duration::from_secs(10);
+/// Waits before each reconnection attempt (FR-020).
+pub const RECONNECT_DELAYS: [Duration; 3] = [
+    Duration::from_secs(1),
+    Duration::from_secs(2),
+    Duration::from_secs(4),
+];
+
+/// User-Agent and Referer sent with a request (FR-022b).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Headers {
+    pub user_agent: Option<String>,
+    pub referrer: Option<String>,
+}
+
+/// Channel values win over the playlist's, which win over the app default User-Agent. There is
+/// no default Referer.
+pub fn resolve_headers(channel: &Channel, playlist: &Headers, default_user_agent: &str) -> Headers {
+    Headers {
+        user_agent: channel
+            .user_agent
+            .clone()
+            .or_else(|| playlist.user_agent.clone())
+            .or_else(|| Some(default_user_agent.to_owned())),
+        referrer: channel
+            .referrer
+            .clone()
+            .or_else(|| playlist.referrer.clone()),
+    }
+}
+
+/// Everything the engine needs to open a channel.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlayRequest {
+    /// Never logged in clear.
+    pub url: SecretUrl,
+    /// Never `Unsupported`: the session filters those.
+    pub protocol: StreamProtocol,
+    pub user_agent: Option<String>,
+    pub referrer: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum EngineError {
+    #[error("network error")]
+    Network,
+    #[error("HTTP status {0}")]
+    Http(u16),
+    #[error("the stream could not be decoded")]
+    Decode,
+    #[error("unsupported format")]
+    Unsupported,
+    #[error("the stream did not answer in time")]
+    Timeout,
+    #[error("internal player error")]
+    Internal,
+}
+
+/// Events published by the engine.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum EngineEvent {
+    Opening,
+    /// The first frame was shown: the end of zapping (SC-004).
+    FirstFrame {
+        elapsed: Duration,
+    },
+    Buffering {
+        percent: u8,
+    },
+    Playing,
+    /// Network cut or unexpected end of a live stream.
+    StreamLost,
+    Failed(EngineError),
+    VideoParams {
+        width: u32,
+        height: u32,
+        interlaced: bool,
+        hwdec: Option<String>,
+    },
+    /// A new frame is ready to draw.
+    FrameReady,
+}
+
+/// What the app must do with the engine.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Command {
+    Play(PlayRequest),
+    Stop,
+}
+
+/// Why playback stopped with an error (FR-019, FR-022a).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FailReason {
+    Timeout,
+    Network,
+    Http(u16),
+    Decode,
+    UnsupportedFormat,
+    Internal,
+}
+
+impl From<EngineError> for FailReason {
+    fn from(error: EngineError) -> Self {
+        match error {
+            EngineError::Network => Self::Network,
+            EngineError::Http(code) => Self::Http(code),
+            EngineError::Decode => Self::Decode,
+            EngineError::Unsupported => Self::UnsupportedFormat,
+            EngineError::Timeout => Self::Timeout,
+            EngineError::Internal => Self::Internal,
+        }
+    }
+}
+
+/// State shown by the player overlay. `channel` is the snapshot index.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PlaybackState {
+    Stopped,
+    Opening { channel: u32 },
+    Playing { channel: u32 },
+    Reconnecting { channel: u32, attempt: u8 },
+    Failed { channel: u32, reason: FailReason },
+}
+
+/// Facts other services consume; the session never writes to the store.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PlaybackEvent {
+    /// The channel showed its first frame (history, US5).
+    Played { key: ChannelKey, name: String },
+}
+
+#[derive(Debug, Clone)]
+struct Current {
+    channel: u32,
+    key: ChannelKey,
+    name: String,
+    request: Option<PlayRequest>,
+    played: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Timer {
+    /// Fails with a timeout if no frame arrives (initial open or a reconnection attempt).
+    OpenTimeout(Instant),
+    /// Starts the next reconnection attempt.
+    Reconnect(Instant),
+}
+
+pub struct Session {
+    clock: Arc<dyn Clock>,
+    default_user_agent: String,
+    state: PlaybackState,
+    current: Option<Current>,
+    timer: Option<Timer>,
+}
+
+impl std::fmt::Debug for Session {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Session")
+            .field("state", &self.state)
+            .field("timer", &self.timer)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Session {
+    pub fn new(clock: Arc<dyn Clock>, default_user_agent: impl Into<String>) -> Self {
+        Self {
+            clock,
+            default_user_agent: default_user_agent.into(),
+            state: PlaybackState::Stopped,
+            current: None,
+            timer: None,
+        }
+    }
+
+    pub fn state(&self) -> &PlaybackState {
+        &self.state
+    }
+
+    /// When [`Session::tick`] must run next, if a timer is pending.
+    pub fn next_deadline(&self) -> Option<Instant> {
+        self.timer.map(|t| match t {
+            Timer::OpenTimeout(at) | Timer::Reconnect(at) => at,
+        })
+    }
+
+    /// Plays a channel, cancelling whatever was playing and every pending timer.
+    pub fn play(&mut self, channel: &Channel, playlist: &Headers) -> Vec<Command> {
+        self.timer = None;
+        let mut current = Current {
+            channel: channel.index,
+            key: channel.key.clone(),
+            name: channel.name.clone(),
+            request: None,
+            played: false,
+        };
+        if matches!(channel.protocol, StreamProtocol::Unsupported(_)) {
+            self.state = PlaybackState::Failed {
+                channel: channel.index,
+                reason: FailReason::UnsupportedFormat,
+            };
+            self.current = Some(current);
+            return vec![Command::Stop];
+        }
+        let headers = resolve_headers(channel, playlist, &self.default_user_agent);
+        let request = PlayRequest {
+            url: channel.url.clone(),
+            protocol: channel.protocol.clone(),
+            user_agent: headers.user_agent,
+            referrer: headers.referrer,
+        };
+        current.request = Some(request.clone());
+        self.current = Some(current);
+        self.state = PlaybackState::Opening {
+            channel: channel.index,
+        };
+        self.timer = Some(Timer::OpenTimeout(self.clock.monotonic() + OPEN_TIMEOUT));
+        vec![Command::Play(request)]
+    }
+
+    /// Plays the current channel again (the "Reintentar" button).
+    pub fn retry(&mut self) -> Vec<Command> {
+        let Some(current) = self.current.as_ref() else {
+            return Vec::new();
+        };
+        let Some(request) = current.request.clone() else {
+            return Vec::new();
+        };
+        self.state = PlaybackState::Opening {
+            channel: current.channel,
+        };
+        self.timer = Some(Timer::OpenTimeout(self.clock.monotonic() + OPEN_TIMEOUT));
+        vec![Command::Play(request)]
+    }
+
+    pub fn stop(&mut self) -> Vec<Command> {
+        self.timer = None;
+        self.current = None;
+        self.state = PlaybackState::Stopped;
+        vec![Command::Stop]
+    }
+
+    /// Handles an engine event.
+    pub fn on_event(&mut self, event: EngineEvent) -> (Vec<Command>, Option<PlaybackEvent>) {
+        let Some(current) = self.current.as_mut() else {
+            return (Vec::new(), None);
+        };
+        let channel = current.channel;
+        match event {
+            EngineEvent::FirstFrame { .. } | EngineEvent::Playing => {
+                let first = matches!(event, EngineEvent::FirstFrame { .. });
+                match self.state {
+                    PlaybackState::Opening { .. } | PlaybackState::Reconnecting { .. } if first => {
+                        self.state = PlaybackState::Playing { channel };
+                        self.timer = None;
+                        if !current.played {
+                            current.played = true;
+                            let played = PlaybackEvent::Played {
+                                key: current.key.clone(),
+                                name: current.name.clone(),
+                            };
+                            return (Vec::new(), Some(played));
+                        }
+                    }
+                    _ => {}
+                }
+                (Vec::new(), None)
+            }
+            EngineEvent::StreamLost => (self.connection_lost(FailReason::Network), None),
+            EngineEvent::Failed(error) => {
+                let reason = FailReason::from(error);
+                match self.state {
+                    PlaybackState::Playing { .. } | PlaybackState::Reconnecting { .. }
+                        if matches!(error, EngineError::Network | EngineError::Timeout) =>
+                    {
+                        (self.connection_lost(reason), None)
+                    }
+                    PlaybackState::Stopped | PlaybackState::Failed { .. } => (Vec::new(), None),
+                    _ => {
+                        self.fail(channel, reason);
+                        (Vec::new(), None)
+                    }
+                }
+            }
+            EngineEvent::Opening
+            | EngineEvent::Buffering { .. }
+            | EngineEvent::VideoParams { .. }
+            | EngineEvent::FrameReady => (Vec::new(), None),
+        }
+    }
+
+    /// Advances the timers.
+    pub fn tick(&mut self) -> Vec<Command> {
+        let now = self.clock.monotonic();
+        let Some(timer) = self.timer else {
+            return Vec::new();
+        };
+        let Some(channel) = self.current.as_ref().map(|c| c.channel) else {
+            self.timer = None;
+            return Vec::new();
+        };
+        match timer {
+            Timer::OpenTimeout(at) if now >= at => match self.state {
+                PlaybackState::Reconnecting { .. } => self.connection_lost(FailReason::Timeout),
+                _ => {
+                    self.fail(channel, FailReason::Timeout);
+                    vec![Command::Stop]
+                }
+            },
+            Timer::Reconnect(at) if now >= at => {
+                let request = self.current.as_ref().and_then(|c| c.request.clone());
+                match request {
+                    Some(request) => {
+                        self.timer = Some(Timer::OpenTimeout(now + OPEN_TIMEOUT));
+                        vec![Command::Play(request)]
+                    }
+                    None => Vec::new(),
+                }
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    /// The stream was lost while playing or during a reconnection attempt.
+    fn connection_lost(&mut self, reason: FailReason) -> Vec<Command> {
+        let Some(channel) = self.current.as_ref().map(|c| c.channel) else {
+            return Vec::new();
+        };
+        let attempt = match self.state {
+            PlaybackState::Playing { .. } => 1,
+            PlaybackState::Reconnecting { attempt, .. } => attempt.saturating_add(1),
+            PlaybackState::Opening { .. } => {
+                self.fail(channel, reason);
+                return Vec::new();
+            }
+            PlaybackState::Stopped | PlaybackState::Failed { .. } => return Vec::new(),
+        };
+        match RECONNECT_DELAYS.get(usize::from(attempt) - 1) {
+            Some(delay) => {
+                self.state = PlaybackState::Reconnecting { channel, attempt };
+                self.timer = Some(Timer::Reconnect(self.clock.monotonic() + *delay));
+                Vec::new()
+            }
+            None => {
+                self.fail(channel, FailReason::Network);
+                vec![Command::Stop]
+            }
+        }
+    }
+
+    fn fail(&mut self, channel: u32, reason: FailReason) {
+        self.timer = None;
+        self.state = PlaybackState::Failed { channel, reason };
+    }
+}

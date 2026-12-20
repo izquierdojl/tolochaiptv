@@ -148,16 +148,16 @@ errores claros, volver sin perder la posición y logos en caché.
 
 ### Tests for User Story 2 (TDD) ⚠️
 
-- [ ] T065 [P] [US2] Write failing `Navigator` tests (visible groups order, circular prev/next within group, jump by number incl. not found) in `crates/tolocha-core/tests/navigator.rs` (data-model.md Channel.number)
-- [ ] T066 [P] [US2] Write failing `playback::Session` tests with `FakeEngine` and `FakeClock`: Opening→Playing on `FirstFrame`; 10 s timeout→Failed; `StreamLost`→Reconnecting 1/2/4 s→Failed; new play cancels timers; `Unsupported` fails without calling `play`; `PlaybackEvent::Played` emitted once on `FirstFrame` and never written to the store in `crates/tolocha-core/tests/playback.rs` (contracts/player-engine.md)
-- [ ] T067 [P] [US2] Write failing tests for header resolution (channel > playlist > app default; data-model.md Channel.user_agent, Channel.referrer, Playlist.user_agent, Playlist.referrer) in `crates/tolocha-core/tests/headers.rs` (FR-022b)
+- [X] T065 [P] [US2] Write failing `Navigator` tests (visible groups order, circular prev/next within group, jump by number incl. not found) in `crates/tolocha-core/tests/navigator.rs` (data-model.md Channel.number)
+- [X] T066 [P] [US2] Write failing `playback::Session` tests with `FakeEngine` and `FakeClock`: Opening→Playing on `FirstFrame`; 10 s timeout→Failed; `StreamLost`→Reconnecting 1/2/4 s→Failed; new play cancels timers; `Unsupported` fails without calling `play`; `PlaybackEvent::Played` emitted once on `FirstFrame` and never written to the store in `crates/tolocha-core/tests/playback.rs` (contracts/player-engine.md)
+- [X] T067 [P] [US2] Write failing tests for header resolution (channel > playlist > app default; data-model.md Channel.user_agent, Channel.referrer, Playlist.user_agent, Playlist.referrer) in `crates/tolocha-core/tests/headers.rs` (FR-022b)
 - [ ] T068 [P] [US2] Write failing `LogoCache` tests (hit/miss, LRU eviction at 64 MB, failure suppressed 24 h, URL stored only as hash, >512 KB rejected) in `crates/tolocha-store/tests/logos.rs` (data-model.md LogoCacheEntry.url_hash, LogoCacheEntry.file, LogoCacheEntry.size_bytes, LogoCacheEntry.last_used_at, LogoCacheEntry.status)
 
 ### Implementation for User Story 2
 
-- [ ] T069 [US2] Implement `Navigator` in `crates/tolocha-core/src/navigator.rs` (FR-011, FR-015, FR-016)
-- [ ] T070 [US2] Implement `playback::Session` state machine (emitting data-model.md PlaybackEvent `Played`) and header resolution in `crates/tolocha-core/src/playback.rs` (data-model.md "Reproducción"; FR-017, FR-019, FR-020, FR-021, FR-022a, FR-022b)
-- [ ] T071 [P] [US2] Define `PlayerEngine`, `VideoSurface`, `PlayRequest`, `EngineEvent`, `EngineError` and `FakeEngine` in `crates/tolocha-player/src/{lib.rs,fake.rs}` (contracts/player-engine.md)
+- [X] T069 [US2] Implement `Navigator` in `crates/tolocha-core/src/navigator.rs` (FR-011, FR-015, FR-016)
+- [X] T070 [US2] Implement `playback::Session` state machine (emitting data-model.md PlaybackEvent `Played`) and header resolution in `crates/tolocha-core/src/playback.rs` (data-model.md "Reproducción"; FR-017, FR-019, FR-020, FR-021, FR-022a, FR-022b)
+- [X] T071 [P] [US2] Define `PlayerEngine`, `VideoSurface`, `PlayRequest`, `EngineEvent`, `EngineError` and `FakeEngine` in `crates/tolocha-player/src/{lib.rs,fake.rs}` (contracts/player-engine.md)
 - [ ] T072 [US2] Implement `MpvEngine` with `libmpv2` (options table of research.md R-04, per-`loadfile` user-agent/referrer, property observation, `END_FILE` error mapping, `FirstFrame` timing from first render after `PLAYBACK_RESTART`) in `crates/tolocha-player/src/mpv/engine.rs`; all `unsafe` confined to `crates/tolocha-player/src/mpv/` with `// SAFETY:` comments
 - [ ] T073 [US2] Implement `MpvVideoSurface` (render context in `RenderingSetup`, render in `BeforeRendering` with GL state save/restore, `report_swap`, teardown/recreate on Android pause, X11/Wayland display params for vaapi) in `crates/tolocha-player/src/mpv/surface.rs` and hook it via `set_rendering_notifier` in `crates/tolocha-ui/src/video.rs`
 - [ ] T074 [P] [US2] Implement `FsLogoCache` (data-model.md LogoCacheEntry.url_hash as BLAKE3, LogoCacheEntry.file as original bytes ≤ 512 KB with no image decoding (research.md R-20), LogoCacheEntry.size_bytes with 64 MB LRU on LogoCacheEntry.last_used_at, LogoCacheEntry.status with 24 h failure suppression) in `crates/tolocha-store/src/logos.rs` and a logo loader in `crates/tolocha-app/src/logos.rs` (4 concurrent downloads, visible rows first, no retries) (FR-013)
@@ -179,17 +179,17 @@ errores claros, volver sin perder la posición y logos en caché.
 
 ### Tests for User Story 3 (TDD) ⚠️
 
-- [ ] T079 [P] [US3] Write failing tests for bounded OSA distance (k=1/k=2, early exit, transpositions) in `crates/tolocha-core/tests/osa.rs`
-- [ ] T080 [P] [US3] Write failing `SearchIndex` tests: spec examples ("TELEMADRID", "telemadri", "andalucia", "telemafrid"), ranking exact > prefix > contains > approximate then channel number, scope group/list, hidden groups excluded, no results, in `crates/tolocha-core/tests/search.rs` (data-model.md Channel.search_key; FR-025…FR-027)
-- [ ] T081 [P] [US3] Add proptest: every channel is found by its own exact normalized name; no panic on any query, in `crates/tolocha-core/tests/search_props.rs`
+- [X] T079 [P] [US3] Write failing tests for bounded OSA distance (k=1/k=2, early exit, transpositions) in `crates/tolocha-core/tests/osa.rs`
+- [X] T080 [P] [US3] Write failing `SearchIndex` tests: spec examples ("TELEMADRID", "telemadri", "andalucia", "telemafrid"), ranking exact > prefix > contains > approximate then channel number, scope group/list, hidden groups excluded, no results, in `crates/tolocha-core/tests/search.rs` (data-model.md Channel.search_key; FR-025…FR-027)
+- [X] T081 [P] [US3] Add proptest: every channel is found by its own exact normalized name; no panic on any query, in `crates/tolocha-core/tests/search_props.rs`
 
 ### Implementation for User Story 3
 
-- [ ] T082 [US3] Implement bounded banded OSA in `crates/tolocha-core/src/search/osa.rs` (research.md R-08)
-- [ ] T083 [US3] Implement `SearchIndex` (contiguous token buffer, length prefilter, ranking, scope) and background build from snapshot in `crates/tolocha-core/src/search/mod.rs`
+- [X] T082 [US3] Implement bounded banded OSA in `crates/tolocha-core/src/search/osa.rs` (research.md R-08)
+- [X] T083 [US3] Implement `SearchIndex` (contiguous token buffer, length prefilter, ranking, scope) and background build from snapshot in `crates/tolocha-core/src/search/mod.rs`
 - [ ] T084 [US3] Implement cancellable search worker (each keystroke cancels the previous query) in `crates/tolocha-app/src/search_worker.rs`
 - [ ] T085 [US3] Build search view (field focused on open, system on-screen keyboard on TV or, if spike S-4 showed it does not open, the in-app D-pad keyboard `crates/tolocha-ui/ui/components/osk.slint` (research.md R-03), scope toggle "Este grupo"/"Toda la lista", live results, "Sin resultados", activating a result plays it and zapping follows its group) in `crates/tolocha-ui/ui/views/search.slint` and `crates/tolocha-ui/src/controllers/search.rs`; `OpenSearch` via `/`, Ctrl+F and visible button (FR-023, FR-024, FR-026)
-- [ ] T086 [P] [US3] Add criterion benchmark `search_query_50k` (< 100 ms per keystroke) in `crates/tolocha-core/benches/search.rs` (SC-005)
+- [X] T086 [P] [US3] Add criterion benchmark `search_query_50k` (< 100 ms per keystroke) in `crates/tolocha-core/benches/search.rs` (SC-005)
 
 **Checkpoint**: Las tres historias P1 funcionan de forma independiente.
 

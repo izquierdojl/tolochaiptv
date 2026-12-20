@@ -5421,6 +5421,9 @@ dependencies = [
 [[package]]
 name = "tolocha-player"
 version = "0.0.0"
+dependencies = [
+ "tolocha-core",
+]
 
 [[package]]
 name = "tolocha-store"
