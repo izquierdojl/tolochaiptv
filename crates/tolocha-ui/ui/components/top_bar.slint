@@ -6,6 +6,7 @@ export component TopBar inherits Rectangle {
     in property <string> subtitle;
     // Focused button index, or -1 when the focus is elsewhere.
     in property <int> focused-item: -1;
+    callback search();
     callback add-playlist();
 
     height: Theme.row-height + 2 * Theme.spacing;
@@ -43,12 +44,24 @@ export component TopBar inherits Rectangle {
 
         Rectangle { horizontal-stretch: 1; }
 
-        VerticalLayout {
-            alignment: center;
-            FocusButton {
-                text: @tr("Add playlist");
-                focused: root.focused-item == 0;
-                clicked => { root.add-playlist(); }
+        HorizontalLayout {
+            alignment: end;
+            spacing: Theme.spacing;
+            VerticalLayout {
+                alignment: center;
+                FocusButton {
+                    text: @tr("Search");
+                    focused: root.focused-item == 0;
+                    clicked => { root.search(); }
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                FocusButton {
+                    text: @tr("Add playlist");
+                    focused: root.focused-item == 1;
+                    clicked => { root.add-playlist(); }
+                }
             }
         }
     }

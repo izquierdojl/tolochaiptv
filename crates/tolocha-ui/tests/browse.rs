@@ -68,6 +68,11 @@ fn up_from_the_first_row_reaches_the_top_bar() {
     assert_eq!(b.column(), Column::TopBar);
     assert_eq!(
         b.apply(Action::Activate),
+        BrowseEffect::TopBar(TopBarItem::Search)
+    );
+    b.apply(Action::MoveFocus(Direction::Right));
+    assert_eq!(
+        b.apply(Action::Activate),
         BrowseEffect::TopBar(TopBarItem::AddPlaylist)
     );
     b.apply(down());
@@ -116,4 +121,23 @@ fn refresh_keeps_the_selected_group() {
     .unwrap();
     b.set_snapshot(Arc::new(updated));
     assert_eq!(b.current_group().unwrap().name, "Deportes");
+}
+
+#[test]
+fn open_search_and_reveal_a_channel() {
+    let mut b = browse(true);
+    assert_eq!(b.apply(Action::OpenSearch), BrowseEffect::OpenSearch);
+    let d1 = b
+        .snapshot()
+        .channels
+        .iter()
+        .find(|c| c.name == "D1")
+        .unwrap()
+        .index;
+    assert_eq!(b.reveal(d1), BrowseEffect::GroupChanged);
+    assert_eq!(b.focused_channel(), Some(d1));
+    assert!(b.showing_channels());
+    assert_eq!(b.reveal(d1), BrowseEffect::Changed);
+    assert_eq!(b.current_group_index(), Some(b.visible_groups()[1] as u32));
+    assert_eq!(b.hidden_mask(), [false; 3]);
 }

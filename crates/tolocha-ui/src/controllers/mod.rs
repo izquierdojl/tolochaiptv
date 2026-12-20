@@ -4,3 +4,4 @@
 pub mod browse;
 pub mod notifications;
 pub mod playlist_form;
+pub mod search;

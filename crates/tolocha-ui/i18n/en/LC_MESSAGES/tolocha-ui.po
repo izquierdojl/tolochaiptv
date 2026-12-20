@@ -162,3 +162,47 @@ msgstr "Ungrouped"
 msgctxt "BrowseView"
 msgid "Groups"
 msgstr "Groups"
+
+msgctxt "TopBar"
+msgid "Search"
+msgstr "Search"
+
+msgctxt "SearchView"
+msgid "Back"
+msgstr "Back"
+
+msgctxt "SearchView"
+msgid "Search"
+msgstr "Search"
+
+msgctxt "SearchView"
+msgid "Channel name"
+msgstr "Channel name"
+
+msgctxt "SearchView"
+msgid "Type to search…"
+msgstr "Type to search…"
+
+msgctxt "SearchView"
+msgid "Whole playlist"
+msgstr "Whole playlist"
+
+msgctxt "SearchView"
+msgid "This group"
+msgstr "This group"
+
+msgctxt "SearchView"
+msgid "Ungrouped"
+msgstr "Ungrouped"
+
+msgctxt "SearchView"
+msgid "Searching…"
+msgstr "Searching…"
+
+msgctxt "SearchView"
+msgid "No results"
+msgstr "No results"
+
+msgctxt "SearchView"
+msgid "Check the spelling or search the whole playlist."
+msgstr "Check the spelling or search the whole playlist."

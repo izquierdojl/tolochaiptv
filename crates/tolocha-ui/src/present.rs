@@ -7,10 +7,11 @@ use slint::{ComponentHandle, ModelRc};
 use crate::controllers::browse::{Browse, Column};
 use crate::controllers::notifications::Notice;
 use crate::controllers::playlist_form::{Field, FormError, FormState, PlaylistForm, SourceKind};
-use crate::models::{ChannelsModel, GroupsModel};
+use crate::controllers::search::{SearchFocus, SearchView};
+use crate::models::{ChannelsModel, GroupsModel, ResultsModel};
 use crate::{
     AppState, AppWindow, BrowseBridge, BrowseColumn, DialogKind, FormBridge, FormErrorKind,
-    FormField, ToastKind,
+    FormField, SearchBridge, SearchFocusKind, ToastKind,
 };
 
 /// Updates the form view. `with_text` also overwrites the text fields (when the form opens);
@@ -123,7 +124,7 @@ pub fn browse(app: &AppWindow, browse: &Browse, playlist_name: &str) {
         Column::Groups => BrowseColumn::Groups,
         Column::Channels => BrowseColumn::Channels,
     });
-    bridge.set_top_item(0);
+    bridge.set_top_item(i32::try_from(browse.top_bar_index()).unwrap_or(0));
     bridge.set_compact(browse.compact());
     bridge.set_showing_channels(browse.showing_channels());
 }
@@ -146,4 +147,31 @@ pub fn notice(app: &AppWindow, notice: Option<Notice>) {
     state.set_toast(toast);
     state.set_toast_count(count);
     state.set_dialog(dialog);
+}
+
+/// Installs the results model of the search view and resets the field.
+pub fn open_search(app: &AppWindow, results: &Rc<ResultsModel>, group_name: &str) {
+    let bridge = app.global::<SearchBridge>();
+    bridge.set_results(ModelRc::from(results.clone()));
+    bridge.set_query("".into());
+    bridge.set_group_name(group_name.into());
+}
+
+/// Updates focus, scope and status of the search view (results go through `ResultsModel`).
+pub fn search(app: &AppWindow, view: &SearchView) {
+    let bridge = app.global::<SearchBridge>();
+    bridge.set_group_scope(matches!(
+        view.scope(),
+        tolocha_core::search::Scope::Group(_)
+    ));
+    bridge.set_can_scope_to_group(view.can_scope_to_group());
+    bridge.set_searching(view.searching());
+    bridge.set_no_results(view.no_results());
+    let (focus, index) = match view.focused() {
+        SearchFocus::Field => (SearchFocusKind::Field, 0),
+        SearchFocus::Scope => (SearchFocusKind::Scope, 0),
+        SearchFocus::Result(i) => (SearchFocusKind::Results, i),
+    };
+    bridge.set_focused(focus);
+    bridge.set_result_index(i32::try_from(index).unwrap_or(0));
 }

@@ -164,3 +164,47 @@ msgstr "Sin grupo"
 msgctxt "BrowseView"
 msgid "Groups"
 msgstr "Grupos"
+
+msgctxt "TopBar"
+msgid "Search"
+msgstr "Buscar"
+
+msgctxt "SearchView"
+msgid "Back"
+msgstr "Volver"
+
+msgctxt "SearchView"
+msgid "Search"
+msgstr "Buscar"
+
+msgctxt "SearchView"
+msgid "Channel name"
+msgstr "Nombre del canal"
+
+msgctxt "SearchView"
+msgid "Type to search…"
+msgstr "Escribe para buscar…"
+
+msgctxt "SearchView"
+msgid "Whole playlist"
+msgstr "Toda la lista"
+
+msgctxt "SearchView"
+msgid "This group"
+msgstr "Este grupo"
+
+msgctxt "SearchView"
+msgid "Ungrouped"
+msgstr "Sin grupo"
+
+msgctxt "SearchView"
+msgid "Searching…"
+msgstr "Buscando…"
+
+msgctxt "SearchView"
+msgid "No results"
+msgstr "Sin resultados"
+
+msgctxt "SearchView"
+msgid "Check the spelling or search the whole playlist."
+msgstr "Revisa la escritura o busca en toda la lista."

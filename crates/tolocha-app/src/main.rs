@@ -5,6 +5,7 @@ mod app;
 mod diagnostics;
 mod logging;
 mod platform;
+mod search_worker;
 mod workers;
 
 use std::path::PathBuf;
@@ -22,6 +23,7 @@ struct Args {
     verbose: bool,
     snapshot: Option<PathBuf>,
     open_form: bool,
+    search: Option<String>,
 }
 
 fn parse_args(mut args: impl Iterator<Item = std::ffi::OsString>) -> Result<Args, String> {
@@ -36,6 +38,10 @@ fn parse_args(mut args: impl Iterator<Item = std::ffi::OsString>) -> Result<Args
                 parsed.snapshot = Some(args.next().ok_or("--snapshot needs a file")?.into());
             }
             Some("--open-form") if cfg!(debug_assertions) => parsed.open_form = true,
+            Some("--search") if cfg!(debug_assertions) => {
+                let query = args.next().ok_or("--search needs a query")?;
+                parsed.search = Some(query.to_string_lossy().into_owned());
+            }
             Some("--help" | "-h") => return Err(USAGE.to_owned()),
             _ => return Err(format!("unknown argument {arg:?}\n{USAGE}")),
         }
@@ -88,6 +94,7 @@ fn start(dirs: &platform::Dirs, args: Args) -> Result<(), String> {
         library: Arc::new(library),
         picker: Arc::new(platform::file_picker_desktop::DesktopFilePicker),
         workers: workers::Workers::new(2),
+        search: std::sync::Arc::new(search_worker::SearchWorker::new()),
     };
     app::run(
         services,
@@ -95,6 +102,7 @@ fn start(dirs: &platform::Dirs, args: Args) -> Result<(), String> {
         app::Options {
             snapshot: args.snapshot,
             open_form: args.open_form,
+            search: args.search,
         },
     )
 }

@@ -29,6 +29,7 @@ export global BrowseBridge {
     callback group-clicked(index: int);
     callback channel-clicked(index: int);
     callback add-playlist();
+    callback search();
     callback back();
 }
 
@@ -55,6 +56,7 @@ export component BrowseView inherits Rectangle {
         subtitle: BrowseBridge.playlist-name;
         focused-item: BrowseBridge.column == BrowseColumn.top-bar ? BrowseBridge.top-item : -1;
         add-playlist => { BrowseBridge.add-playlist(); }
+        search => { BrowseBridge.search(); }
     }
 
     content := Rectangle {

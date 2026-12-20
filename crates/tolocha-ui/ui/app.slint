@@ -2,13 +2,14 @@ import { Theme, FormFactor } from "theme.slint";
 import { WelcomeView, WelcomeBridge } from "views/welcome.slint";
 import { PlaylistFormView, FormBridge, FormErrorKind, FormField } from "views/playlist_form.slint";
 import { BrowseView, BrowseBridge, GroupItem, BrowseColumn } from "views/browse.slint";
+import { SearchView, SearchBridge, SearchFocusKind } from "views/search.slint";
 import { ChannelItem } from "components/channel_row.slint";
 import { Toast } from "components/toast.slint";
 import { ConfirmDialog } from "components/confirm_dialog.slint";
 
-export { Theme, FormFactor, WelcomeBridge, FormBridge, FormErrorKind, FormField, BrowseBridge, GroupItem, BrowseColumn, ChannelItem }
+export { Theme, FormFactor, WelcomeBridge, FormBridge, FormErrorKind, FormField, BrowseBridge, GroupItem, BrowseColumn, ChannelItem, SearchBridge, SearchFocusKind }
 
-export enum Screen { loading, welcome, form, browse }
+export enum Screen { loading, welcome, form, browse, search }
 
 export enum ToastKind { none, skipped-entries, refresh-failed }
 
@@ -65,6 +66,7 @@ export component AppWindow inherits Window {
             if AppState.screen == Screen.welcome: WelcomeView { }
             if AppState.screen == Screen.form: PlaylistFormView { }
             if AppState.screen == Screen.browse: BrowseView { }
+            if AppState.screen == Screen.search: SearchView { }
 
             if AppState.toast != ToastKind.none: Toast {
                 shown: true;

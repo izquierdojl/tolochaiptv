@@ -13,18 +13,23 @@ use slint::ComponentHandle;
 use tolocha_core::library::{AddError, Added, Library, LoadProgress};
 use tolocha_core::model::{LoadError, PlaylistId, Settings, Timestamp};
 use tolocha_core::ports::{CancelToken, Clock, Store, StoredPlaylist};
+use tolocha_core::search::SearchIndex;
 use tolocha_core::snapshot::PlaylistSnapshot;
 use tolocha_ui::controllers::browse::{Browse, BrowseEffect, TopBarItem};
 use tolocha_ui::controllers::notifications::{Notice, Notifications, after_load};
 use tolocha_ui::controllers::playlist_form::{Field, FormEffect, PlaylistForm, SourceKind};
+use tolocha_ui::controllers::search::{SearchEffect, SearchFocus, SearchView};
 use tolocha_ui::file_picker::FilePicker;
 use tolocha_ui::form_factor::{self, FormFactor};
 use tolocha_ui::input::{Action, InputContext, Key, KeyPress, map_key};
+use tolocha_ui::models::ResultsModel;
 use tolocha_ui::present::{self, BrowseModels};
 use tolocha_ui::{
-    AppState, AppWindow, BrowseBridge, FormBridge, FormField, Screen, Theme, WelcomeBridge,
+    AppState, AppWindow, BrowseBridge, FormBridge, FormField, Screen, SearchBridge, Theme,
+    WelcomeBridge,
 };
 
+use crate::search_worker::{SearchRequest, SearchWorker};
 use crate::workers::Workers;
 
 /// Report progress to the UI at most every this many bytes.
@@ -55,6 +60,7 @@ pub struct Services {
     pub library: Arc<Library>,
     pub picker: Arc<dyn FilePicker>,
     pub workers: Workers,
+    pub search: Arc<SearchWorker>,
 }
 
 impl std::fmt::Debug for Services {
@@ -70,6 +76,8 @@ pub struct Options {
     pub snapshot: Option<PathBuf>,
     /// Debug builds only: open the add-playlist form at start-up.
     pub open_form: bool,
+    /// Debug builds only: open the search with this query at start-up.
+    pub search: Option<String>,
 }
 
 enum View {
@@ -80,6 +88,7 @@ enum View {
         cancel: Option<CancelToken>,
     },
     Browse,
+    Search(SearchView),
 }
 
 struct BrowseState {
@@ -87,6 +96,8 @@ struct BrowseState {
     models: BrowseModels,
     playlist: PlaylistId,
     name: String,
+    /// Built on a worker after the snapshot is shown, or on first search if not ready.
+    index: Option<Arc<SearchIndex>>,
 }
 
 struct Ui {
@@ -97,6 +108,7 @@ struct Ui {
     browse: Option<BrowseState>,
     notifications: Notifications,
     form_factor: FormFactor,
+    results: Option<Rc<ResultsModel>>,
 }
 
 thread_local! {
@@ -136,6 +148,7 @@ pub fn run(services: Services, settings: Settings, options: Options) -> Result<(
         browse: None,
         notifications: Notifications::default(),
         form_factor: FormFactor::Desktop,
+        results: None,
     }));
     UI.with(|cell| *cell.borrow_mut() = Some(Rc::clone(&ui)));
 
@@ -143,6 +156,16 @@ pub fn run(services: Services, settings: Settings, options: Options) -> Result<(
     with_ui(Ui::start);
     if options.open_form {
         with_ui(Ui::open_form);
+    }
+    if let Some(query) = options.search {
+        with_ui(|ui| {
+            ui.open_search();
+            if let Some(app) = ui.window() {
+                app.global::<SearchBridge>()
+                    .set_query(query.as_str().into());
+            }
+            ui.search_do(|s| s.set_query(query));
+        });
     }
 
     if let Some(path) = options.snapshot {
@@ -208,6 +231,45 @@ fn connect(app: &AppWindow) {
         with_ui(|ui| ui.browse_select(|b| b.select_channel(usize::try_from(i).unwrap_or(0))));
     });
     browse.on_add_playlist(|| with_ui(Ui::open_form));
+    browse.on_search(|| with_ui(Ui::open_search));
+
+    let search = app.global::<SearchBridge>();
+    search.on_query_edited(|text| {
+        with_ui(|ui| ui.search_do(|s| s.set_query(text.as_str())));
+    });
+    search.on_set_group_scope(|group| {
+        with_ui(|ui| {
+            ui.search_do(|s| {
+                s.focus(SearchFocus::Scope);
+                let scope = match (group, s.group()) {
+                    (true, Some(g)) => tolocha_core::search::Scope::Group(g),
+                    _ => tolocha_core::search::Scope::All,
+                };
+                match s.set_scope(scope) {
+                    SearchEffect::None => SearchEffect::Changed,
+                    other => other,
+                }
+            });
+        });
+    });
+    search.on_field_clicked(|| {
+        with_ui(|ui| {
+            ui.search_do(|s| {
+                s.focus(SearchFocus::Field);
+                SearchEffect::None
+            });
+        });
+    });
+    search.on_result_clicked(|i| {
+        with_ui(|ui| ui.search_do(|s| s.select_result(usize::try_from(i).unwrap_or(0))));
+    });
+    search.on_close(|| with_ui(|ui| ui.search_do(|_| SearchEffect::Close)));
+    let weak = app.as_weak();
+    search.on_release_focus(move || {
+        if let Some(app) = weak.upgrade() {
+            app.invoke_release_focus();
+        }
+    });
     browse.on_back(|| with_ui(|ui| ui.browse_select(|b| b.apply(Action::Back))));
 }
 
@@ -286,26 +348,38 @@ impl Ui {
         match self.browse.as_mut() {
             Some(state) => {
                 if state.playlist == id {
-                    state.browse.set_snapshot(snapshot);
+                    state.browse.set_snapshot(Arc::clone(&snapshot));
                 } else {
-                    state.browse = Browse::new(snapshot, compact);
+                    state.browse = Browse::new(Arc::clone(&snapshot), compact);
                 }
+                state.index = None;
                 state.browse.set_compact(compact);
                 state.models.reload(&state.browse);
                 state.playlist = id;
                 state.name = name;
             }
             None => {
-                let browse = Browse::new(snapshot, compact);
+                let browse = Browse::new(Arc::clone(&snapshot), compact);
                 let models = BrowseModels::install(&app, &browse);
                 self.browse = Some(BrowseState {
                     browse,
                     models,
                     playlist: id,
                     name,
+                    index: None,
                 });
             }
         }
+        self.services.workers.run(move || {
+            let index = Arc::new(SearchIndex::build(Arc::clone(&snapshot)));
+            post(move |ui| {
+                if let Some(state) = ui.browse.as_mut()
+                    && Arc::ptr_eq(state.browse.snapshot(), &snapshot)
+                {
+                    state.index = Some(index);
+                }
+            });
+        });
         if let Some(state) = &self.browse {
             present::browse(&app, &state.browse, &state.name);
         }
@@ -365,6 +439,7 @@ impl Ui {
         }
         let context = match &self.view {
             View::Form { form, .. } if form.text_focused() => InputContext::TextInput,
+            View::Search(search) if search.text_focused() => InputContext::TextInput,
             _ => InputContext::Browse,
         };
         let Some(action) = map_key(press, context) else {
@@ -387,6 +462,15 @@ impl Ui {
             View::Browse => {
                 self.browse_select(|b| b.apply(action));
                 true
+            }
+            View::Search(_) => {
+                let mut handled = false;
+                self.search_do(|s| {
+                    let effect = s.apply(action);
+                    handled = effect != SearchEffect::None;
+                    effect
+                });
+                handled
             }
         }
     }
@@ -507,6 +591,111 @@ impl Ui {
                 log::info!("play channel #{index} requested");
             }
             BrowseEffect::TopBar(TopBarItem::AddPlaylist) => self.open_form(),
+            BrowseEffect::TopBar(TopBarItem::Search) | BrowseEffect::OpenSearch => {
+                self.open_search();
+            }
+        }
+    }
+
+    /// Opens the search over the shown playlist (FR-023).
+    fn open_search(&mut self) {
+        let Some(app) = self.window() else { return };
+        let Some(state) = self.browse.as_ref() else {
+            return;
+        };
+        let snapshot = Arc::clone(state.browse.snapshot());
+        let group = state.browse.current_group_index();
+        let group_name = group
+            .and_then(|g| snapshot.groups.get(g as usize))
+            .map(|g| g.name.clone())
+            .unwrap_or_default();
+        let results = Rc::clone(
+            self.results
+                .get_or_insert_with(|| Rc::new(ResultsModel::new(Arc::clone(&snapshot)))),
+        );
+        results.set(snapshot, Vec::new());
+        present::open_search(&app, &results, &group_name);
+        let view = SearchView::open(group);
+        present::search(&app, &view);
+        self.view = View::Search(view);
+        self.set_screen(Screen::Search);
+    }
+
+    /// Applies `f` to the search view and carries out its effect.
+    fn search_do(&mut self, f: impl FnOnce(&mut SearchView) -> SearchEffect) {
+        let Some(app) = self.window() else { return };
+        let View::Search(view) = &mut self.view else {
+            return;
+        };
+        match f(view) {
+            SearchEffect::None => {}
+            SearchEffect::Changed => {
+                // An emptied query clears the list without a search.
+                if view.results().is_empty()
+                    && let Some(results) = &self.results
+                {
+                    results.clear();
+                }
+                present::search(&app, view);
+            }
+            SearchEffect::Query {
+                generation,
+                query,
+                scope,
+            } => {
+                present::search(&app, view);
+                let Some(state) = self.browse.as_mut() else {
+                    return;
+                };
+                let index = Arc::clone(state.index.get_or_insert_with(|| {
+                    Arc::new(SearchIndex::build(Arc::clone(state.browse.snapshot())))
+                }));
+                let request = SearchRequest {
+                    query,
+                    scope,
+                    hidden: state.browse.hidden_mask(),
+                    generation,
+                };
+                self.services
+                    .search
+                    .submit(index, request, |generation, results| {
+                        post(move |ui| ui.search_results(generation, results));
+                    });
+            }
+            SearchEffect::Play(channel) => {
+                self.close_search();
+                self.browse_select(|b| b.reveal(channel));
+                // Playback arrives with user story 2; zapping then follows the channel's group.
+                log::info!("play channel #{channel} requested from the search");
+            }
+            SearchEffect::Close => self.close_search(),
+        }
+    }
+
+    fn search_results(&mut self, generation: u64, results: Vec<u32>) {
+        log::debug!("search #{generation}: {} results", results.len());
+        let Some(app) = self.window() else { return };
+        let View::Search(view) = &mut self.view else {
+            return;
+        };
+        if !view.results_arrived(generation, results) {
+            return;
+        }
+        if let (Some(model), Some(state)) = (&self.results, &self.browse) {
+            model.set(Arc::clone(state.browse.snapshot()), view.results().to_vec());
+        }
+        present::search(&app, view);
+    }
+
+    fn close_search(&mut self) {
+        self.services.search.cancel();
+        if let Some(results) = &self.results {
+            results.clear();
+        }
+        self.view = View::Browse;
+        self.set_screen(Screen::Browse);
+        if let (Some(app), Some(state)) = (self.window(), &self.browse) {
+            present::browse(&app, &state.browse, &state.name);
         }
     }
 

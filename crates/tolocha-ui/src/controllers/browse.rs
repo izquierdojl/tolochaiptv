@@ -14,10 +14,11 @@ use crate::input::{Action, Direction};
 /// Buttons of the top bar, left to right.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TopBarItem {
+    Search,
     AddPlaylist,
 }
 
-const TOP_BAR: &[TopBarItem] = &[TopBarItem::AddPlaylist];
+const TOP_BAR: &[TopBarItem] = &[TopBarItem::Search, TopBarItem::AddPlaylist];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Column {
@@ -37,6 +38,8 @@ pub enum BrowseEffect {
     /// Play the channel at this index of the snapshot.
     Play(u32),
     TopBar(TopBarItem),
+    /// `/`, Ctrl+F or the search key (FR-023).
+    OpenSearch,
     /// `Back` at the top level (Android leaves the app).
     Exit,
 }
@@ -125,6 +128,49 @@ impl Browse {
     pub fn channel_index(&self) -> usize {
         self.channel
     }
+    /// Index of the focused top bar button.
+    pub fn top_bar_index(&self) -> usize {
+        self.top
+    }
+
+    /// Per-group hidden flags for the search (FR-027).
+    pub fn hidden_mask(&self) -> Vec<bool> {
+        Navigator::new(Arc::clone(&self.snapshot), &self.hidden)
+            .hidden_mask()
+            .to_vec()
+    }
+
+    /// Index into `snapshot.groups` of the selected group.
+    pub fn current_group_index(&self) -> Option<u32> {
+        self.groups
+            .get(self.group)
+            .and_then(|&g| u32::try_from(g).ok())
+    }
+
+    /// Selects and focuses a channel, e.g. after playing it from the search. Returns
+    /// `GroupChanged` when its group was not the selected one.
+    pub fn reveal(&mut self, channel: u32) -> BrowseEffect {
+        let Some(group) = self.snapshot.channel(channel).map(|c| c.group as usize) else {
+            return BrowseEffect::None;
+        };
+        let Some(position) = self.groups.iter().position(|&g| g == group) else {
+            return BrowseEffect::None;
+        };
+        let start = self.snapshot.groups[group].channel_range.start;
+        let effect = if position == self.group {
+            BrowseEffect::Changed
+        } else {
+            BrowseEffect::GroupChanged
+        };
+        self.group = position;
+        self.channel = (channel - start) as usize;
+        self.column = Column::Channels;
+        if self.compact {
+            self.showing_channels = true;
+        }
+        effect
+    }
+
     pub fn top_bar_item(&self) -> TopBarItem {
         TOP_BAR[self.top.min(TOP_BAR.len() - 1)]
     }
@@ -163,6 +209,7 @@ impl Browse {
             Action::MoveFocus(dir) => self.move_focus(dir),
             Action::Activate => self.activate(),
             Action::Back => self.back(),
+            Action::OpenSearch => BrowseEffect::OpenSearch,
             _ => BrowseEffect::None,
         }
     }

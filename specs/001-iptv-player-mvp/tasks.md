@@ -187,8 +187,8 @@ errores claros, volver sin perder la posición y logos en caché.
 
 - [X] T082 [US3] Implement bounded banded OSA in `crates/tolocha-core/src/search/osa.rs` (research.md R-08)
 - [X] T083 [US3] Implement `SearchIndex` (contiguous token buffer, length prefilter, ranking, scope) and background build from snapshot in `crates/tolocha-core/src/search/mod.rs`
-- [ ] T084 [US3] Implement cancellable search worker (each keystroke cancels the previous query) in `crates/tolocha-app/src/search_worker.rs`
-- [ ] T085 [US3] Build search view (field focused on open, system on-screen keyboard on TV or, if spike S-4 showed it does not open, the in-app D-pad keyboard `crates/tolocha-ui/ui/components/osk.slint` (research.md R-03), scope toggle "Este grupo"/"Toda la lista", live results, "Sin resultados", activating a result plays it and zapping follows its group) in `crates/tolocha-ui/ui/views/search.slint` and `crates/tolocha-ui/src/controllers/search.rs`; `OpenSearch` via `/`, Ctrl+F and visible button (FR-023, FR-024, FR-026)
+- [X] T084 [US3] Implement cancellable search worker (each keystroke cancels the previous query) in `crates/tolocha-app/src/search_worker.rs`
+- [X] T085 [US3] Build search view (field focused on open, system on-screen keyboard on TV or, if spike S-4 showed it does not open, the in-app D-pad keyboard `crates/tolocha-ui/ui/components/osk.slint` (research.md R-03), scope toggle "Este grupo"/"Toda la lista", live results, "Sin resultados", activating a result plays it and zapping follows its group) in `crates/tolocha-ui/ui/views/search.slint` and `crates/tolocha-ui/src/controllers/search.rs`; `OpenSearch` via `/`, Ctrl+F and visible button (FR-023, FR-024, FR-026) — desktop done; the in-app D-pad keyboard waits for spike S-4 (T014)
 - [X] T086 [P] [US3] Add criterion benchmark `search_query_50k` (< 100 ms per keystroke) in `crates/tolocha-core/benches/search.rs` (SC-005)
 
 **Checkpoint**: Las tres historias P1 funcionan de forma independiente.
