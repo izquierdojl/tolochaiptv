@@ -1,0 +1,23 @@
+[package]
+name = "tolocha-fuzz"
+version = "0.0.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+tolocha-core = { path = "../crates/tolocha-core" }
+
+# Not part of the main workspace: built with nightly by `cargo fuzz` (.github/workflows/fuzz.yml).
+[workspace]
+
+[[bin]]
+name = "parse_m3u"
+path = "fuzz_targets/parse_m3u.rs"
+test = false
+doc = false
+bench = false

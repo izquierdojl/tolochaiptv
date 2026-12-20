@@ -2,5 +2,6 @@
 #![forbid(unsafe_code)]
 
 pub mod db;
+pub mod secrets;
 pub mod snapshot;
 pub mod store;

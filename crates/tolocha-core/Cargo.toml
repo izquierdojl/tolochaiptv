@@ -12,6 +12,10 @@ publish = false
 # Test doubles for the ports (MemStore, FakeFetcher, FakeClock…), used by other crates' tests.
 testing = []
 
+[lib]
+# Only the criterion targets in benches/ are benchmarks (bench.yml passes criterion flags).
+bench = false
+
 [dependencies]
 blake3.workspace = true
 encoding_rs.workspace = true

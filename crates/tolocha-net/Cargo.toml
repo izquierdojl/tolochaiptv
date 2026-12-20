@@ -1,6 +1,6 @@
 [package]
 name = "tolocha-net"
-description = "TolochaIPTV network: HTTP fetcher for playlists and logos."
+description = "TolochaIPTV network access: streaming playlist and logo downloads."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -9,6 +9,13 @@ repository.workspace = true
 publish = false
 
 [dependencies]
+tolocha-core.workspace = true
+ureq.workspace = true
+
+# Linux and Windows verify TLS with the system roots; Android uses the bundled webpki roots
+# (research.md R-05).
+[target.'cfg(not(target_os = "android"))'.dependencies]
+ureq = { workspace = true, features = ["platform-verifier"] }
 
 [lints]
 workspace = true

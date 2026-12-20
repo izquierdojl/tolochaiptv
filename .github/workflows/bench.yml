@@ -13,7 +13,6 @@ jobs:
   criterion:
     name: Criterion budgets and 10 % regression gate
     runs-on: ubuntu-latest
-    if: hashFiles('crates/*/benches/*.rs') != ''
     steps:
       - uses: actions/checkout@v4
       - uses: Swatinem/rust-cache@v2

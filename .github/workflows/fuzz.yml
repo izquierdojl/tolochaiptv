@@ -10,7 +10,6 @@ jobs:
   parse_m3u:
     name: Fuzz M3U parser
     runs-on: ubuntu-latest
-    if: hashFiles('fuzz/Cargo.toml') != ''
     steps:
       - uses: actions/checkout@v4
       - run: rustup toolchain install nightly --profile minimal
