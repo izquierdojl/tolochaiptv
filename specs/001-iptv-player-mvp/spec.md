@@ -13,6 +13,24 @@ ligera incluso con listas de decenas de miles de canales, y tan sencilla que se 
 aprendizaje." (descripción completa con historias, requisitos transversales, casos límite,
 criterios de éxito y exclusiones aportada por el usuario).
 
+## Clarifications
+
+### Session 2026-12-20
+
+- Q: ¿Qué protocolos de stream debe reproducir el MVP? → A: HTTP/HTTPS progresivo, HLS y
+  MPEG-TS sobre HTTP; cualquier otro protocolo se muestra como "Formato no soportado".
+- Q: ¿Debe el MVP respetar las cabeceras HTTP por canal (User-Agent, Referer) que traen las
+  listas? → A: Sí, User-Agent y Referer por canal y, como valor por defecto, por lista; no se
+  admiten otras cabeceras ni cookies.
+- Q: Al actualizar una lista, ¿cómo se reconoce que un canal es el mismo? → A: Por tvg-id si
+  existe y es único en la lista; si no, por nombre normalizado sin mayúsculas, acentos ni
+  sufijos de calidad, desempatando por grupo y orden.
+- Q: ¿Cuánto esperar a que arranque un stream y cuántos reintentos tras un corte? → A: 10 s de
+  espera de arranque; 3 reintentos con espera creciente (1, 2 y 4 s).
+- Q: Sin almacén seguro del sistema, ¿cómo se guardan las URLs con credenciales? → A: En un
+  archivo local legible solo por el usuario propietario, con un aviso único que explica el
+  riesgo.
+
 ## User Scenarios & Testing *(mandatory)*
 
 **Usuarios**: personas con una o varias listas IPTV propias que quieren verlas en el portátil, en
@@ -87,7 +105,7 @@ teclado y mando.
    reproducción, **entonces** veo "No se puede reproducir este canal" con la causa resumida y
    opciones para reintentar o pasar al siguiente; la aplicación sigue respondiendo en todo momento.
 7. **Dado** que la red se pierde durante la reproducción, **cuando** ocurre, **entonces** el
-   panel muestra "Reconectando…", se reintenta un número acotado de veces y, si no se recupera,
+   panel muestra "Reconectando…", se reintenta hasta 3 veces (FR-020) y, si no se recupera,
    se muestra el error del escenario 6.
 8. **Dado** la segunda vez que abro un grupo, **cuando** se muestran los canales, **entonces**
    los logos ya vistos aparecen sin volver a descargarse.
@@ -246,9 +264,9 @@ El usuario elige el idioma de la interfaz (español o inglés), el canal de arra
   logo fallido no se reintenta continuamente.
 - **La URL de la lista cambia de contenido**: en cada actualización se reemplaza el contenido,
   preservando favoritos, historial y grupos ocultos según la identidad del canal.
-- **Pérdida de red durante la reproducción**: reintentos acotados con indicación "Reconectando…"
+- **Pérdida de red durante la reproducción**: hasta 3 reintentos (FR-020) con indicación "Reconectando…"
   y error claro al agotarse; la interfaz nunca se congela.
-- **Stream que nunca arranca**: se abandona tras un tiempo máximo y se ofrece reintentar o pasar
+- **Stream que nunca arranca**: se abandona a los 10 segundos (FR-019) y se ofrece reintentar o pasar
   al siguiente.
 - **Eliminación de la lista activa**: ver historia 6, escenario 5.
 - **Sin conexión al arrancar**: la aplicación abre con los datos en caché; las actualizaciones
@@ -256,6 +274,8 @@ El usuario elige el idioma de la interfaz (español o inglés), el canal de arra
 - **Lista enorme** (más de 50.000 entradas): se carga sin bloquear la interfaz; la navegación y
   la búsqueda siguen siendo fluidas.
 - **Entrada de número de canal fuera de rango**: "Canal no encontrado" sin cambiar de canal.
+- **Canal con protocolo no soportado** (RTMP, RTSP, UDP…): aparece en la lista y al
+  reproducirlo muestra "Formato no soportado" sin intentar la conexión.
 - **Grupo que se queda vacío por ocultar o actualizar**: no se muestra.
 
 ## Requirements *(mandatory)*
@@ -306,12 +326,22 @@ El usuario elige el idioma de la interfaz (español o inglés), el canal de arra
   canal y a petición del usuario; se oculta solo tras unos segundos sin interacción.
 - **FR-018**: Volver desde la reproducción DEBE regresar a la lista con el foco en el canal que se
   estaba viendo y la posición de desplazamiento conservada.
-- **FR-019**: Cuando un stream no arranca dentro de un tiempo máximo o falla, el sistema DEBE
+- **FR-019**: Cuando un stream no muestra imagen en 10 segundos desde que se activa, o falla, el sistema DEBE
   mostrar un mensaje claro y ofrecer reintentar y pasar al siguiente canal.
-- **FR-020**: Ante cortes de red durante la reproducción, el sistema DEBE reintentar un número
-  acotado de veces con espera creciente antes de mostrar el error.
+- **FR-020**: Ante cortes de red o del stream durante la reproducción, el sistema DEBE
+  reintentar hasta 3 veces, esperando 1, 2 y 4 segundos antes de cada intento, mostrando
+  "Reconectando…"; si ninguno tiene éxito, muestra el error de FR-019. Cambiar de canal o volver
+  cancela los reintentos pendientes de inmediato.
 - **FR-021**: Ningún fallo de lista, logo o stream PUEDE bloquear la interfaz ni cerrar la
   aplicación.
+- **FR-022a**: El sistema DEBE reproducir streams HTTP/HTTPS progresivos, HLS y MPEG-TS sobre
+  HTTP/HTTPS. Los canales con otros protocolos (por ejemplo RTMP, RTSP, UDP/RTP) se cargan en la
+  lista pero, al activarlos, muestran "Formato no soportado" y permiten pasar al siguiente.
+- **FR-022b**: El sistema DEBE enviar el User-Agent y el Referer declarados para cada canal en la
+  lista (directivas `#EXTVLCOPT` o atributos equivalentes de la entrada) al reproducir su stream.
+  Los usuarios DEBEN poder definir en cada lista un User-Agent y un Referer por defecto, que se
+  usan en la descarga de la lista, en los logos y en los canales que no declaren los suyos; los
+  valores del canal tienen prioridad. Otras cabeceras y cookies se ignoran.
 - **FR-022**: El sistema DEBE usar decodificación por hardware cuando el dispositivo la ofrezca
   para el contenido reproducido.
 
@@ -340,9 +370,13 @@ El usuario elige el idioma de la interfaz (español o inglés), el canal de arra
   último canal con una sola acción.
 - **FR-032**: Los usuarios DEBEN poder borrar el historial de una lista.
 - **FR-033**: Favoritos, historial y grupos ocultos DEBEN ser propios de cada lista.
-- **FR-034**: Al actualizar una lista, favoritos e historial DEBEN conservarse identificando cada
-  canal por su identificador de la lista cuando exista y, si no, por su nombre normalizado y su
-  grupo; la URL no forma parte de la identidad.
+- **FR-034**: Al actualizar una lista, favoritos, historial y grupos ocultos DEBEN conservarse
+  identificando cada canal así: (1) por su identificador de la lista (tvg-id) si existe y es único
+  en esa lista; (2) si no, por su nombre normalizado: sin distinguir mayúsculas, sin acentos, con
+  espacios y signos de puntuación unificados y sin sufijos de calidad (como "HD", "FHD", "UHD",
+  "4K", "SD", "1080p", "720p"). Si varios canales comparten el mismo nombre normalizado, se
+  desempata por grupo y, si persiste, por orden de aparición. La URL no forma parte de la
+  identidad.
 - **FR-035**: Los favoritos que dejen de existir tras una actualización DEBEN mostrarse como "No
   disponible" y poder eliminarse; vuelven a estar disponibles si el canal reaparece.
 
@@ -380,7 +414,10 @@ El usuario elige el idioma de la interfaz (español o inglés), el canal de arra
   `http://servidor.tv/…/****`). Al editar el origen, el valor completo solo se revela a petición
   explícita del usuario.
 - **FR-046**: Las URLs de listas con credenciales DEBEN guardarse en el almacén seguro del
-  sistema cuando exista.
+  sistema cuando exista. Si no existe o no está disponible, se guardan en un archivo local
+  separado, accesible solo por el usuario propietario, y la aplicación muestra una única vez
+  (al guardar la primera lista afectada) un aviso que explica que las credenciales no están
+  protegidas por el sistema. Nunca se guardan junto al resto de datos de la lista.
 - **FR-047**: La navegación y la búsqueda DEBEN ser fluidas, sin retardos perceptibles, con
   listas de 50.000 canales (ver criterios SC-003 a SC-006).
 - **FR-048**: La aplicación NO DEBE incluir, sugerir ni distribuir listas ni contenido.
@@ -388,13 +425,14 @@ El usuario elige el idioma de la interfaz (español o inglés), el canal de arra
 ### Key Entities *(include if feature involves data)*
 
 - **Lista**: fuente de canales del usuario. Atributos: nombre, origen (URL o archivo local),
-  política de actualización, fecha de última actualización correcta, estado de la última carga
+  User-Agent y Referer por defecto (opcionales), política de actualización, fecha de última actualización correcta, estado de la última carga
   (correcta, fallida, número de entradas ignoradas). Contiene grupos y canales; tiene sus propios
   favoritos, historial y grupos ocultos.
 - **Grupo**: agrupación de canales dentro de una lista, con nombre y posición. Especiales:
   "Favoritos", "Vistos recientemente" y "Sin grupo". Puede estar oculto.
 - **Canal**: entrada reproducible de una lista. Atributos: nombre, URL del stream, grupo, logo
-  (opcional), identificador de la lista (opcional), número de canal (de la lista o por posición).
+  (opcional), identificador de la lista (opcional), número de canal (de la lista o por posición),
+  User-Agent y Referer propios (opcionales).
   Su identidad estable (FR-034) no depende de la URL.
 - **Favorito**: referencia a la identidad estable de un canal dentro de una lista, con posición
   de orden y estado (disponible / no disponible).
@@ -425,20 +463,21 @@ El usuario elige el idioma de la interfaz (español o inglés), el canal de arra
 - **SC-009**: Cero cierres inesperados o bloqueos al cargar la batería completa de listas de
   prueba "sucias" y al ejecutar los casos límite de esta especificación.
 - **SC-010**: El 100 % de los favoritos de una lista se conservan tras una actualización en la
-  que cambian las URLs pero no los identificadores ni los nombres de los canales.
+  que cambian las URLs, los grupos o los sufijos de calidad, pero no los identificadores ni el
+  nombre base de los canales.
 - **SC-011**: Ninguna URL con credenciales aparece completa en pantalla ni en los registros de la
   aplicación en ninguna de las pruebas.
+- **SC-012**: En un sistema sin almacén seguro, el archivo de credenciales no es legible por
+  otros usuarios del equipo y el aviso de riesgo se muestra exactamente una vez.
 
 ## Assumptions
 
 - El usuario ya dispone de sus listas M3U/M3U8 y de los derechos para verlas; la aplicación no
   proporciona contenido.
 - Las listas se obtienen por http/https o desde archivo local; no se requieren otros protocolos
-  de obtención de listas en el MVP. Los streams se reproducen en los protocolos habituales de IPTV
-  (como HTTP progresivo y HLS) que admita el motor de reproducción.
-- La identidad estable de un canal (FR-034) se basa en su identificador de la lista o, en su
-  defecto, en nombre normalizado y grupo; si un proveedor cambia los nombres y no usa
-  identificadores, los favoritos afectados se mostrarán como "No disponible".
+  de obtención de listas en el MVP. Los streams admitidos se definen en FR-022a.
+- La identidad estable de un canal sigue FR-034; si un proveedor cambia los nombres de forma
+  sustancial y no usa identificadores, los favoritos afectados se mostrarán como "No disponible".
 - La detección de duplicados considera duplicado solo el mismo nombre y la misma URL en el mismo
   grupo.
 - El número de canal sigue la numeración de la lista cuando existe; si no, la posición en la
@@ -447,8 +486,8 @@ El usuario elige el idioma de la interfaz (español o inglés), el canal de arra
 - En móvil, la entrada táctil cumple el papel del ratón; en Android TV, el mando D-pad es la
   entrada principal.
 - La entrada de búsqueda en TV usa el teclado en pantalla del sistema.
-- Valores de reintentos y tiempos máximos (arranque de stream, reconexión, descarga de listas)
-  se fijan en la planificación dentro de los presupuestos de la constitución.
+- Los tiempos de arranque y reconexión de streams se fijan en FR-019 y FR-020; el tiempo máximo
+  de descarga de listas y logos se fija en la planificación.
 - Plataformas: Linux (X11 y Wayland) y Android 8.0+ (móvil y Android TV) como primarias; Windows
   como secundaria, con el mismo comportamiento funcional.
 - Fuera de alcance del MVP: guía de programación (EPG), login Xtream Codes, catch-up/timeshift,
