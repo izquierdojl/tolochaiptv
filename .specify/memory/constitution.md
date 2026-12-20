@@ -124,6 +124,22 @@ mantenimiento; y cada funcionalidad no pedida, deuda.
 **Justificación**: las fuentes IPTV fallan con frecuencia; el reproductor debe degradarse con
 elegancia en lugar de romperse.
 
+### X. Identidad visual Tolocha
+
+- La interfaz DEBE evocar el pinar de la sierra de Tolocha (Bajo Aragón) y ser reconocible como
+  parte de la familia Tolocha junto con TolochaRadio: superficies en verdes de pino oscuros,
+  ocre como color de marca y de foco, y musgo como tono de éxito.
+- `docs/identidad-visual.md` es la fuente única de los tokens de diseño (colores, tipografía,
+  espaciado, foco, movimiento). El código DEBE consumirlos desde un único módulo de tema;
+  ningún componente PUEDE usar colores, tamaños ni tiempos literales fuera de él.
+- Todo texto DEBE tener un contraste mínimo de 4,5:1 sobre su fondo, y el indicador de foco no
+  PUEDE depender solo del color.
+- Ningún recurso decorativo (texturas, desenfoques, transparencias en cascada, animaciones
+  ornamentales, fuentes incrustadas) PUEDE comprometer los presupuestos del principio I.
+
+**Justificación**: una identidad propia y coherente entre los productos Tolocha da carácter al
+reproductor sin sacrificar legibilidad a distancia ni rendimiento.
+
 ## Idioma y convenciones
 
 - Los documentos del proyecto (constitución, especificaciones, planes, tareas, documentación de
@@ -137,7 +153,7 @@ elegancia en lugar de romperse.
 
 - Toda funcionalidad sigue el ciclo specify → clarify → plan → tasks → implement. Cada PR DEBE
   referenciar su especificación.
-- El "Constitution Check" del plan DEBE evaluar los nueve principios; cualquier excepción se
+- El "Constitution Check" del plan DEBE evaluar los diez principios; cualquier excepción se
   registra en la tabla de seguimiento de complejidad con su justificación.
 - Puertas que bloquean el merge en CI:
   - `cargo fmt --check`, `cargo clippy -- -D warnings`, `cargo deny`.
@@ -146,7 +162,7 @@ elegancia en lugar de romperse.
   - Fuzzing/property tests del parser sin pánicos.
 - La revisión de cada PR DEBE comprobar explícitamente la paridad de entrada (V), la ausencia de
   conexiones no iniciadas por el usuario y de secretos en logs (VII), y la justificación de
-  dependencias nuevas (VIII).
+  dependencias nuevas (VIII), y el uso exclusivo de tokens de diseño con contraste suficiente (X).
 
 ## Governance
 
@@ -165,4 +181,4 @@ elegancia en lugar de romperse.
   desviaciones solo se aceptan justificadas y registradas, y nunca para los presupuestos de
   rendimiento, las puertas de CI ni el principio VII.
 
-**Version**: 1.0.0 | **Ratified**: 2026-12-20 | **Last Amended**: 2026-12-20
+**Version**: 1.1.0 | **Ratified**: 2026-12-20 | **Last Amended**: 2026-12-20

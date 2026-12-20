@@ -30,6 +30,9 @@ criterios de éxito y exclusiones aportada por el usuario).
 - Q: Sin almacén seguro del sistema, ¿cómo se guardan las URLs con credenciales? → A: En un
   archivo local legible solo por el usuario propietario, con un aviso único que explica el
   riesgo.
+- Q: ¿Qué aspecto visual debe tener la aplicación? → A: Debe evocar el pinar de la sierra de
+  Tolocha y pertenecer a la misma familia visual que TolochaRadio (paleta pino/ocre/musgo, tema
+  oscuro, emblema de sierra); tokens en `docs/identidad-visual.md` (principio X).
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -260,8 +263,8 @@ El usuario elige el idioma de la interfaz (español o inglés), el canal de arra
 - **Canales duplicados** (mismo nombre y URL en el mismo grupo): se muestran una sola vez; si solo
   coincide el nombre con distinta URL, se conservan ambos.
 - **Grupos sin nombre** o canales sin grupo: se reúnen en un grupo "Sin grupo".
-- **Canal sin logo o con logo roto/inaccesible**: marcador genérico con la inicial del canal; un
-  logo fallido no se reintenta continuamente.
+- **Canal sin logo o con logo roto/inaccesible**: monograma con hasta dos iniciales sobre un
+  tono estable (FR-052); un logo fallido no se reintenta continuamente.
 - **La URL de la lista cambia de contenido**: en cada actualización se reemplaza el contenido,
   preservando favoritos, historial y grupos ocultos según la identidad del canal.
 - **Pérdida de red durante la reproducción**: hasta 3 reintentos (FR-020) con indicación "Reconectando…"
@@ -310,8 +313,8 @@ El usuario elige el idioma de la interfaz (español o inglés), el canal de arra
 - **FR-011**: El sistema DEBE presentar la navegación Grupos → Canales, con los grupos especiales
   "Favoritos" y "Vistos recientemente" al principio, seguidos de los grupos en el orden de la
   lista y "Sin grupo" al final.
-- **FR-012**: Cada canal DEBE mostrar su nombre y su logo si existe; si no existe o falla, un
-  marcador genérico.
+- **FR-012**: Cada canal DEBE mostrar su nombre y su logo si existe; si no existe o falla, su
+  monograma (FR-052).
 - **FR-013**: El sistema DEBE guardar localmente los logos descargados y reutilizarlos sin volver
   a descargarlos mientras sigan referenciados por alguna lista.
 - **FR-014**: Los usuarios DEBEN poder reproducir un canal con una sola activación.
@@ -422,6 +425,26 @@ El usuario elige el idioma de la interfaz (español o inglés), el canal de arra
   listas de 50.000 canales (ver criterios SC-003 a SC-006).
 - **FR-048**: La aplicación NO DEBE incluir, sugerir ni distribuir listas ni contenido.
 
+**Identidad visual**
+
+- **FR-049**: La interfaz DEBE aplicar la identidad visual Tolocha definida en
+  `docs/identidad-visual.md`: superficies en verdes de pino oscuros, ocre como color de marca y de
+  foco, musgo para estados correctos, tipografía del sistema y escalas diferenciadas para
+  escritorio/móvil y TV.
+- **FR-050**: El MVP DEBE ofrecer un único tema oscuro; también se usa en Android aunque el
+  sistema esté en modo claro.
+- **FR-051**: El elemento con foco DEBE distinguirse por relleno, anillo ocre y, en TV, un ligero
+  aumento de tamaño, de modo que no dependa solo del color.
+- **FR-052**: Los canales sin logo DEBEN mostrar un monograma con hasta dos iniciales de las
+  palabras significativas de su nombre sobre uno de ocho tonos de la paleta, elegido siempre igual
+  para el mismo nombre.
+- **FR-053**: El emblema de TolochaIPTV (`assets/branding/emblem.svg`) DEBE usarse como icono de
+  la aplicación en todas las plataformas (incluido el banner de Android TV) y en la pantalla de
+  bienvenida.
+- **FR-054**: La pantalla de bienvenida y los estados vacíos (lista sin canales, búsqueda sin
+  resultados, favoritos vacíos) DEBEN mostrar la ilustración estática de sierra y pinar junto al
+  mensaje correspondiente.
+
 ### Key Entities *(include if feature involves data)*
 
 - **Lista**: fuente de canales del usuario. Atributos: nombre, origen (URL o archivo local),
@@ -469,6 +492,10 @@ El usuario elige el idioma de la interfaz (español o inglés), el canal de arra
   aplicación en ninguna de las pruebas.
 - **SC-012**: En un sistema sin almacén seguro, el archivo de credenciales no es legible por
   otros usuarios del equipo y el aviso de riesgo se muestra exactamente una vez.
+- **SC-013**: El 100 % de los textos de la interfaz alcanzan un contraste mínimo de 4,5:1 sobre su
+  fondo, incluido el panel superpuesto sobre el vídeo.
+- **SC-014**: En las pruebas con usuarios, todos identifican qué elemento tiene el foco a 3 metros
+  de una TV de 40" o más en menos de 2 segundos.
 
 ## Assumptions
 
@@ -490,6 +517,7 @@ El usuario elige el idioma de la interfaz (español o inglés), el canal de arra
   de descarga de listas y logos se fija en la planificación.
 - Plataformas: Linux (X11 y Wayland) y Android 8.0+ (móvil y Android TV) como primarias; Windows
   como secundaria, con el mismo comportamiento funcional.
+- El aspecto visual sigue `docs/identidad-visual.md`; un tema claro queda fuera del MVP.
 - Fuera de alcance del MVP: guía de programación (EPG), login Xtream Codes, catch-up/timeshift,
   grabación, cambio automático de frecuencia de refresco, selección de pistas de audio y
   subtítulos, picture-in-picture, sincronización entre dispositivos, control parental y
