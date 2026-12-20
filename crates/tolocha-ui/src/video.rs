@@ -32,10 +32,11 @@ impl std::fmt::Debug for VideoLayer {
 
 impl VideoLayer {
     /// Runs `f` once the renderer is set up: the engine must not open a stream before the
-    /// surface exists, or it plays without picture.
+    /// surface exists, or it plays without picture. `f` always runs later, on the event loop,
+    /// never inside this call: callers may hold the UI state, which `f` usually needs.
     pub fn when_ready(&self, f: impl FnOnce() + 'static) {
         if self.settled.get() {
-            f();
+            slint::Timer::single_shot(std::time::Duration::ZERO, f);
         } else {
             self.waiters.borrow_mut().push(Box::new(f));
         }
