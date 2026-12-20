@@ -15,10 +15,21 @@ pub trait Fetcher: Send + Sync {
 pub struct FetchRequest { pub url: SecretUrl, pub user_agent: Option<String>, pub referrer: Option<String> }
 
 /// Persistencia de listas, favoritos, historial, grupos ocultos, ajustes y snapshots.
+/// Origen tal como se persiste: las URLs con credenciales solo en forma redactada (url = None);
+/// `Library` completa la URL desde `SecretStore`.
+pub enum StoredSource {
+    Url { url: Option<SecretUrl>, redacted: RedactedUrl, has_secret: bool },
+    File { path: PathBuf },
+    ImportedFile { original_name: String, stored: PathBuf },
+}
+
 pub trait Store: Send + Sync {
-    fn playlists(&self) -> Result<Vec<Playlist>, StoreError>;
-    fn upsert_playlist(&self, p: &PlaylistDraft) -> Result<PlaylistId, StoreError>;
+    fn playlists(&self) -> Result<Vec<StoredPlaylist>, StoreError>;
+    fn upsert_playlist(&self, p: &PlaylistDraft) -> Result<PlaylistId, StoreError>; // DuplicateName si choca
     fn delete_playlist(&self, id: PlaylistId) -> Result<(), StoreError>;      // borra en cascada
+    fn record_load(&self, id: PlaylistId, outcome: &LoadOutcome, success_at: Option<Timestamp>,
+                   content_hash: Option<[u8; 32]>) -> Result<(), StoreError>;
+    fn touch_used(&self, id: PlaylistId, at: Timestamp) -> Result<(), StoreError>;
     fn load_snapshot(&self, id: PlaylistId) -> Result<Option<PlaylistSnapshot>, StoreError>;
     fn save_snapshot(&self, id: PlaylistId, s: &PlaylistSnapshot) -> Result<(), StoreError>; // atómico
     fn favorites(&self, id: PlaylistId) -> Result<Vec<Favorite>, StoreError>;
@@ -48,6 +59,9 @@ pub trait LogoCache: Send + Sync {
 }
 
 pub trait Clock: Send + Sync { fn now(&self) -> Timestamp; fn monotonic(&self) -> Instant; }
+
+/// Idioma del sistema para los ajustes por defecto (research.md R-21).
+pub trait SystemLocale: Send + Sync { fn locale(&self) -> Option<String>; }
 ```
 
 ## Servicios del núcleo (API pública que consume la UI)

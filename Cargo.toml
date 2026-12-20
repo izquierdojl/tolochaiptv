@@ -18,32 +18,15 @@ repository = "https://github.com/izquierdojl/tolochaiptv"
 
 # Versions and rationale: specs/001-iptv-player-mvp/research.md (R-01…R-21).
 [workspace.dependencies]
+# Added when a task first needs them (constitution VIII). Planned versions and rationale:
+# specs/001-iptv-player-mvp/research.md (R-01…R-21).
 tolocha-core = { path = "crates/tolocha-core" }
-tolocha-store = { path = "crates/tolocha-store" }
-tolocha-net = { path = "crates/tolocha-net" }
-tolocha-player = { path = "crates/tolocha-player" }
-tolocha-ui = { path = "crates/tolocha-ui" }
 
-anyhow = "1"
-blake3 = "1.8"
-encoding_rs = "0.8"
-jni = "0.22"
-keyring-core = "1.1"
-libmpv2 = "7.0"
-log = "0.4"
-postcard = { version = "1.2", default-features = false, features = ["use-std"] }
-rfd = { version = "0.18", default-features = false, features = ["xdg-portal"] }
+proptest = "1.12"
 rusqlite = { version = "0.44", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
-slint = "1.19"
-slint-build = "1.19"
-sys-locale = "0.3"
 thiserror = "2"
 unicode-normalization = "0.1"
-ureq = "3.6"
-
-criterion = "0.8"
-proptest = "1.12"
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "deny"

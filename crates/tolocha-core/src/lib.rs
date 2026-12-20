@@ -1,2 +1,14 @@
-//! TolochaIPTV core: domain model, M3U parser, identity, search and playback logic. No UI, video, network or storage dependencies.
+//! TolochaIPTV core: domain model, M3U parser, identity, search and playback logic.
+//!
+//! This crate has no UI, video, network or storage dependencies (constitution, principle III):
+//! infrastructure is reached through the traits in [`ports`].
 #![forbid(unsafe_code)]
+
+pub mod identity;
+pub mod model;
+pub mod normalize;
+pub mod ports;
+pub mod redact;
+pub mod snapshot;
+#[cfg(feature = "testing")]
+pub mod testing;

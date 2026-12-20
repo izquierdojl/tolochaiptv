@@ -209,9 +209,9 @@ Unsupported(protocolo) ──► Failed(UnsupportedFormat) sin abrir conexión
 
 ```text
 schema_version(version INTEGER)
-playlists(id PK, name UNIQUE COLLATE NOCASE, source_kind, source_redacted, has_secret,
-          file_path, user_agent, referrer, refresh_policy, last_success_at,
-          last_outcome_json, last_used_at, content_hash)
+playlists(id PK AUTOINCREMENT, name, name_key UNIQUE, source_kind, source_url,
+          source_redacted, has_secret, file_path, original_name, user_agent, referrer,
+          refresh_policy, last_success_at, last_outcome, last_used_at, content_hash)
 favorites(playlist_id FK→playlists ON DELETE CASCADE, key, position, last_known_name,
           PRIMARY KEY(playlist_id, key))
 history(playlist_id FK ON DELETE CASCADE, key, played_at, last_known_name,
@@ -221,6 +221,13 @@ logo_cache(url_hash PK, file, size_bytes, last_used_at, status, failed_at)
 settings(key PK, value)
 ```
 
+- `name_key` es el nombre en minúsculas (Unicode); garantiza la unicidad sin distinguir
+  mayúsculas también fuera de ASCII, cosa que `COLLATE NOCASE` no hace.
+- `source_url` guarda la URL completa **solo** si no lleva credenciales; si las lleva queda en
+  `NULL`, y la URL vive únicamente en el almacén de secretos. `source_redacted` es siempre la forma
+  que se muestra.
+- `last_outcome` es texto compacto: `ok|canales|ignoradas|duplicadas` o
+  `failed|motivo|instante`.
 - El contenido de los canales **no** se guarda en SQLite: vive en el snapshot binario por lista
   (`snapshots/<playlist_id>.bin`), escrito en un archivo temporal y renombrado de forma atómica.
 - La caché de logos vive en `logos/` dentro del directorio de caché de la plataforma.

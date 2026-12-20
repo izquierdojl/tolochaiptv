@@ -59,23 +59,23 @@ bloquean además la UI de reproducción (US2).
 
 ### Núcleo: tipos y puertos (TDD)
 
-- [ ] T015 [P] Write failing tests for `SecretUrl`/`RedactedUrl` (userinfo, query keys `username|password|token|key|auth`, Xtream path `/live/<u>/<p>/…`, `Debug` prints `SecretUrl(****)`) in `crates/tolocha-core/tests/redact.rs`
-- [ ] T016 Implement `SecretUrl`, `RedactedUrl` and credential detection in `crates/tolocha-core/src/redact.rs` (contracts/core-services.md `redact`; FR-045)
-- [ ] T017 [P] Define domain types in `crates/tolocha-core/src/model.rs`: `PlaylistId`, `Playlist` (data-model.md Playlist.name, Playlist.source, Playlist.user_agent, Playlist.referrer, Playlist.refresh, Playlist.last_success_at, Playlist.last_attempt, Playlist.last_used_at, Playlist.content_hash), `PlaylistSource`, `RefreshPolicy`, `LoadOutcome`, `LoadError`, `Group` (data-model.md Group.name, Group.position, Group.channel_range), `GroupRef`, `Channel` (data-model.md Channel.index, Channel.name, Channel.url, Channel.group, Channel.logo, Channel.tvg_id, Channel.number, Channel.user_agent, Channel.referrer, Channel.protocol, Channel.key, Channel.search_key), `StreamProtocol`, `Favorite`, `HistoryEntry`, `Settings` (data-model.md Settings.language, Settings.startup_channel, Settings.active_playlist, Settings.insecure_secret_warning_shown), `Language`, `StartupChannel`, `Timestamp`
-- [ ] T018 [P] Write failing tests for `Playlist` name validation (data-model.md Playlist.name: 1–80 chars after trim; uniqueness case-insensitive is enforced by `Library`, tested in T046) in `crates/tolocha-core/tests/model.rs`
-- [ ] T019 Implement `PlaylistName` validation and `PlaylistSource` redacted `Display`/`Debug` in `crates/tolocha-core/src/model.rs`
-- [ ] T020 [P] Define ports `Fetcher`, `FetchRequest`, `Store`, `SecretStore`, `SecretBackend`, `LogoCache`, `LogoLookup`, `Clock`, `CancelToken` and error enums with `thiserror` in `crates/tolocha-core/src/ports.rs` (contracts/core-services.md)
-- [ ] T021 [P] Implement test doubles `MemStore`, `FakeFetcher` (scripted bodies, delays, errors), `FakeClock`, `MemSecretStore`, `MemLogoCache` in `crates/tolocha-core/src/testing.rs` behind feature `testing`
-- [ ] T022 [P] Write failing tests for `normalize_name` (NFKD, combining marks removed, lowercase, punctuation → space, collapse) and quality-suffix stripping including "keeps last token if empty" in `crates/tolocha-core/tests/normalize.rs` (data-model.md ChannelKey)
-- [ ] T023 Implement `normalize_name`, `strip_quality_suffixes` and `search_tokens` in `crates/tolocha-core/src/normalize.rs` using `unicode-normalization` (research.md R-08)
-- [ ] T024 [P] Add proptest properties (idempotence, no panic, output has no combining marks or uppercase) in `crates/tolocha-core/tests/normalize_props.rs`
+- [X] T015 [P] Write failing tests for `SecretUrl`/`RedactedUrl` (userinfo, query keys `username|password|token|key|auth`, Xtream path `/live/<u>/<p>/…`, `Debug` prints `SecretUrl(****)`) in `crates/tolocha-core/tests/redact.rs`
+- [X] T016 Implement `SecretUrl`, `RedactedUrl` and credential detection in `crates/tolocha-core/src/redact.rs` (contracts/core-services.md `redact`; FR-045)
+- [X] T017 [P] Define domain types in `crates/tolocha-core/src/model.rs`: `PlaylistId`, `Playlist` (data-model.md Playlist.name, Playlist.source, Playlist.user_agent, Playlist.referrer, Playlist.refresh, Playlist.last_success_at, Playlist.last_attempt, Playlist.last_used_at, Playlist.content_hash), `PlaylistSource`, `RefreshPolicy`, `LoadOutcome`, `LoadError`, `Group` (data-model.md Group.name, Group.position, Group.channel_range), `GroupRef`, `Channel` (data-model.md Channel.index, Channel.name, Channel.url, Channel.group, Channel.logo, Channel.tvg_id, Channel.number, Channel.user_agent, Channel.referrer, Channel.protocol, Channel.key, Channel.search_key), `StreamProtocol`, `Favorite`, `HistoryEntry`, `Settings` (data-model.md Settings.language, Settings.startup_channel, Settings.active_playlist, Settings.insecure_secret_warning_shown), `Language`, `StartupChannel`, `Timestamp`
+- [X] T018 [P] Write failing tests for `Playlist` name validation (data-model.md Playlist.name: 1–80 chars after trim; uniqueness case-insensitive is enforced by `Library`, tested in T046) in `crates/tolocha-core/tests/model.rs`
+- [X] T019 Implement `PlaylistName` validation and `PlaylistSource` redacted `Display`/`Debug` in `crates/tolocha-core/src/model.rs`
+- [X] T020 [P] Define ports `Fetcher`, `FetchRequest`, `Store`, `SecretStore`, `SecretBackend`, `LogoCache`, `LogoLookup`, `Clock`, `CancelToken` and error enums with `thiserror` in `crates/tolocha-core/src/ports.rs` (contracts/core-services.md)
+- [X] T021 [P] Implement test doubles `MemStore`, `FakeFetcher` (scripted bodies, delays, errors), `FakeClock`, `MemSecretStore`, `MemLogoCache` in `crates/tolocha-core/src/testing.rs` behind feature `testing`
+- [X] T022 [P] Write failing tests for `normalize_name` (NFKD, combining marks removed, lowercase, punctuation → space, collapse) and quality-suffix stripping including "keeps last token if empty" in `crates/tolocha-core/tests/normalize.rs` (data-model.md ChannelKey)
+- [X] T023 Implement `normalize_name`, `strip_quality_suffixes` and `search_tokens` in `crates/tolocha-core/src/normalize.rs` using `unicode-normalization` (research.md R-08)
+- [X] T024 [P] Add proptest properties (idempotence, no panic, output has no combining marks or uppercase) in `crates/tolocha-core/tests/normalize_props.rs`
 
 ### Persistencia base (TDD)
 
-- [ ] T025 [P] Write failing tests for opening the DB, pragmas (WAL, `foreign_keys=ON`) and running migrations idempotently in `crates/tolocha-store/tests/db.rs`
-- [ ] T026 Implement `Db` (single owner thread, command channel) with pragmas and migration runner in `crates/tolocha-store/src/db.rs`, and migration `crates/tolocha-store/src/migrations/0001_init.sql` with the schema in data-model.md ("Esquema de persistencia")
-- [ ] T027 [P] Write failing tests for `Store::settings`/`save_settings` defaults (data-model.md Settings.language default from system locale via research.md R-21 behind a `SystemLocale` port, Settings.startup_channel default `None`) in `crates/tolocha-store/tests/settings.rs`
-- [ ] T028 Implement `SqliteStore` settings and playlist CRUD (data-model.md Playlist.id assigned by the store and immutable; `playlists`, `upsert_playlist`, `delete_playlist` with cascade) in `crates/tolocha-store/src/store.rs`
+- [X] T025 [P] Write failing tests for opening the DB, pragmas (WAL, `foreign_keys=ON`) and running migrations idempotently in `crates/tolocha-store/tests/db.rs`
+- [X] T026 Implement `Db` (single owner thread, command channel) with pragmas and migration runner in `crates/tolocha-store/src/db.rs`, and migration `crates/tolocha-store/src/migrations/0001_init.sql` with the schema in data-model.md ("Esquema de persistencia")
+- [X] T027 [P] Write failing tests for `Store::settings`/`save_settings` defaults (data-model.md Settings.language default from system locale via research.md R-21 behind a `SystemLocale` port, Settings.startup_channel default `None`) in `crates/tolocha-store/tests/settings.rs`
+- [X] T028 Implement `SqliteStore` settings and playlist CRUD (data-model.md Playlist.id assigned by the store and immutable; `playlists`, `upsert_playlist`, `delete_playlist` with cascade) in `crates/tolocha-store/src/store.rs`
 
 ### UI y aplicación base
 

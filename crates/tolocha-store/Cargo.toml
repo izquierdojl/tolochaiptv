@@ -9,6 +9,12 @@ repository.workspace = true
 publish = false
 
 [dependencies]
+rusqlite.workspace = true
+thiserror.workspace = true
+tolocha-core.workspace = true
+
+[dev-dependencies]
+tolocha-core = { workspace = true, features = ["testing"] }
 
 [lints]
 workspace = true
