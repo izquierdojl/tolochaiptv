@@ -51,6 +51,10 @@ confirmar con un prototipo en la primera fase de implementación antes de constr
   como `Menu`. Slint **descarta** Canal+/Canal-, Info, Buscar y las teclas multimedia. Se capturan
   con el gancho de eventos de `android-activity` (`slint::android::init_with_event_listener`) en el
   módulo de plataforma y se inyectan como `Action`.
+- **Teclado en pantalla (Android TV)**: al enfocar un `TextInput`, el backend Android de Slint
+  debe pedir el teclado del sistema. Como no está verificado, se comprueba en el spike S-4. Si no
+  funciona, se usa un teclado en pantalla propio navegable con D-pad
+  (`crates/tolocha-ui/ui/components/osk.slint`), que solo se muestra en la disposición TV.
 - **Alternativas**: `slint-spatial-focus`. Se descarta porque está abandonado (fijado a Slint 1.9).
 
 ## R-04 Motor: libmpv vía `libmpv2`
@@ -164,6 +168,10 @@ confirmar con un prototipo en la primera fase de implementación antes de constr
   `android-native-keyring-store` 2.0 (cifrado con Android Keystore). En Linux, si crear el almacén
   o la sonda inicial devuelven `PlatformFailure` o `NoStorageAccess`, se usa `OwnerOnlyFile`:
   `secrets.json` con permisos `0600` en el directorio de datos y aviso único (FR-046, SC-012).
+- **Una sola pila D-Bus en Linux**: este almacén usa la libdbus del sistema (crate `dbus`), y el
+  selector de archivos (`rfd`, R-18) también: su backend de portal carga libdbus en tiempo de
+  ejecución con su propia FFI, sin `zbus` ni GTK. Se verificó en el código fuente de `rfd` 0.18.0
+  (`backend/xdg_desktop_portal/portal/libdbus.rs`).
 - **Alternativas**: `keyring` 4 (envoltorio que arrastra todos los almacenes), `zbus` (asíncrono
   por debajo).
 
@@ -244,7 +252,8 @@ confirmar con un prototipo en la primera fase de implementación antes de constr
 
 - **Decisión**:
   - **Linux y Windows**: `rfd` 0.18 (MIT) con la feature `xdg-portal` en Linux (portal de
-    escritorio de freedesktop: funciona en X11, Wayland y Flatpak sin enlazar GTK) y el diálogo
+    escritorio de freedesktop: funciona en X11, Wayland y Flatpak sin enlazar GTK ni `zbus`;
+    carga libdbus en tiempo de ejecución, la misma biblioteca que usa R-10) y el diálogo
     nativo en Windows. Devuelve una ruta, y la lista guarda una **referencia** al archivo
     (`PlaylistSource::File`), que se vuelve a leer al actualizar.
   - **Android**: Storage Access Framework (`ACTION_OPEN_DOCUMENT`, tipos `audio/x-mpegurl`,
@@ -285,6 +294,17 @@ confirmar con un prototipo en la primera fase de implementación antes de constr
   decodificación, pero añade una dependencia grande. Se revisará si las medidas de memoria
   (SC-007) lo exigen.
 
+## R-21 Idioma del sistema
+
+- **Decisión**:
+  - **Linux y Windows**: `sys-locale` 0.3 (MIT/Apache-2.0; solo depende de `libc`).
+  - **Android**: el idioma de la configuración de la actividad (`AndroidApp::config().language()`
+    de `android-activity`, sin dependencias nuevas). Refleja también el idioma por aplicación de
+    Android 13+, que `sys-locale` no ve porque lee propiedades del sistema.
+  - Se toma el código de idioma (`es`, `en`); cualquier otro da `En` (FR-036).
+- **Alternativas**: leer `LANG`/`LC_ALL` a mano (no cubre Windows); JNI a `Locale.getDefault()`
+  (código Java innecesario).
+
 ## Spikes obligatorios antes de construir encima
 
 | ID | Qué se valida | Criterio de éxito | Plataforma |
@@ -292,7 +312,7 @@ confirmar con un prototipo en la primera fase de implementación antes de constr
 | S-1 | mpv dibujado bajo Slint con interfaz semitransparente encima | 60 fps de interfaz con vídeo 1080p; sin artefactos de estado GL | Linux X11, Linux Wayland, Android TV |
 | S-2 | `video-sync=display-resample` con `report_swap` | Sin saltos ni desincronización en 30 min a 50 y 60 Hz | Linux |
 | S-3 | `hwdec=mediacodec` sin copia en el contexto EGL de Slint/Skia | `hwdec-current=mediacodec`; si no, `mediacodec-copy` dentro del presupuesto de memoria | Android TV box 2 GB |
-| S-4 | Compilación cruzada de `ureq`/rustls (`aws-lc-rs`), `keyring` y `blake3` con el NDK; importación por SAF con `TolochaActivity` y JNI | APK que importa un archivo con el selector, descarga una lista HTTPS y guarda un secreto | Android |
+| S-4 | Compilación cruzada de `ureq`/rustls (`aws-lc-rs`), `keyring` y `blake3` con el NDK; importación por SAF con `TolochaActivity` y JNI | APK que importa un archivo con el selector, descarga una lista HTTPS, guarda un secreto y abre el teclado del sistema al enfocar un campo de texto (si no lo abre, se adopta el teclado propio de R-03) | Android TV |
 
 ## Decisiones que se apartan de la descripción técnica aportada
 

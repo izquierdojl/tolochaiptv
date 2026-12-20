@@ -157,7 +157,7 @@ actualizaciones al buscarse por nombre normalizado.
 
 | Campo | Tipo | Por defecto |
 |---|---|---|
-| `language` | `Language` (`Es` · `En`) | Idioma del sistema si es `es`/`en`; si no, `En` (FR-036) |
+| `language` | `Language` (`Es` · `En`) | Idioma del sistema (R-21) si es `es`/`en`; si no, `En` (FR-036) |
 | `startup_channel` | `StartupChannel` (`None` · `LastWatched`) | `None` (FR-037) |
 | `active_playlist` | `Option<PlaylistId>` | |
 | `insecure_secret_warning_shown` | `bool` | `false`; se pone a `true` al mostrar el aviso (FR-046, SC-012) |

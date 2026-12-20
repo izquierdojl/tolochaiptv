@@ -119,6 +119,19 @@ Texto del monograma: `#f0f5f1` (contraste ≥ 5,8:1 sobre cualquiera de los tono
 | Margen seguro de TV | 5 % en cada borde (overscan) |
 | Panel superpuesto | aparece en 150 ms, se oculta tras 4 s sin interacción |
 
+## Disposiciones
+
+La interfaz elige una de tres disposiciones y la recalcula al cambiar el tamaño de la ventana o
+girar el dispositivo:
+
+| Disposición | Cuándo | Estructura |
+|---|---|---|
+| **TV** | Android en modo televisión (tipo de interfaz del sistema `TELEVISION`) | Columna de grupos y columna de canales a la vez; escala TV; margen seguro del 5 %; sin gestos |
+| **Escritorio** | Resto de casos con anchura ≥ 840 px lógicos | Columna de grupos y columna de canales a la vez; escala escritorio |
+| **Compacta** | Anchura < 840 px lógicos (móvil vertical, ventana estrecha) | Una sola columna: pantalla de grupos → pantalla de canales (Atrás vuelve); barra superior con búsqueda y selector de listas; filas de 56 px; escala escritorio |
+
+El reproductor ocupa siempre toda la pantalla; solo cambia el tamaño del panel superpuesto.
+
 ## Emblema
 
 `assets/branding/emblem.svg`: la insignia redondeada con degradado de pino, el sol ocre y la

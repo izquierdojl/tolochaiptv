@@ -326,7 +326,7 @@ El usuario elige el idioma de la interfaz (español o inglés), el canal de arra
   (empezando en 1).
 - **FR-017**: El sistema DEBE mostrar un panel superpuesto breve con canal, grupo, número y
   estado (cargando, reproduciendo, reconectando, error) al empezar a reproducir, al cambiar de
-  canal y a petición del usuario; se oculta solo tras unos segundos sin interacción.
+  canal y a petición del usuario; se oculta solo tras 4 segundos sin interacción.
 - **FR-018**: Volver desde la reproducción DEBE regresar a la lista con el foco en el canal que se
   estaba viendo y la posición de desplazamiento conservada.
 - **FR-019**: Cuando un stream no muestra imagen en 10 segundos desde que se activa, o falla, el sistema DEBE
@@ -399,8 +399,10 @@ El usuario elige el idioma de la interfaz (español o inglés), el canal de arra
   teclas numéricas y Menú).
 - **FR-040**: El elemento con foco DEBE ser siempre visible e inequívoco, y nunca PUEDE quedar
   el foco perdido o fuera de pantalla.
-- **FR-041**: La interfaz DEBE ser legible y usable a distancia en TV, en ventana de escritorio
-  redimensionable y en pantalla táctil de móvil.
+- **FR-041**: La interfaz DEBE adaptarse a tres disposiciones: TV (uso a distancia), escritorio
+  (ventana redimensionable) y compacta (móvil táctil o ventana estrecha), según
+  `docs/identidad-visual.md`, sección "Disposiciones". La legibilidad a distancia se mide con
+  SC-013 y SC-014, y el uso táctil con filas de al menos 48 dp.
 - **FR-042**: Las acciones secundarias de un canal (favorito, mover, información) DEBEN estar
   disponibles en un menú contextual accesible con clic derecho/pulsación larga, tecla de menú y
   botón Menú u OK mantenido del mando.
@@ -421,8 +423,8 @@ El usuario elige el idioma de la interfaz (español o inglés), el canal de arra
   separado, accesible solo por el usuario propietario, y la aplicación muestra una única vez
   (al guardar la primera lista afectada) un aviso que explica que las credenciales no están
   protegidas por el sistema. Nunca se guardan junto al resto de datos de la lista.
-- **FR-047**: La navegación y la búsqueda DEBEN ser fluidas, sin retardos perceptibles, con
-  listas de 50.000 canales (ver criterios SC-003 a SC-006).
+- **FR-047**: Con listas de 50.000 canales, la navegación y la búsqueda DEBEN cumplir los
+  criterios SC-003, SC-005 y SC-006.
 - **FR-048**: La aplicación NO DEBE incluir, sugerir ni distribuir listas ni contenido.
 
 **Identidad visual**

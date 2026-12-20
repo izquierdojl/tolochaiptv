@@ -33,7 +33,8 @@ GPL-3.0-or-later. Detalle de decisiones en [research.md](./research.md).
 `libmpv2` 7.0 sobre libmpv ≥ 0.38, `ureq` 3.6 + rustls, `rusqlite` 0.44 (`bundled`), `postcard`
 1.2, `unicode-normalization`, `encoding_rs`, `keyring-core` 1.1 + almacenes por plataforma,
 `thiserror`, `anyhow` (solo binario), `log`, `blake3` (huellas), `rfd` (selector de
-archivos en escritorio), `jni` (solo Android, selector SAF)
+archivos en escritorio), `jni` (solo Android, selector SAF), `sys-locale` (idioma del sistema en
+escritorio)
 
 **Storage**: SQLite en modo WAL (listas, favoritos, historial, grupos ocultos, ajustes, índice de
 logos); snapshots binarios `postcard` por lista; caché de logos en disco con LRU de 64 MB;

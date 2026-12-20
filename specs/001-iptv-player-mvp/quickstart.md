@@ -72,6 +72,7 @@ resultados en la matriz de la sección 5.
 | Q16 | Privacidad | Añadir `http://user:pass@host/get.php?username=u&password=p`; ver pantallas y registros | Solo la forma redactada en pantalla; `grep -r 'pass' <registros>` sin coincidencias; sin conexiones no solicitadas (`ss -tnp` / registro del cortafuegos) | FR-044, FR-045, SC-011 |
 | Q17 | Sin llavero | Linux sin servicio Secret Service (`env -u DBUS_SESSION_BUS_ADDRESS`) → añadir la lista con credenciales | Aviso de riesgo una sola vez; `secrets.json` con permisos `0600` | FR-046, SC-012 |
 | Q18 | Identidad y foco a distancia | TV de 40" o más, a 3 m, 5 usuarios | Todos identifican el foco en < 2 s; contraste ≥ 4,5:1 (verificado con los tokens) | FR-049…FR-051, SC-013, SC-014 |
+| Q19 | Disposiciones | Redimensionar la ventana de escritorio por debajo y por encima de 840 px; móvil en vertical y horizontal; TV box | Compacta (grupos → canales, Atrás vuelve) en ventana estrecha y móvil vertical; dos columnas en escritorio ancho; escala TV con margen seguro en la TV box; sin pérdida de foco al cambiar | FR-041 |
 
 ## 5. Matriz de paridad de entrada (SC-008)
 
@@ -79,8 +80,8 @@ Copia esta tabla en el informe de validación y marca cada celda:
 
 | Escenario | Ratón/táctil | Teclado | D-pad |
 |---|---|---|---|
-| Q1 … Q17 | ☐ | ☐ | ☐ |
+| Q1 … Q17, Q19 | ☐ | ☐ | ☐ |
 
 El MVP se considera validado cuando las puertas de la sección 1 están en verde, los spikes están
-documentados, los escenarios Q1–Q18 pasan en Linux (X11 y Wayland) y en la TV box Android, y la
+documentados, los escenarios Q1–Q19 pasan en Linux (X11 y Wayland) y en la TV box Android, y la
 matriz está completa.

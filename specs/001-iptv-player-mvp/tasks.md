@@ -33,11 +33,11 @@ forma independiente.
 - [ ] T002 Create `rust-toolchain.toml` pinning 1.100.1 with components rustfmt, clippy, llvm-tools-preview and Android targets `aarch64-linux-android`, `armv7-linux-androideabi`, `x86_64-linux-android`
 - [ ] T003 [P] Scaffold the six crates with empty `lib.rs`/`main.rs`, crate-level docs and `#![forbid(unsafe_code)]` where applicable, following the dependency graph in plan.md (`crates/*/Cargo.toml`, `crates/*/src/lib.rs`, `crates/tolocha-app/src/main.rs`)
 - [ ] T004 [P] Create `rustfmt.toml` and `clippy.toml` (allow `unwrap`/`expect` in tests via `allow-unwrap-in-tests`, `allow-expect-in-tests`)
-- [ ] T005 [P] Create `deny.toml` allowing only GPL-3.0-compatible licenses (MIT, Apache-2.0, BSD-2/3-Clause, ISC, Zlib, Unicode-3.0, CDLA-Permissive-2.0, MPL-2.0, LGPL-2.1-or-later, GPL-3.0-only, GPL-3.0-or-later), denying yanked crates and RUSTSEC advisories, banning `bincode` (research.md R-07)
+- [ ] T005 [P] Create `deny.toml` allowing only GPL-3.0-compatible licenses (MIT, Apache-2.0, BSD-2/3-Clause, ISC, Zlib, Unicode-3.0, CDLA-Permissive-2.0, LGPL-2.1-or-later, GPL-3.0-only, GPL-3.0-or-later), denying yanked crates and RUSTSEC advisories, banning `bincode` (research.md R-07)
 - [ ] T006 [P] Create `CHANGELOG.md` (Keep a Changelog, section Unreleased) and update `.gitignore` with `target/`, `fuzz/artifacts/`, `fuzz/corpus/`, `platform/android/app/src/main/jniLibs/`, `platform/android/.gradle/`
 - [ ] T007 Create CI workflow `.github/workflows/ci.yml`: jobs fmt, clippy `-D warnings`, `cargo deny check`, `cargo test --workspace` on Linux (blocking) and Windows (`continue-on-error: true`), coverage with `cargo llvm-cov -p tolocha-core -p tolocha-store --fail-under-lines 85`; install libmpv-dev ≥ 0.38 on Linux
 - [ ] T008 [P] Create fuzz workflow `.github/workflows/fuzz.yml`: nightly toolchain, `cargo fuzz run parse_m3u` 5 min on PRs and 1 h on a nightly schedule
-- [ ] T009 [P] Create benchmark workflow `.github/workflows/bench.yml`: runs `cargo bench` on base and PR in the same job and fails above 110 % with github-action-benchmark (`alert-threshold: "110%"`, `fail-on-alert: true`) (research.md R-13); the end-to-end startup/memory step is added by T112
+- [ ] T009 [P] Create benchmark workflow `.github/workflows/bench.yml`: runs `cargo bench` on base and PR in the same job and fails above 110 % with github-action-benchmark (`alert-threshold: "110%"`, `fail-on-alert: true`) (research.md R-13); the end-to-end startup/memory step is added by T114
 - [ ] T010 [P] Create Android CI workflow `.github/workflows/android.yml`: builds/caches libmpv via `platform/android/scripts/build-libmpv.sh`, then `cargo ndk` for the three ABIs and `gradlew assembleDebug` (blocking)
 
 ---
@@ -55,14 +55,14 @@ bloquean además la UI de reproducción (US2).
 - [ ] T011 Spike S-1: prototype mpv render API under a Slint window with a semi-transparent overlay (FemtoVG on Linux X11/Wayland; Skia GLES on Android), saving/restoring GL state around `render`; record results in `specs/001-iptv-player-mvp/research.md` (section Spikes) using a throwaway example `crates/tolocha-player/examples/spike_underlay.rs`
 - [ ] T012 [P] Spike S-2: measure `video-sync=display-resample` with `report_swap` and `display-fps-override` at 50/60 Hz for 30 min on Linux; record go/no-go in `specs/001-iptv-player-mvp/research.md`
 - [ ] T013 [P] Spike S-3: on the 2 GB Android TV box, check `hwdec-current` with `hwdec=mediacodec,mediacodec-copy` inside Slint's EGL context and memory at 1080p; record result in `specs/001-iptv-player-mvp/research.md`
-- [ ] T014 [P] Spike S-4: cross-compile `ureq`+rustls (aws-lc-rs, fallback ring) and `keyring-core`+`android-native-keyring-store` with cargo-ndk; APK downloads an HTTPS list and stores a secret; record result in `specs/001-iptv-player-mvp/research.md`
+- [ ] T014 [P] Spike S-4: cross-compile `ureq`+rustls (aws-lc-rs, fallback ring) and `keyring-core`+`android-native-keyring-store` with cargo-ndk; APK imports a file via SAF, downloads an HTTPS list, stores a secret and checks whether focusing a Slint `TextInput` opens the system keyboard on Android TV; record result in `specs/001-iptv-player-mvp/research.md`
 
 ### Núcleo: tipos y puertos (TDD)
 
 - [ ] T015 [P] Write failing tests for `SecretUrl`/`RedactedUrl` (userinfo, query keys `username|password|token|key|auth`, Xtream path `/live/<u>/<p>/…`, `Debug` prints `SecretUrl(****)`) in `crates/tolocha-core/tests/redact.rs`
 - [ ] T016 Implement `SecretUrl`, `RedactedUrl` and credential detection in `crates/tolocha-core/src/redact.rs` (contracts/core-services.md `redact`; FR-045)
 - [ ] T017 [P] Define domain types in `crates/tolocha-core/src/model.rs`: `PlaylistId`, `Playlist` (data-model.md Playlist.name, Playlist.source, Playlist.user_agent, Playlist.referrer, Playlist.refresh, Playlist.last_success_at, Playlist.last_attempt, Playlist.last_used_at, Playlist.content_hash), `PlaylistSource`, `RefreshPolicy`, `LoadOutcome`, `LoadError`, `Group` (data-model.md Group.name, Group.position, Group.channel_range), `GroupRef`, `Channel` (data-model.md Channel.index, Channel.name, Channel.url, Channel.group, Channel.logo, Channel.tvg_id, Channel.number, Channel.user_agent, Channel.referrer, Channel.protocol, Channel.key, Channel.search_key), `StreamProtocol`, `Favorite`, `HistoryEntry`, `Settings` (data-model.md Settings.language, Settings.startup_channel, Settings.active_playlist, Settings.insecure_secret_warning_shown), `Language`, `StartupChannel`, `Timestamp`
-- [ ] T018 [P] Write failing tests for `Playlist` name validation (data-model.md Playlist.name: 1–80 chars after trim; uniqueness case-insensitive is enforced by `Library`, tested in T049) in `crates/tolocha-core/tests/model.rs`
+- [ ] T018 [P] Write failing tests for `Playlist` name validation (data-model.md Playlist.name: 1–80 chars after trim; uniqueness case-insensitive is enforced by `Library`, tested in T046) in `crates/tolocha-core/tests/model.rs`
 - [ ] T019 Implement `PlaylistName` validation and `PlaylistSource` redacted `Display`/`Debug` in `crates/tolocha-core/src/model.rs`
 - [ ] T020 [P] Define ports `Fetcher`, `FetchRequest`, `Store`, `SecretStore`, `SecretBackend`, `LogoCache`, `LogoLookup`, `Clock`, `CancelToken` and error enums with `thiserror` in `crates/tolocha-core/src/ports.rs` (contracts/core-services.md)
 - [ ] T021 [P] Implement test doubles `MemStore`, `FakeFetcher` (scripted bodies, delays, errors), `FakeClock`, `MemSecretStore`, `MemLogoCache` in `crates/tolocha-core/src/testing.rs` behind feature `testing`
@@ -74,21 +74,22 @@ bloquean además la UI de reproducción (US2).
 
 - [ ] T025 [P] Write failing tests for opening the DB, pragmas (WAL, `foreign_keys=ON`) and running migrations idempotently in `crates/tolocha-store/tests/db.rs`
 - [ ] T026 Implement `Db` (single owner thread, command channel) with pragmas and migration runner in `crates/tolocha-store/src/db.rs`, and migration `crates/tolocha-store/src/migrations/0001_init.sql` with the schema in data-model.md ("Esquema de persistencia")
-- [ ] T027 [P] Write failing tests for `Store::settings`/`save_settings` defaults (data-model.md Settings.language default from system locale, Settings.startup_channel default `None`) in `crates/tolocha-store/tests/settings.rs`
+- [ ] T027 [P] Write failing tests for `Store::settings`/`save_settings` defaults (data-model.md Settings.language default from system locale via research.md R-21 behind a `SystemLocale` port, Settings.startup_channel default `None`) in `crates/tolocha-store/tests/settings.rs`
 - [ ] T028 Implement `SqliteStore` settings and playlist CRUD (data-model.md Playlist.id assigned by the store and immutable; `playlists`, `upsert_playlist`, `delete_playlist` with cascade) in `crates/tolocha-store/src/store.rs`
 
 ### UI y aplicación base
 
 - [ ] T029 [P] Create `crates/tolocha-ui/ui/theme.slint` with a `global Theme` exposing every token of `docs/identidad-visual.md` (colors, typography scale desktop/TV, radii, spacing, row heights, focus ring/fill, overscan margin, motion durations)
 - [ ] T030 [P] Write a test in `crates/tolocha-ui/tests/theme_tokens.rs` that fails if any `.slint` file outside `theme.slint` contains a color literal (`#rrggbb`, `rgb(`) and that checks the contrast ratios listed in `docs/identidad-visual.md` (≥ 4.5:1) (SC-013, principle X)
-- [ ] T031 [P] Define `Action` enum and key→action mapping for keyboard and D-pad per contracts/input-actions.md in `crates/tolocha-ui/src/input.rs`, with tests in `crates/tolocha-ui/tests/input_map.rs`
-- [ ] T032 Implement spatial focus manager (single focus, restore per view, nearest element by direction, digit buffer max 5 with 1.5 s commit, repeat throttling) in `crates/tolocha-ui/src/focus.rs` with tests in `crates/tolocha-ui/tests/focus.rs` (contracts/input-actions.md "Reglas")
-- [ ] T033 [P] Create reusable focusable components (`FocusRow`, `FocusButton`, `TopBar`, `Toast`, `ConfirmDialog`, `Monogram`) using `Theme` in `crates/tolocha-ui/ui/components/*.slint` (FR-040, FR-042, FR-051)
-- [ ] T034 [P] Set up bundled translations: `crates/tolocha-ui/build.rs` with `with_bundled_translations`, `crates/tolocha-ui/i18n/es/LC_MESSAGES/tolocha.po` and `en/…/tolocha.po`; all UI strings use `@tr()` (research.md R-11)
-- [ ] T035 Implement app shell in `crates/tolocha-app/src/main.rs` and `crates/tolocha-app/src/app.rs`: data/cache dir resolution, `--data-dir`, logger (`crates/tolocha-app/src/logging.rs`: stderr + 1 MB rotating file, `android_logger` on Android, only `RedactedUrl` in messages), worker thread pool, dependency injection of ports, root window with `FocusScope` dispatching `Action`s
-- [ ] T036 [P] Implement platform modules `crates/tolocha-app/src/platform/linux.rs`, `windows.rs` and `android.rs` (`android_main` with `#[unsafe(no_mangle)]` + `// SAFETY:`; `init_with_event_listener` mapping ChannelUp/Down, Info, Search and media keys to `Action`) (research.md R-03)
-- [ ] T037 [P] Create Android Gradle project `platform/android/` (Kotlin `TolochaActivity` subclassing NativeActivity in `platform/android/app/src/main/java/io/github/izquierdojl/tolochaiptv/TolochaActivity.kt`, minSdk 26, dark theme forced in `res/values/themes.xml` even when the system is light, `LEANBACK_LAUNCHER`, `android:banner` from `assets/branding/emblem.svg`, leanback/touchscreen `required="false"`, jniLibs per ABI) and `platform/android/scripts/build-libmpv.sh` wrapping mpv-android buildscripts (research.md R-14)
-- [ ] T038 [P] Generate app icons and Android TV banner from `assets/branding/emblem.svg` into `assets/branding/generated/` and `platform/android/app/src/main/res/` with script `assets/branding/generate.sh` (FR-053)
+- [ ] T031 [P] Implement `FormFactor` detection (TV when Android UI mode is television via `android-activity` configuration; Desktop when logical width ≥ 840 px; Compact otherwise; recomputed on resize/rotation) in `crates/tolocha-ui/src/form_factor.rs` with tests in `crates/tolocha-ui/tests/form_factor.rs`, and expose it to `Theme` so scales and row heights follow `docs/identidad-visual.md` "Disposiciones" (FR-041)
+- [ ] T032 [P] Define `Action` enum and key→action mapping for keyboard and D-pad per contracts/input-actions.md in `crates/tolocha-ui/src/input.rs`, with tests in `crates/tolocha-ui/tests/input_map.rs`
+- [ ] T033 Implement spatial focus manager (single focus, restore per view, nearest element by direction, digit buffer max 5 with 1.5 s commit, repeat throttling) in `crates/tolocha-ui/src/focus.rs` with tests in `crates/tolocha-ui/tests/focus.rs` (contracts/input-actions.md "Reglas")
+- [ ] T034 [P] Create reusable focusable components (`FocusRow`, `FocusButton`, `TopBar`, `Toast`, `ConfirmDialog`, `Monogram`) using `Theme` in `crates/tolocha-ui/ui/components/*.slint` (FR-040, FR-042, FR-051)
+- [ ] T035 [P] Set up bundled translations: `crates/tolocha-ui/build.rs` with `with_bundled_translations`, `crates/tolocha-ui/i18n/es/LC_MESSAGES/tolocha.po` and `en/…/tolocha.po`; all UI strings use `@tr()` (research.md R-11)
+- [ ] T036 Implement app shell in `crates/tolocha-app/src/main.rs` and `crates/tolocha-app/src/app.rs`: data/cache dir resolution, `SystemLocale` implementations (`sys-locale` on desktop, `android-activity` configuration on Android; research.md R-21), `--data-dir`, logger (`crates/tolocha-app/src/logging.rs`: stderr + 1 MB rotating file, `android_logger` on Android, only `RedactedUrl` in messages), worker thread pool, dependency injection of ports, root window with `FocusScope` dispatching `Action`s
+- [ ] T037 [P] Implement platform modules `crates/tolocha-app/src/platform/linux.rs`, `windows.rs` and `android.rs` (`android_main` with `#[unsafe(no_mangle)]` + `// SAFETY:`; `init_with_event_listener` mapping ChannelUp/Down, Info, Search and media keys to `Action`) (research.md R-03)
+- [ ] T038 [P] Create Android Gradle project `platform/android/` (Kotlin `TolochaActivity` subclassing NativeActivity in `platform/android/app/src/main/java/io/github/izquierdojl/tolochaiptv/TolochaActivity.kt`, minSdk 26, dark theme forced in `res/values/themes.xml` even when the system is light, `LEANBACK_LAUNCHER`, `android:banner` from `assets/branding/emblem.svg`, leanback/touchscreen `required="false"`, jniLibs per ABI) and `platform/android/scripts/build-libmpv.sh` wrapping mpv-android buildscripts (research.md R-14)
+- [ ] T039 [P] Generate app icons and Android TV banner from `assets/branding/emblem.svg` into `assets/branding/generated/` and `platform/android/app/src/main/res/` with script `assets/branding/generate.sh` (FR-053)
 
 **Checkpoint**: Base lista; spikes documentados. Las historias pueden empezar.
 
@@ -103,33 +104,34 @@ canales. Repetir con listas sucias e inválidas (quickstart.md Q1–Q3).
 
 ### Tests for User Story 1 (TDD) ⚠️
 
-- [ ] T039 [P] [US1] Create dirty fixtures listed in contracts/m3u-grammar.md ("Fixtures obligatorios") in `crates/tolocha-core/tests/fixtures/` and generator example `crates/tolocha-core/examples/gen_fixture.rs` (deterministic `huge_50k.m3u`)
-- [ ] T040 [P] [US1] Write failing parser tests per fixture (counts of channels/skipped/duplicates, encodings, attributes, `#EXTVLCOPT`, `#EXTGRP`, unsupported schemes, global rejection `NotM3u`/`Empty`, HLS master detection) in `crates/tolocha-core/tests/m3u_parser.rs`
-- [ ] T041 [P] [US1] Write failing tests for incremental parsing (same result for any chunk split) and the 64 KiB line limit in `crates/tolocha-core/tests/m3u_incremental.rs`
-- [ ] T042 [P] [US1] Add proptest "never panics, any bytes" and "chunking invariance" properties in `crates/tolocha-core/tests/m3u_props.rs`
-- [ ] T043 [P] [US1] Write failing tests for `ChannelKey` derivation (unique tvg-id, duplicate tvg-id falls back to name, tie-break by group then order) in `crates/tolocha-core/tests/identity.rs` (data-model.md Channel.key, ChannelKey)
-- [ ] T044 [P] [US1] Write failing tests for snapshot round-trip, header/version/digest rejection and atomic write in `crates/tolocha-store/tests/snapshot.rs`
-- [ ] T045 [P] [US1] Write failing `Library` tests with `FakeFetcher`/`MemStore`: add by URL, by `File` path and by `ImportedFile` (data-model.md Playlist.source), duplicate name rejected case-insensitively (data-model.md Playlist.name), proposed name, progress events, cancel, `LoadOutcome` reporting, failure keeps previous snapshot, credentials go to `SecretStore` only, in `crates/tolocha-core/tests/library_add.rs`
+- [ ] T040 [P] [US1] Create dirty fixtures listed in contracts/m3u-grammar.md ("Fixtures obligatorios") in `crates/tolocha-core/tests/fixtures/` and generator example `crates/tolocha-core/examples/gen_fixture.rs` (deterministic `huge_50k.m3u`)
+- [ ] T041 [P] [US1] Write failing parser tests per fixture (counts of channels/skipped/duplicates, encodings, attributes, `#EXTVLCOPT`, `#EXTGRP`, unsupported schemes, global rejection `NotM3u`/`Empty`, HLS master detection) in `crates/tolocha-core/tests/m3u_parser.rs`
+- [ ] T042 [P] [US1] Write failing tests for incremental parsing (same result for any chunk split) and the 64 KiB line limit in `crates/tolocha-core/tests/m3u_incremental.rs`
+- [ ] T043 [P] [US1] Add proptest "never panics, any bytes" and "chunking invariance" properties in `crates/tolocha-core/tests/m3u_props.rs`
+- [ ] T044 [P] [US1] Write failing tests for `ChannelKey` derivation (unique tvg-id, duplicate tvg-id falls back to name, tie-break by group then order) in `crates/tolocha-core/tests/identity.rs` (data-model.md Channel.key, ChannelKey)
+- [ ] T045 [P] [US1] Write failing tests for snapshot round-trip, header/version/digest rejection and atomic write in `crates/tolocha-store/tests/snapshot.rs`
+- [ ] T046 [P] [US1] Write failing `Library` tests with `FakeFetcher`/`MemStore`: add by URL, by `File` path and by `ImportedFile` (data-model.md Playlist.source), duplicate name rejected case-insensitively (data-model.md Playlist.name), proposed name, progress events, cancel, `LoadOutcome` reporting, failure keeps previous snapshot, credentials go to `SecretStore` only, in `crates/tolocha-core/tests/library_add.rs`
 
 ### Implementation for User Story 1
 
-- [ ] T046 [US1] Implement incremental tolerant M3U parser (line splitter with CR/LF/CRLF, UTF-8 with Windows-1252 fallback via `encoding_rs`, attribute tokenizer with recovery, EXTINF/EXTVLCOPT/EXTGRP handling, protocol detection, duplicates) in `crates/tolocha-core/src/m3u/{mod.rs,lines.rs,attrs.rs,entry.rs}` per contracts/m3u-grammar.md, populating data-model.md Channel.name, Channel.url, Channel.logo (http(s) only), Channel.tvg_id (empty → None), Channel.user_agent, Channel.referrer, Channel.protocol and Group.name (empty → "Sin grupo")
-- [ ] T047 [US1] Implement `PlaylistSnapshot` builder (channels ordered by group then appearance, `groups`, `by_key`, `by_number` with data-model.md Channel.number rule: unique positive `tvg-chno` else `index + 1`) in `crates/tolocha-core/src/snapshot.rs`
-- [ ] T048 [US1] Implement `ChannelKey` derivation in `crates/tolocha-core/src/identity.rs` (data-model.md ChannelKey, Channel.key)
-- [ ] T049 [US1] Implement `Library::add`, `Library::load` (streaming fetch → parser, progress, `CancelToken`, data-model.md Playlist.content_hash (BLAKE3, research.md R-19) skip, name proposal from file name/domain, case-insensitive unique name per data-model.md Playlist.name, default data-model.md Playlist.refresh by source kind) in `crates/tolocha-core/src/library.rs`
-- [ ] T050 [P] [US1] Implement snapshot persistence with `postcard` (header `TOLO`, version, length, BLAKE3 digest of the payload; temp file + rename) in `crates/tolocha-store/src/snapshot.rs` (research.md R-07)
-- [ ] T051 [P] [US1] Implement `UreqFetcher` (timeouts per research.md R-05, User-Agent/Referer headers, streaming reader, 2 retries with 1 s/3 s for transient errors, error mapping without URLs) in `crates/tolocha-net/src/lib.rs` with tests against a local `std::net::TcpListener` server in `crates/tolocha-net/tests/fetch.rs`
-- [ ] T052 [P] [US1] Write failing tests then implement `SecretStore` backends: `keyring-core` system store per platform and `OwnerOnlyFile` (`secrets.json`, mode 0600) fallback with availability probe in `crates/tolocha-store/src/secrets.rs` and `crates/tolocha-store/tests/secrets.rs` (research.md R-10; FR-046)
-- [ ] T053 [P] [US1] Define `FilePicker` trait (`pick_playlist() -> Option<PickedFile>`) in `crates/tolocha-ui/src/file_picker.rs` and implement the desktop picker with `rfd` (`xdg-portal` on Linux, native on Windows) in `crates/tolocha-app/src/platform/file_picker_desktop.rs`, producing data-model.md Playlist.source `File { path }` (research.md R-18)
-- [ ] T054 [P] [US1] Implement Android SAF import: `ACTION_OPEN_DOCUMENT` launch and `onActivityResult` copy to `files/imports/<id>.m3u` in `platform/android/app/src/main/java/io/github/izquierdojl/tolochaiptv/TolochaActivity.kt`, and the JNI bridge (`jni` crate, exported callback with `#[unsafe(no_mangle)]` + `// SAFETY:`) in `crates/tolocha-app/src/platform/file_picker_android.rs`, producing data-model.md Playlist.source `ImportedFile { original_name, stored }` (research.md R-18)
-- [ ] T055 [US1] Implement Slint models over `Arc<PlaylistSnapshot>` (groups model, channels-of-group model without copying rows) in `crates/tolocha-ui/src/models.rs`
-- [ ] T056 [US1] Build welcome view with emblem, empty-state illustration and single "Añadir lista" action in `crates/tolocha-ui/ui/views/welcome.slint` (acceptance 1.1; FR-053, FR-054)
-- [ ] T057 [US1] Build add/edit playlist form (URL or file picker via `FilePicker`, optional name with proposal, optional User-Agent/Referer per data-model.md Playlist.user_agent and Playlist.referrer, progress with cancel, inline error messages preserving input, redacted URL display) in `crates/tolocha-ui/ui/views/playlist_form.slint` and controller `crates/tolocha-ui/src/controllers/playlist_form.rs` (FR-001, FR-004, FR-005, FR-045)
-- [ ] T058 [US1] Build browse view: groups column + virtualized channel `ListView` with name and logo slot (monogram placeholder until US2 logos), "Sin grupo" last, empty groups hidden, in `crates/tolocha-ui/ui/views/browse.slint` and `crates/tolocha-ui/src/controllers/browse.rs` (FR-011, FR-012)
-- [ ] T059 [US1] Show non-blocking toast "Se ignoraron N entradas no válidas" and first-time insecure-secret warning (data-model.md Settings.insecure_secret_warning_shown) in `crates/tolocha-ui/src/controllers/notifications.rs` (FR-003, FR-046)
-- [ ] T060 [US1] Wire US1 in `crates/tolocha-app/src/app.rs`: load active playlist snapshot at startup before first frame, run loads on workers, publish snapshots to UI via `invoke_from_event_loop`
-- [ ] T061 [P] [US1] Add criterion benchmarks `parse_50k` in `crates/tolocha-core/benches/parse.rs` (< 500 ms) and `snapshot_decode_50k` in `crates/tolocha-store/benches/snapshot.rs`
-- [ ] T062 [P] [US1] Add fuzz target `fuzz/fuzz_targets/parse_m3u.rs` and `fuzz/Cargo.toml`
+- [ ] T047 [US1] Implement incremental tolerant M3U parser (line splitter with CR/LF/CRLF, UTF-8 with Windows-1252 fallback via `encoding_rs`, attribute tokenizer with recovery, EXTINF/EXTVLCOPT/EXTGRP handling, protocol detection, duplicates) in `crates/tolocha-core/src/m3u/{mod.rs,lines.rs,attrs.rs,entry.rs}` per contracts/m3u-grammar.md, populating data-model.md Channel.name, Channel.url, Channel.logo (http(s) only), Channel.tvg_id (empty → None), Channel.user_agent, Channel.referrer, Channel.protocol and Group.name (empty → "Sin grupo")
+- [ ] T048 [US1] Implement `PlaylistSnapshot` builder (channels ordered by group then appearance, `groups`, `by_key`, `by_number` with data-model.md Channel.number rule: unique positive `tvg-chno` else `index + 1`) in `crates/tolocha-core/src/snapshot.rs`
+- [ ] T049 [US1] Implement `ChannelKey` derivation in `crates/tolocha-core/src/identity.rs` (data-model.md ChannelKey, Channel.key)
+- [ ] T050 [US1] Implement `Library::add`, `Library::load` (streaming fetch → parser, progress, `CancelToken`, data-model.md Playlist.content_hash (BLAKE3, research.md R-19) skip, name proposal from file name/domain, case-insensitive unique name per data-model.md Playlist.name, default data-model.md Playlist.refresh by source kind) in `crates/tolocha-core/src/library.rs`
+- [ ] T051 [P] [US1] Implement snapshot persistence with `postcard` (header `TOLO`, version, length, BLAKE3 digest of the payload; temp file + rename) in `crates/tolocha-store/src/snapshot.rs` (research.md R-07)
+- [ ] T052 [P] [US1] Implement `UreqFetcher` (timeouts per research.md R-05, User-Agent/Referer headers, streaming reader, 2 retries with 1 s/3 s for transient errors, error mapping without URLs) in `crates/tolocha-net/src/lib.rs` with tests against a local `std::net::TcpListener` server in `crates/tolocha-net/tests/fetch.rs`
+- [ ] T053 [P] [US1] Write failing tests then implement `SecretStore` backends: `keyring-core` system store per platform and `OwnerOnlyFile` (`secrets.json`, mode 0600) fallback with availability probe in `crates/tolocha-store/src/secrets.rs` and `crates/tolocha-store/tests/secrets.rs` (research.md R-10; FR-046)
+- [ ] T054 [P] [US1] Define `FilePicker` trait (`pick_playlist() -> Option<PickedFile>`) in `crates/tolocha-ui/src/file_picker.rs` and implement the desktop picker with `rfd` (`xdg-portal` on Linux, native on Windows) in `crates/tolocha-app/src/platform/file_picker_desktop.rs`, producing data-model.md Playlist.source `File { path }` (research.md R-18)
+- [ ] T055 [P] [US1] Implement Android SAF import: `ACTION_OPEN_DOCUMENT` launch and `onActivityResult` copy to `files/imports/<id>.m3u` in `platform/android/app/src/main/java/io/github/izquierdojl/tolochaiptv/TolochaActivity.kt`, and the JNI bridge (`jni` crate, exported callback with `#[unsafe(no_mangle)]` + `// SAFETY:`) in `crates/tolocha-app/src/platform/file_picker_android.rs`, producing data-model.md Playlist.source `ImportedFile { original_name, stored }` (research.md R-18)
+- [ ] T056 [US1] Implement Slint models over `Arc<PlaylistSnapshot>` (groups model, channels-of-group model without copying rows) in `crates/tolocha-ui/src/models.rs`
+- [ ] T057 [US1] Build welcome view with emblem, empty-state illustration and single "Añadir lista" action in `crates/tolocha-ui/ui/views/welcome.slint` (acceptance 1.1; FR-053, FR-054)
+- [ ] T058 [P] [US1] Write failing playlist-form controller tests with a `FakeFilePicker` (cancel keeps the form intact; a picked desktop path fills data-model.md Playlist.source `File`; an Android import fills `ImportedFile`; errors preserve typed input) in `crates/tolocha-ui/tests/playlist_form.rs`
+- [ ] T059 [US1] Build add/edit playlist form (URL or file picker via `FilePicker`, optional name with proposal, optional User-Agent/Referer per data-model.md Playlist.user_agent and Playlist.referrer, progress with cancel, inline error messages preserving input, redacted URL display) in `crates/tolocha-ui/ui/views/playlist_form.slint` and controller `crates/tolocha-ui/src/controllers/playlist_form.rs` (FR-001, FR-004, FR-005, FR-045)
+- [ ] T060 [US1] Build browse view for the three `FormFactor` layouts (TV/Desktop: groups column + channels column; Compact: groups screen → channels screen with Back) with a virtualized channel `ListView` with name and logo slot (monogram placeholder until US2 logos), "Sin grupo" last, empty groups hidden, in `crates/tolocha-ui/ui/views/browse.slint` and `crates/tolocha-ui/src/controllers/browse.rs` (FR-011, FR-012)
+- [ ] T061 [US1] Show non-blocking toast "Se ignoraron N entradas no válidas" and first-time insecure-secret warning (data-model.md Settings.insecure_secret_warning_shown) in `crates/tolocha-ui/src/controllers/notifications.rs` (FR-003, FR-046)
+- [ ] T062 [US1] Wire US1 in `crates/tolocha-app/src/app.rs`: load active playlist snapshot at startup before first frame, run loads on workers, publish snapshots to UI via `invoke_from_event_loop`
+- [ ] T063 [P] [US1] Add criterion benchmarks `parse_50k` in `crates/tolocha-core/benches/parse.rs` (< 500 ms) and `snapshot_decode_50k` in `crates/tolocha-store/benches/snapshot.rs`
+- [ ] T064 [P] [US1] Add fuzz target `fuzz/fuzz_targets/parse_m3u.rs` and `fuzz/Cargo.toml`
 
 **Checkpoint**: US1 completa y validada con quickstart.md Q1–Q3.
 
@@ -146,23 +148,23 @@ errores claros, volver sin perder la posición y logos en caché.
 
 ### Tests for User Story 2 (TDD) ⚠️
 
-- [ ] T063 [P] [US2] Write failing `Navigator` tests (visible groups order, circular prev/next within group, jump by number incl. not found) in `crates/tolocha-core/tests/navigator.rs` (data-model.md Channel.number)
-- [ ] T064 [P] [US2] Write failing `playback::Session` tests with `FakeEngine` and `FakeClock`: Opening→Playing on `FirstFrame`; 10 s timeout→Failed; `StreamLost`→Reconnecting 1/2/4 s→Failed; new play cancels timers; `Unsupported` fails without calling `play`; `PlaybackEvent::Played` emitted once on `FirstFrame` and never written to the store in `crates/tolocha-core/tests/playback.rs` (contracts/player-engine.md)
-- [ ] T065 [P] [US2] Write failing tests for header resolution (channel > playlist > app default; data-model.md Channel.user_agent, Channel.referrer, Playlist.user_agent, Playlist.referrer) in `crates/tolocha-core/tests/headers.rs` (FR-022b)
-- [ ] T066 [P] [US2] Write failing `LogoCache` tests (hit/miss, LRU eviction at 64 MB, failure suppressed 24 h, URL stored only as hash, >512 KB rejected) in `crates/tolocha-store/tests/logos.rs` (data-model.md LogoCacheEntry.url_hash, LogoCacheEntry.file, LogoCacheEntry.size_bytes, LogoCacheEntry.last_used_at, LogoCacheEntry.status)
+- [ ] T065 [P] [US2] Write failing `Navigator` tests (visible groups order, circular prev/next within group, jump by number incl. not found) in `crates/tolocha-core/tests/navigator.rs` (data-model.md Channel.number)
+- [ ] T066 [P] [US2] Write failing `playback::Session` tests with `FakeEngine` and `FakeClock`: Opening→Playing on `FirstFrame`; 10 s timeout→Failed; `StreamLost`→Reconnecting 1/2/4 s→Failed; new play cancels timers; `Unsupported` fails without calling `play`; `PlaybackEvent::Played` emitted once on `FirstFrame` and never written to the store in `crates/tolocha-core/tests/playback.rs` (contracts/player-engine.md)
+- [ ] T067 [P] [US2] Write failing tests for header resolution (channel > playlist > app default; data-model.md Channel.user_agent, Channel.referrer, Playlist.user_agent, Playlist.referrer) in `crates/tolocha-core/tests/headers.rs` (FR-022b)
+- [ ] T068 [P] [US2] Write failing `LogoCache` tests (hit/miss, LRU eviction at 64 MB, failure suppressed 24 h, URL stored only as hash, >512 KB rejected) in `crates/tolocha-store/tests/logos.rs` (data-model.md LogoCacheEntry.url_hash, LogoCacheEntry.file, LogoCacheEntry.size_bytes, LogoCacheEntry.last_used_at, LogoCacheEntry.status)
 
 ### Implementation for User Story 2
 
-- [ ] T067 [US2] Implement `Navigator` in `crates/tolocha-core/src/navigator.rs` (FR-011, FR-015, FR-016)
-- [ ] T068 [US2] Implement `playback::Session` state machine (emitting data-model.md PlaybackEvent `Played`) and header resolution in `crates/tolocha-core/src/playback.rs` (data-model.md "Reproducción"; FR-017, FR-019, FR-020, FR-021, FR-022a, FR-022b)
-- [ ] T069 [P] [US2] Define `PlayerEngine`, `VideoSurface`, `PlayRequest`, `EngineEvent`, `EngineError` and `FakeEngine` in `crates/tolocha-player/src/{lib.rs,fake.rs}` (contracts/player-engine.md)
-- [ ] T070 [US2] Implement `MpvEngine` with `libmpv2` (options table of research.md R-04, per-`loadfile` user-agent/referrer, property observation, `END_FILE` error mapping, `FirstFrame` timing from first render after `PLAYBACK_RESTART`) in `crates/tolocha-player/src/mpv/engine.rs`; all `unsafe` confined to `crates/tolocha-player/src/mpv/` with `// SAFETY:` comments
-- [ ] T071 [US2] Implement `MpvVideoSurface` (render context in `RenderingSetup`, render in `BeforeRendering` with GL state save/restore, `report_swap`, teardown/recreate on Android pause, X11/Wayland display params for vaapi) in `crates/tolocha-player/src/mpv/surface.rs` and hook it via `set_rendering_notifier` in `crates/tolocha-ui/src/video.rs`
-- [ ] T072 [P] [US2] Implement `FsLogoCache` (data-model.md LogoCacheEntry.url_hash as BLAKE3, LogoCacheEntry.file as original bytes ≤ 512 KB with no image decoding (research.md R-20), LogoCacheEntry.size_bytes with 64 MB LRU on LogoCacheEntry.last_used_at, LogoCacheEntry.status with 24 h failure suppression) in `crates/tolocha-store/src/logos.rs` and a logo loader in `crates/tolocha-app/src/logos.rs` (4 concurrent downloads, visible rows first, no retries) (FR-013)
-- [ ] T073 [US2] Show logos with `Monogram` fallback (8 stable tones, two initials) in channel rows: `crates/tolocha-ui/ui/components/channel_row.slint` and tone/initials logic in `crates/tolocha-core/src/monogram.rs` with tests in `crates/tolocha-core/tests/monogram.rs` (FR-012, FR-052)
-- [ ] T074 [US2] Build player view: transparent full-screen video area, overlay panel (channel, group, number, state; 150 ms in, hides after 4 s), digit-entry display, error panel with Retry/Next, "Reconectando…" and "Formato no soportado" in `crates/tolocha-ui/ui/views/player.slint` and `crates/tolocha-ui/src/controllers/player.rs` (FR-017, FR-019, FR-020, FR-022a)
-- [ ] T075 [US2] Wire zapping actions (Up/Down, Channel±, wheel), digit jump, `ShowOverlay`, `Back` restoring focus and scroll position in `crates/tolocha-ui/src/controllers/player.rs` and `crates/tolocha-ui/src/controllers/browse.rs` (FR-014, FR-015, FR-016, FR-018)
-- [ ] T076 [US2] Add diagnostic mode `--bench-zap` (20 zaps, JSON with first-frame times) and on-screen fps counter in `crates/tolocha-app/src/diagnostics.rs` (SC-004, SC-006)
+- [ ] T069 [US2] Implement `Navigator` in `crates/tolocha-core/src/navigator.rs` (FR-011, FR-015, FR-016)
+- [ ] T070 [US2] Implement `playback::Session` state machine (emitting data-model.md PlaybackEvent `Played`) and header resolution in `crates/tolocha-core/src/playback.rs` (data-model.md "Reproducción"; FR-017, FR-019, FR-020, FR-021, FR-022a, FR-022b)
+- [ ] T071 [P] [US2] Define `PlayerEngine`, `VideoSurface`, `PlayRequest`, `EngineEvent`, `EngineError` and `FakeEngine` in `crates/tolocha-player/src/{lib.rs,fake.rs}` (contracts/player-engine.md)
+- [ ] T072 [US2] Implement `MpvEngine` with `libmpv2` (options table of research.md R-04, per-`loadfile` user-agent/referrer, property observation, `END_FILE` error mapping, `FirstFrame` timing from first render after `PLAYBACK_RESTART`) in `crates/tolocha-player/src/mpv/engine.rs`; all `unsafe` confined to `crates/tolocha-player/src/mpv/` with `// SAFETY:` comments
+- [ ] T073 [US2] Implement `MpvVideoSurface` (render context in `RenderingSetup`, render in `BeforeRendering` with GL state save/restore, `report_swap`, teardown/recreate on Android pause, X11/Wayland display params for vaapi) in `crates/tolocha-player/src/mpv/surface.rs` and hook it via `set_rendering_notifier` in `crates/tolocha-ui/src/video.rs`
+- [ ] T074 [P] [US2] Implement `FsLogoCache` (data-model.md LogoCacheEntry.url_hash as BLAKE3, LogoCacheEntry.file as original bytes ≤ 512 KB with no image decoding (research.md R-20), LogoCacheEntry.size_bytes with 64 MB LRU on LogoCacheEntry.last_used_at, LogoCacheEntry.status with 24 h failure suppression) in `crates/tolocha-store/src/logos.rs` and a logo loader in `crates/tolocha-app/src/logos.rs` (4 concurrent downloads, visible rows first, no retries) (FR-013)
+- [ ] T075 [US2] Show logos with `Monogram` fallback (8 stable tones, two initials) in channel rows: `crates/tolocha-ui/ui/components/channel_row.slint` and tone/initials logic in `crates/tolocha-core/src/monogram.rs` with tests in `crates/tolocha-core/tests/monogram.rs` (FR-012, FR-052)
+- [ ] T076 [US2] Build player view: transparent full-screen video area, overlay panel (channel, group, number, state; 150 ms in, hides after 4 s), digit-entry display, error panel with Retry/Next, "Reconectando…" and "Formato no soportado" in `crates/tolocha-ui/ui/views/player.slint` and `crates/tolocha-ui/src/controllers/player.rs` (FR-017, FR-019, FR-020, FR-022a)
+- [ ] T077 [US2] Wire zapping actions (Up/Down, Channel±, wheel), digit jump, `ShowOverlay`, `Back` restoring focus and scroll position in `crates/tolocha-ui/src/controllers/player.rs` and `crates/tolocha-ui/src/controllers/browse.rs` (FR-014, FR-015, FR-016, FR-018)
+- [ ] T078 [US2] Add diagnostic mode `--bench-zap` (20 zaps, JSON with first-frame times) and on-screen fps counter in `crates/tolocha-app/src/diagnostics.rs` (SC-004, SC-006)
 
 **Checkpoint**: US1 + US2 forman el producto mínimo utilizable; validar con quickstart.md Q5, Q8–Q10.
 
@@ -177,17 +179,17 @@ errores claros, volver sin perder la posición y logos en caché.
 
 ### Tests for User Story 3 (TDD) ⚠️
 
-- [ ] T077 [P] [US3] Write failing tests for bounded OSA distance (k=1/k=2, early exit, transpositions) in `crates/tolocha-core/tests/osa.rs`
-- [ ] T078 [P] [US3] Write failing `SearchIndex` tests: spec examples ("TELEMADRID", "telemadri", "andalucia", "telemafrid"), ranking exact > prefix > contains > approximate then channel number, scope group/list, hidden groups excluded, no results, in `crates/tolocha-core/tests/search.rs` (data-model.md Channel.search_key; FR-025…FR-027)
-- [ ] T079 [P] [US3] Add proptest: every channel is found by its own exact normalized name; no panic on any query, in `crates/tolocha-core/tests/search_props.rs`
+- [ ] T079 [P] [US3] Write failing tests for bounded OSA distance (k=1/k=2, early exit, transpositions) in `crates/tolocha-core/tests/osa.rs`
+- [ ] T080 [P] [US3] Write failing `SearchIndex` tests: spec examples ("TELEMADRID", "telemadri", "andalucia", "telemafrid"), ranking exact > prefix > contains > approximate then channel number, scope group/list, hidden groups excluded, no results, in `crates/tolocha-core/tests/search.rs` (data-model.md Channel.search_key; FR-025…FR-027)
+- [ ] T081 [P] [US3] Add proptest: every channel is found by its own exact normalized name; no panic on any query, in `crates/tolocha-core/tests/search_props.rs`
 
 ### Implementation for User Story 3
 
-- [ ] T080 [US3] Implement bounded banded OSA in `crates/tolocha-core/src/search/osa.rs` (research.md R-08)
-- [ ] T081 [US3] Implement `SearchIndex` (contiguous token buffer, length prefilter, ranking, scope) and background build from snapshot in `crates/tolocha-core/src/search/mod.rs`
-- [ ] T082 [US3] Implement cancellable search worker (each keystroke cancels the previous query) in `crates/tolocha-app/src/search_worker.rs`
-- [ ] T083 [US3] Build search view (field focused on open, system on-screen keyboard on TV, scope toggle "Este grupo"/"Toda la lista", live results, "Sin resultados", activating a result plays it and zapping follows its group) in `crates/tolocha-ui/ui/views/search.slint` and `crates/tolocha-ui/src/controllers/search.rs`; `OpenSearch` via `/`, Ctrl+F and visible button (FR-023, FR-024, FR-026)
-- [ ] T084 [P] [US3] Add criterion benchmark `search_query_50k` (< 100 ms per keystroke) in `crates/tolocha-core/benches/search.rs` (SC-005)
+- [ ] T082 [US3] Implement bounded banded OSA in `crates/tolocha-core/src/search/osa.rs` (research.md R-08)
+- [ ] T083 [US3] Implement `SearchIndex` (contiguous token buffer, length prefilter, ranking, scope) and background build from snapshot in `crates/tolocha-core/src/search/mod.rs`
+- [ ] T084 [US3] Implement cancellable search worker (each keystroke cancels the previous query) in `crates/tolocha-app/src/search_worker.rs`
+- [ ] T085 [US3] Build search view (field focused on open, system on-screen keyboard on TV or, if spike S-4 showed it does not open, the in-app D-pad keyboard `crates/tolocha-ui/ui/components/osk.slint` (research.md R-03), scope toggle "Este grupo"/"Toda la lista", live results, "Sin resultados", activating a result plays it and zapping follows its group) in `crates/tolocha-ui/ui/views/search.slint` and `crates/tolocha-ui/src/controllers/search.rs`; `OpenSearch` via `/`, Ctrl+F and visible button (FR-023, FR-024, FR-026)
+- [ ] T086 [P] [US3] Add criterion benchmark `search_query_50k` (< 100 ms per keystroke) in `crates/tolocha-core/benches/search.rs` (SC-005)
 
 **Checkpoint**: Las tres historias P1 funcionan de forma independiente.
 
@@ -201,17 +203,17 @@ errores claros, volver sin perder la posición y logos en caché.
 
 ### Tests for User Story 4 (TDD) ⚠️
 
-- [ ] T085 [P] [US4] Write failing tests for favorites (toggle, unique per playlist, compact reordering, `NotAvailable` state and recovery) in `crates/tolocha-core/tests/favorites.rs` (data-model.md Favorite.key, Favorite.position, Favorite.last_known_name, Favorite.state)
-- [ ] T086 [P] [US4] Write failing reconciliation tests: favorites survive URL, group and quality-suffix changes; tie-break key degrades to `name:<base>` when the duplicate disappears; unmatched → `NotAvailable` in `crates/tolocha-core/tests/reconcile.rs` (data-model.md ChannelKey "Conciliación al actualizar"; SC-010)
-- [ ] T087 [P] [US4] Write failing store tests for `favorites`/`set_favorites` in `crates/tolocha-store/tests/favorites.rs`
+- [ ] T087 [P] [US4] Write failing tests for favorites (toggle, unique per playlist, compact reordering, `NotAvailable` state and recovery) in `crates/tolocha-core/tests/favorites.rs` (data-model.md Favorite.key, Favorite.position, Favorite.last_known_name, Favorite.state)
+- [ ] T088 [P] [US4] Write failing reconciliation tests: favorites survive URL, group and quality-suffix changes; tie-break key degrades to `name:<base>` when the duplicate disappears; unmatched → `NotAvailable` in `crates/tolocha-core/tests/reconcile.rs` (data-model.md ChannelKey "Conciliación al actualizar"; SC-010)
+- [ ] T089 [P] [US4] Write failing store tests for `favorites`/`set_favorites` in `crates/tolocha-store/tests/favorites.rs`
 
 ### Implementation for User Story 4
 
-- [ ] T088 [US4] Implement `Favorites` service (data-model.md Favorite.key, Favorite.position, Favorite.last_known_name, Favorite.state) in `crates/tolocha-core/src/favorites.rs` and key reconciliation in `crates/tolocha-core/src/identity.rs` (FR-028, FR-029, FR-034, FR-035)
-- [ ] T089 [US4] Implement favorites persistence in `crates/tolocha-store/src/store.rs`
-- [ ] T090 [US4] Add "Favoritos" special group first in browse, star indicator, `ToggleFavorite` from list, context menu and player, "No disponible" rows with remove action, in `crates/tolocha-ui/ui/views/browse.slint`, `crates/tolocha-ui/ui/components/context_menu.slint` and `crates/tolocha-ui/src/controllers/favorites.rs`
-- [ ] T091 [US4] Implement "Mover" mode (drag and drop with mouse; arrows/D-pad + confirm/cancel) for reordering in `crates/tolocha-ui/src/controllers/favorites.rs` (contracts/input-actions.md `MoveItem`)
-- [ ] T092 [P] [US4] Add criterion benchmark `reconcile_50k` in `crates/tolocha-core/benches/reconcile.rs`
+- [ ] T090 [US4] Implement `Favorites` service (data-model.md Favorite.key, Favorite.position, Favorite.last_known_name, Favorite.state) in `crates/tolocha-core/src/favorites.rs` and key reconciliation in `crates/tolocha-core/src/identity.rs` (FR-028, FR-029, FR-034, FR-035)
+- [ ] T091 [US4] Implement favorites persistence in `crates/tolocha-store/src/store.rs`
+- [ ] T092 [US4] Add "Favoritos" special group first in browse, star indicator, `ToggleFavorite` from list, context menu and player, "No disponible" rows with remove action, in `crates/tolocha-ui/ui/views/browse.slint`, `crates/tolocha-ui/ui/components/context_menu.slint` and `crates/tolocha-ui/src/controllers/favorites.rs`
+- [ ] T093 [US4] Implement "Mover" mode (drag and drop with mouse; arrows/D-pad + confirm/cancel) for reordering in `crates/tolocha-ui/src/controllers/favorites.rs` (contracts/input-actions.md `MoveItem`)
+- [ ] T094 [P] [US4] Add criterion benchmark `reconcile_50k` in `crates/tolocha-core/benches/reconcile.rs`
 
 **Checkpoint**: US4 validada de forma independiente.
 
@@ -225,13 +227,13 @@ errores claros, volver sin perder la posición y logos en caché.
 
 ### Tests for User Story 5 (TDD) ⚠️
 
-- [ ] T093 [P] [US5] Write failing tests for history (no duplicates, most recent first, max 50 with eviction, clear) in `crates/tolocha-core/tests/history.rs` and `crates/tolocha-store/tests/history.rs` (data-model.md HistoryEntry.key, HistoryEntry.played_at, HistoryEntry.last_known_name)
+- [ ] T095 [P] [US5] Write failing tests for history (no duplicates, most recent first, max 50 with eviction, clear) in `crates/tolocha-core/tests/history.rs` and `crates/tolocha-store/tests/history.rs` (data-model.md HistoryEntry.key, HistoryEntry.played_at, HistoryEntry.last_known_name)
 
 ### Implementation for User Story 5
 
-- [ ] T094 [US5] Implement `History` service (data-model.md HistoryEntry.key, HistoryEntry.played_at, HistoryEntry.last_known_name; max 50) in `crates/tolocha-core/src/history.rs`, `record_play`/`history`/`clear_history` in `crates/tolocha-store/src/store.rs`, and subscribe it to `PlaybackEvent::Played` in `crates/tolocha-app/src/app.rs` (FR-030, FR-032)
-- [ ] T095 [US5] Add "Vistos recientemente" special group after Favoritos and "Borrar historial" with confirmation in `crates/tolocha-ui/src/controllers/browse.rs` and `crates/tolocha-ui/ui/views/browse.slint`
-- [ ] T096 [US5] Add prominent "Continuar: <canal>" action on startup when history exists in `crates/tolocha-ui/ui/views/browse.slint` and `crates/tolocha-ui/src/controllers/startup.rs` (FR-031)
+- [ ] T096 [US5] Implement `History` service (data-model.md HistoryEntry.key, HistoryEntry.played_at, HistoryEntry.last_known_name; max 50) in `crates/tolocha-core/src/history.rs`, `record_play`/`history`/`clear_history` in `crates/tolocha-store/src/store.rs`, and subscribe it to `PlaybackEvent::Played` in `crates/tolocha-app/src/app.rs` (FR-030, FR-032)
+- [ ] T097 [US5] Add "Vistos recientemente" special group after Favoritos and "Borrar historial" with confirmation in `crates/tolocha-ui/src/controllers/browse.rs` and `crates/tolocha-ui/ui/views/browse.slint`
+- [ ] T098 [US5] Add prominent "Continuar: <canal>" action on startup when history exists in `crates/tolocha-ui/ui/views/browse.slint` and `crates/tolocha-ui/src/controllers/startup.rs` (FR-031)
 
 **Checkpoint**: US5 validada de forma independiente.
 
@@ -245,15 +247,15 @@ errores claros, volver sin perder la posición y logos en caché.
 
 ### Tests for User Story 6 (TDD) ⚠️
 
-- [ ] T097 [P] [US6] Write failing `Library` tests: rename (unique name), edit source triggers refresh, delete active selects most recently used (data-model.md Playlist.last_used_at) or none, per-playlist isolation of favorites/history/hidden groups, in `crates/tolocha-core/tests/library_manage.rs` (FR-006, FR-009, FR-033)
-- [ ] T098 [P] [US6] Write failing `RefreshScheduler` tests with `FakeClock`: `OnStartup`, `Daily`, `Never`; offline postpones silently; failure keeps snapshot and records data-model.md Playlist.last_attempt, in `crates/tolocha-core/tests/refresh.rs` (data-model.md Playlist.refresh; FR-007, FR-008)
+- [ ] T099 [P] [US6] Write failing `Library` tests: rename (unique name), edit source triggers refresh, delete active selects most recently used (data-model.md Playlist.last_used_at) or none, per-playlist isolation of favorites/history/hidden groups, in `crates/tolocha-core/tests/library_manage.rs` (FR-006, FR-009, FR-033)
+- [ ] T100 [P] [US6] Write failing `RefreshScheduler` tests with `FakeClock`: `OnStartup`, `Daily`, `Never`; offline postpones silently; failure keeps snapshot and records data-model.md Playlist.last_attempt, in `crates/tolocha-core/tests/refresh.rs` (data-model.md Playlist.refresh; FR-007, FR-008)
 
 ### Implementation for User Story 6
 
-- [ ] T099 [US6] Implement rename, edit source, delete (cascade + secret delete), activate in `crates/tolocha-core/src/library.rs`
-- [ ] T100 [US6] Implement `RefreshScheduler` and atomic snapshot publication with reconciliation in `crates/tolocha-core/src/refresh.rs`
-- [ ] T101 [US6] Build playlist switcher (name, last update, status) reachable from every browse view, and playlist manager (rename, edit, refresh now, refresh policy, delete with confirmation) in `crates/tolocha-ui/ui/views/playlists.slint` and `crates/tolocha-ui/src/controllers/playlists.rs`
-- [ ] T102 [US6] Ensure background refresh never interrupts playback and stops playback when the active playlist is deleted, in `crates/tolocha-app/src/app.rs`
+- [ ] T101 [US6] Implement rename, edit source, delete (cascade + secret delete), activate in `crates/tolocha-core/src/library.rs`
+- [ ] T102 [US6] Implement `RefreshScheduler` and atomic snapshot publication with reconciliation in `crates/tolocha-core/src/refresh.rs`
+- [ ] T103 [US6] Build playlist switcher (name, last update, status) reachable from every browse view, and playlist manager (rename, edit, refresh now, refresh policy, delete with confirmation) in `crates/tolocha-ui/ui/views/playlists.slint` and `crates/tolocha-ui/src/controllers/playlists.rs`
+- [ ] T104 [US6] Ensure background refresh never interrupts playback and stops playback when the active playlist is deleted, in `crates/tolocha-app/src/app.rs`
 
 **Checkpoint**: US6 validada de forma independiente.
 
@@ -267,14 +269,14 @@ errores claros, volver sin perder la posición y logos en caché.
 
 ### Tests for User Story 7 (TDD) ⚠️
 
-- [ ] T103 [P] [US7] Write failing tests for hidden groups (excluded from navigation, zapping and search; survive refresh by normalized name; empty `group_norm` = Sin grupo) in `crates/tolocha-core/tests/hidden_groups.rs` and `crates/tolocha-store/tests/hidden_groups.rs` (data-model.md HiddenGroup.playlist_id, HiddenGroup.group_norm)
+- [ ] T105 [P] [US7] Write failing tests for hidden groups (excluded from navigation, zapping and search; survive refresh by normalized name; empty `group_norm` = Sin grupo) in `crates/tolocha-core/tests/hidden_groups.rs` and `crates/tolocha-store/tests/hidden_groups.rs` (data-model.md HiddenGroup.playlist_id, HiddenGroup.group_norm)
 
 ### Implementation for User Story 7
 
-- [ ] T104 [US7] Implement hidden groups keyed by data-model.md HiddenGroup.playlist_id and HiddenGroup.group_norm in `crates/tolocha-core/src/navigator.rs`, `crates/tolocha-core/src/search/mod.rs` and `crates/tolocha-store/src/store.rs` (FR-038, FR-027)
-- [ ] T105 [US7] Build settings view (language es/en applied immediately via `select_bundled_translation`, startup channel None/LastWatched, per-playlist group visibility) in `crates/tolocha-ui/ui/views/settings.slint` and `crates/tolocha-ui/src/controllers/settings.rs` (data-model.md Settings.language, Settings.startup_channel; FR-036, FR-037)
-- [ ] T106 [US7] Implement startup channel autoplay in `crates/tolocha-ui/src/controllers/startup.rs`
-- [ ] T107 [P] [US7] Complete English and Spanish translations in `crates/tolocha-ui/i18n/en/LC_MESSAGES/tolocha.po` and `crates/tolocha-ui/i18n/es/LC_MESSAGES/tolocha.po`
+- [ ] T106 [US7] Implement hidden groups keyed by data-model.md HiddenGroup.playlist_id and HiddenGroup.group_norm in `crates/tolocha-core/src/navigator.rs`, `crates/tolocha-core/src/search/mod.rs` and `crates/tolocha-store/src/store.rs` (FR-038, FR-027)
+- [ ] T107 [US7] Build settings view (language es/en applied immediately via `select_bundled_translation`, startup channel None/LastWatched, per-playlist group visibility) in `crates/tolocha-ui/ui/views/settings.slint` and `crates/tolocha-ui/src/controllers/settings.rs` (data-model.md Settings.language, Settings.startup_channel; FR-036, FR-037)
+- [ ] T108 [US7] Implement startup channel autoplay in `crates/tolocha-ui/src/controllers/startup.rs`
+- [ ] T109 [P] [US7] Complete English and Spanish translations in `crates/tolocha-ui/i18n/en/LC_MESSAGES/tolocha.po` and `crates/tolocha-ui/i18n/es/LC_MESSAGES/tolocha.po`
 
 **Checkpoint**: Las siete historias funcionan.
 
@@ -284,17 +286,17 @@ errores claros, volver sin perder la posición y logos en caché.
 
 **Purpose**: Privacidad, rendimiento de extremo a extremo, empaquetado y validación final.
 
-- [ ] T108 [P] Add privacy test that runs a full scripted scenario with credentialed URLs and asserts no credential appears in captured logs or UI strings, in `crates/tolocha-app/tests/privacy.rs` (SC-011, FR-045)
-- [ ] T109 [P] Add test asserting no network request occurs without a user action or configured refresh (scripted startup with `FakeFetcher` counting calls) in `crates/tolocha-app/tests/no_unsolicited_network.rs` (FR-044)
-- [ ] T110 [P] Add offline integration test: with data cached from a previous run and a `FakeFetcher` that always fails, start the app core and assert the active list, cached logos, favorites, history and search work and no error dialog is raised (refresh postponed silently) in `crates/tolocha-app/tests/offline.rs` (FR-043)
-- [ ] T111 [P] Add per-view action coverage test (every `Action` available in a view has mouse, keyboard and D-pad bindings) in `crates/tolocha-ui/tests/action_parity.rs` (SC-008)
-- [ ] T112 Add diagnostic mode `--bench-startup` (time to channel list visible, RSS at idle; JSON output) in `crates/tolocha-app/src/diagnostics.rs`, add a step to `.github/workflows/bench.yml` that runs it 10× under `xvfb-run` with the 50k fixture on base and PR and fails if the median exceeds the budgets (1 s, 120 MB) or 110 % of base, and profile memory to stay < 120 MB idle / < 250 MB 1080p (SC-002, SC-007; constitution I)
-- [ ] T113 [P] Create Flatpak manifest `platform/linux/flatpak/io.github.izquierdojl.TolochaIPTV.yml` (freedesktop 25.08, `codecs-extra`, mpv/libplacebo/libass modules, `--device=dri`), `.desktop` and metainfo (research.md R-15)
-- [ ] T114 [P] Create AppImage recipe `platform/linux/appimage/build.sh` bundling libmpv/FFmpeg and excluding GL/EGL/VA/NVIDIA libraries
-- [ ] T115 [P] Create release workflow `.github/workflows/release.yml` (AppImage, Flatpak bundle, APK/AAB for three ABIs, Windows zip best-effort, GPL source offer and license texts of mpv/FFmpeg)
-- [ ] T116 [P] Write user documentation `README.md` (Spanish; install, usage, keyboard/remote shortcuts, privacy, license GPLv3) and `docs/uso.md`
-- [ ] T117 Update `CHANGELOG.md` with the 0.1.0 entry and set workspace version `0.1.0` in `Cargo.toml`
-- [ ] T118 Run quickstart.md validation (sections 1–5) on Linux X11, Linux Wayland and the Android TV reference box; record results and the input parity matrix in `specs/001-iptv-player-mvp/validation.md`
+- [ ] T110 [P] Add privacy test that runs a full scripted scenario with credentialed URLs and asserts no credential appears in captured logs or UI strings, in `crates/tolocha-app/tests/privacy.rs` (SC-011, FR-045)
+- [ ] T111 [P] Add test asserting no network request occurs without a user action or configured refresh (scripted startup with `FakeFetcher` counting calls) in `crates/tolocha-app/tests/no_unsolicited_network.rs` (FR-044)
+- [ ] T112 [P] Add offline integration test: with data cached from a previous run and a `FakeFetcher` that always fails, start the app core and assert the active list, cached logos, favorites, history and search work and no error dialog is raised (refresh postponed silently) in `crates/tolocha-app/tests/offline.rs` (FR-043)
+- [ ] T113 [P] Add per-view action coverage test (every `Action` available in a view has mouse, keyboard and D-pad bindings) in `crates/tolocha-ui/tests/action_parity.rs` (SC-008)
+- [ ] T114 Add diagnostic mode `--bench-startup` (time to channel list visible, RSS at idle; JSON output) in `crates/tolocha-app/src/diagnostics.rs`, add a step to `.github/workflows/bench.yml` that runs it 10× under `xvfb-run` with the 50k fixture on base and PR and fails if the median exceeds the budgets (1 s, 120 MB) or 110 % of base, and profile memory to stay < 120 MB idle / < 250 MB 1080p (SC-002, SC-007; constitution I)
+- [ ] T115 [P] Create Flatpak manifest `platform/linux/flatpak/io.github.izquierdojl.TolochaIPTV.yml` (freedesktop 25.08, `codecs-extra`, mpv/libplacebo/libass modules, `--device=dri`), `.desktop` and metainfo (research.md R-15)
+- [ ] T116 [P] Create AppImage recipe `platform/linux/appimage/build.sh` bundling libmpv/FFmpeg and excluding GL/EGL/VA/NVIDIA libraries
+- [ ] T117 [P] Create release workflow `.github/workflows/release.yml` (AppImage, Flatpak bundle, APK/AAB for three ABIs, Windows zip best-effort, GPL source offer and license texts of mpv/FFmpeg)
+- [ ] T118 [P] Write user documentation `README.md` (Spanish; install, usage, keyboard/remote shortcuts, privacy, license GPLv3) and `docs/uso.md`
+- [ ] T119 Update `CHANGELOG.md` with the 0.1.0 entry and set workspace version `0.1.0` in `Cargo.toml`
+- [ ] T120 Run quickstart.md validation (sections 1–5) on Linux X11, Linux Wayland and the Android TV reference box; record results and the input parity matrix in `specs/001-iptv-player-mvp/validation.md`
 
 ---
 
@@ -304,13 +306,13 @@ errores claros, volver sin perder la posición y logos en caché.
 
 - **Setup (Phase 1)**: sin dependencias.
 - **Foundational (Phase 2)**: depende de Setup; BLOQUEA todas las historias. Los spikes T011 y T013
-  bloquean además T070–T071 (US2).
+  bloquean además T072–T073 (US2).
 - **US1 (Phase 3)**: depende de Foundational.
 - **US2 (Phase 4)**: depende de Foundational y de los spikes; usa la vista de navegación de US1
-  (T058) para entrar al reproductor.
-- **US3 (Phase 5)**: depende de Foundational y del snapshot de US1 (T047).
+  (T060) para entrar al reproductor.
+- **US3 (Phase 5)**: depende de Foundational y del snapshot de US1 (T048).
 - **US4, US5, US6 (Phases 6–8)**: dependen de US1. US4 y US5 se integran en la vista de US1; US5
-  consume el evento `Played` que emite la sesión de US2 (T068), sin que US2 dependa de US5.
+  consume el evento `Played` que emite la sesión de US2 (T070), sin que US2 dependa de US5.
 - **US7 (Phase 9)**: depende de US1; los grupos ocultos tocan navegador (US2) y búsqueda (US3).
 - **Polish (Phase 10)**: depende de las historias que se vayan a entregar.
 
@@ -336,9 +338,9 @@ Setup → Foundational ─┬─► US1 ─┬─► US2 ─┬─► US5
 
 - Setup: T003–T006 y T008–T010 en paralelo tras T001–T002.
 - Foundational: spikes T012–T014 en paralelo con T011; tests T015, T018, T022, T025 y T027 en
-  paralelo; UI base T029–T031, T033 y T034 en paralelo; T036–T038 en paralelo.
-- US1: todos los tests T039–T045 en paralelo; T050, T051 y T052 en paralelo con T046–T049.
-- US2: tests T063–T066 en paralelo; T069 y T072 en paralelo con T067–T068.
+  paralelo; UI base T029–T032, T034 y T035 en paralelo; T037–T039 en paralelo.
+- US1: todos los tests T040–T046 en paralelo; T051, T052 y T053 en paralelo con T047–T050.
+- US2: tests T065–T068 en paralelo; T071 y T074 en paralelo con T069–T070.
 - US3, US4 y US6 pueden avanzar en paralelo tras US1 si hay varias personas.
 
 ---
@@ -384,7 +386,7 @@ Task: "Define PlayerEngine and FakeEngine in crates/tolocha-player/src/lib.rs"
 5. US4 → US5 → US6 (P2), validando cada una con su escenario.
 6. US7 (P3).
 7. Phase 10: privacidad, presupuestos de extremo a extremo, empaquetado y validación completa
-   (T118) antes de publicar la 0.1.0.
+   (T120) antes de publicar la 0.1.0.
 
 ---
 
