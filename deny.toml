@@ -32,6 +32,8 @@ confidence-threshold = 0.9
 [bans]
 multiple-versions = "warn"
 wildcards = "deny"
+# Path dependencies between the workspace crates (all `publish = false`).
+allow-wildcard-paths = true
 deny = [
     # Abandoned; 3.0 is a non-building tombstone (RUSTSEC-2025-0141).
     { name = "bincode" },
