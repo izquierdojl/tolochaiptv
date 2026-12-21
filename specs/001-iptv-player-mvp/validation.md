@@ -26,3 +26,13 @@ arranque o memoria empeoran más de un 10 %.
 `platform/linux/appimage/build.sh` genera `TolochaIPTV-0.1.0-x86_64.AppImage` (98 MB). Arranca,
 añade una lista, reproduce 720p con `vaapi-copy` y hace los 20 cambios de `--bench-zap`. Sin probar
 en otra distribución.
+
+## Paquetes (T115–T117, 2026-12-21)
+
+El workflow de release, lanzado a mano sobre `790cbce`, genera los cinco paquetes: AppImage
+(96 MB), Flatpak (11 MB), `.deb` (9 MB), `.rpm` (10 MB) y `.msi` (62 MB).
+
+- `.deb`, `.rpm` y `.msi` además se instalan y arrancan (`--help`) en el propio workflow.
+- Sin probar: ejecutar el Flatpak (incluidos los códecs H.264/HEVC), reproducir en Windows y en
+  Fedora, y el borrador de release, que solo se crea con un tag `v*`.
+- T117 sigue abierta: faltan el APK y el AAB de Android.
