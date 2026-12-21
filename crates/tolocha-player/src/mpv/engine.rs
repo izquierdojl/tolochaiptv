@@ -11,6 +11,9 @@ use libmpv2::{Format, Mpv, mpv_end_file_reason, mpv_error};
 use super::surface::MpvVideoSurface;
 use crate::{EngineError, EngineEvent, PlayRequest, PlayerEngine};
 
+// A list, not a requirement: when none of them can decode a stream (a codec or a profile the
+// device does not do in hardware), mpv falls back on software decoding by itself (mpv manual,
+// `--hwdec`), so such a stream still plays, only slower.
 #[cfg(target_os = "android")]
 const HWDEC: &str = "mediacodec,mediacodec-copy";
 #[cfg(not(target_os = "android"))]
@@ -363,5 +366,29 @@ fn map_error(error: &libmpv2::Error) -> EngineError {
             _ => EngineError::Internal,
         },
         _ => EngineError::Internal,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use libmpv2::{Error, mpv_error};
+
+    use super::*;
+
+    /// A stream the device cannot decode ends as a failure with a reason that the UI can tell the
+    /// user, never as silence or a black screen.
+    #[test]
+    fn what_mpv_cannot_open_or_decode_becomes_an_engine_error() {
+        let cases = [
+            (mpv_error::LoadingFailed, EngineError::Network),
+            (mpv_error::UnknownFormat, EngineError::Unsupported),
+            (mpv_error::Unsupported, EngineError::Unsupported),
+            (mpv_error::NothingToPlay, EngineError::Decode),
+            (mpv_error::Generic, EngineError::Internal),
+        ];
+        for (code, expected) in cases {
+            assert_eq!(map_error(&Error::Raw(code)), expected, "{code:?}");
+        }
+        assert_eq!(map_error(&Error::Null), EngineError::Internal);
     }
 }

@@ -7,6 +7,37 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 
 ## [Unreleased]
 
+### Added
+
+- Android: las credenciales (usuario, contraseña o token de las listas) se guardan cifradas con una
+  clave del Android Keystore, en lugar de en un archivo privado.
+- Las credenciales que una versión anterior dejó en `secrets.json` pasan solas al almacén seguro del
+  sistema (Android, Linux y Windows) cuando este responde; el archivo se borra solo si todas se
+  han comprobado.
+- Mensajes específicos cuando el certificado HTTPS de un servidor no es válido (caducado, de otro
+  servidor, autofirmado o de una autoridad no reconocida); la aplicación no ofrece continuar.
+- Diagnóstico: `--mem` (memoria propia cada 5 s, en Linux y Android) y `--video-sync` (modo de
+  sincronización del vídeo; con `--fps` registra los contadores de temporización). Los nombres de
+  los campos de las líneas de medida son estables dentro de una versión menor.
+- Android: las opciones de diagnóstico se pasan con el extra `tolocha.args` del intent y los
+  resultados salen por `logcat` (etiqueta `TolochaIPTV`).
+- Android: el APK de lanzamiento se firma con la clave del proyecto (secretos de GitHub); sin la
+  clave, o en un pull request, se construye el de depuración. `versionCode` crece con la versión.
+- Guía para Android y Android TV (`docs/android.md`) y script que genera la batería de canales de
+  prueba (`scripts/make-battery.sh`).
+
+### Changed
+
+- Android: solo se admiten dispositivos de 64 bits (ARM de 64 bits y x86_64). ARM de 32 bits queda
+  descartado.
+- Los informes de `--bench-startup` y `--bench-zap` también se registran con el prefijo `bench`.
+- CI: los cambios que solo tocan documentación ya no lanzan los workflows.
+
+### Fixed
+
+- `fuzz.yml` tenía `workflow_dispatch` dentro del bloque `concurrency` y GitHub lo rechazaba en cada
+  push.
+
 ## [0.1.0] - 2026-12-21
 
 ### Added

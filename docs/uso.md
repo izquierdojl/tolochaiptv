@@ -52,6 +52,11 @@ mando, recorre los botones con izquierda y derecha y púlsalos con Enter u OK.
 - **Canal al arrancar**: ninguno o el último visto.
 - **Grupos**: oculta los que no quieras ver.
 
+## Android y Android TV
+
+Consulta [android.md](./android.md): requisitos (solo 64 bits), instalación, mando a distancia y
+credenciales.
+
 ## Dónde se guardan los datos
 
 En Linux, en `~/.local/share/tolochaiptv/` (datos) y `~/.cache/tolochaiptv/` (registro), o bajo las rutas de
@@ -66,3 +71,9 @@ En Linux, en `~/.local/share/tolochaiptv/` (datos) y `~/.cache/tolochaiptv/` (re
 | `--add URL` | Añade una lista antes de abrir la ventana |
 | `--bench-startup` | Mide arranque y memoria, escribe el resultado y sale |
 | `--bench-zap [N]` | Mide 20 cambios de canal desde el canal N, escribe el resultado y sale |
+| `--mem` | Registra cada 5 s la memoria propia (Linux y Android) |
+| `--video-sync audio\|display-resample` | Modo de sincronización del vídeo; con `--fps` registra los contadores de temporización |
+
+En Android, estas opciones se pasan en el extra `tolocha.args` del intent y salen por `logcat`
+(véase [android.md](./android.md)). Los nombres de los campos de las líneas de medida son estables
+dentro de una versión menor.
