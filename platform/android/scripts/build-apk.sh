@@ -33,6 +33,8 @@ for abi in "${abis[@]}"; do
   out="$android/app/src/main/jniLibs/$abi"
   mkdir -p "$out"
   cp "$libs"/*.so "$root/target/$triple/release/libtolocha_app.so" "$out/"
+  # Without debug symbols the libraries weigh about half.
+  "$ANDROID_NDK_HOME"/toolchains/llvm/prebuilt/*/bin/llvm-strip --strip-unneeded "$out"/*.so
   # The C++ runtime of the NDK that linked the app: the prebuilt Skia needs a recent one (r30).
   sysroot_triple="${triple/armv7-linux-androideabi/arm-linux-androideabi}"
   cp "$ANDROID_NDK_HOME"/toolchains/llvm/prebuilt/*/sysroot/usr/lib/"$sysroot_triple"/libc++_shared.so "$out/"

@@ -61,6 +61,10 @@ jobs:
         with:
           path: platform/android/libmpv/jniLibs
           key: libmpv-${{ hashFiles('platform/android/scripts/build-libmpv.sh') }}-r30
+      # Gradle downloads its plugins from Maven Central, which can answer 429 to a busy runner.
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: wrapper
       - name: Build the APK
         env:
           ANDROID_NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}

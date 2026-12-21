@@ -173,5 +173,7 @@ jobs:
 
           The Android APK is a debug build (signed with a debug key), for trying the app.
           NOTES
-          gh release create "$TAG" packages/* --repo "$GITHUB_REPOSITORY" --draft \
+          # Some artifacts keep the folder of their build (the rpm), and only files can be attached.
+          mapfile -t files < <(find packages -type f | sort)
+          gh release create "$TAG" "${files[@]}" --repo "$GITHUB_REPOSITORY" --draft \
             --verify-tag --title "TolochaIPTV $TAG" --notes-file notes.md
