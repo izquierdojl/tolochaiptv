@@ -164,7 +164,7 @@ errores claros, volver sin perder la posición y logos en caché.
 - [X] T075 [US2] Show logos with `Monogram` fallback (8 stable tones, two initials) in channel rows: `crates/tolocha-ui/ui/components/channel_row.slint` and tone/initials logic in `crates/tolocha-core/src/monogram.rs` with tests in `crates/tolocha-core/tests/monogram.rs` (FR-012, FR-052)
 - [X] T076 [US2] Build player view: transparent full-screen video area, overlay panel (channel, group, number, state; 150 ms in, hides after 4 s), digit-entry display, error panel with Retry/Next, "Reconectando…" and "Formato no soportado" in `crates/tolocha-ui/ui/views/player.slint` and `crates/tolocha-ui/src/controllers/player.rs` (FR-017, FR-019, FR-020, FR-022a)
 - [X] T077 [US2] Wire zapping actions (Up/Down, Channel±, wheel), digit jump, `ShowOverlay`, `Back` restoring focus and scroll position in `crates/tolocha-ui/src/controllers/player.rs` and `crates/tolocha-ui/src/controllers/browse.rs` (FR-014, FR-015, FR-016, FR-018)
-- [ ] T078 [US2] Add diagnostic mode `--bench-zap` (20 zaps, JSON with first-frame times) and on-screen fps counter in `crates/tolocha-app/src/diagnostics.rs` (SC-004, SC-006)
+- [X] T078 [US2] Add diagnostic mode `--bench-zap` (20 zaps, JSON with first-frame times) and on-screen fps counter in `crates/tolocha-app/src/diagnostics.rs` (SC-004, SC-006)
 
 **Checkpoint**: US1 + US2 forman el producto mínimo utilizable; validar con quickstart.md Q5, Q8–Q10.
 

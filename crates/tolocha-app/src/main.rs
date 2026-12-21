@@ -16,7 +16,8 @@ use std::sync::Arc;
 use tolocha_core::library::Library;
 use tolocha_core::ports::{Store, SystemLocale};
 
-const USAGE: &str = "Usage: tolochaiptv [--data-dir DIR] [--verbose]";
+const USAGE: &str =
+    "Usage: tolochaiptv [--data-dir DIR] [--verbose] [--fps] [--bench-zap [CHANNEL]]";
 
 #[derive(Debug, Default)]
 struct Args {
@@ -28,9 +29,12 @@ struct Args {
     screen: Option<String>,
     add: Option<String>,
     play: Option<u32>,
+    bench_zap: Option<u32>,
+    fps: bool,
 }
 
-fn parse_args(mut args: impl Iterator<Item = std::ffi::OsString>) -> Result<Args, String> {
+fn parse_args(args: impl Iterator<Item = std::ffi::OsString>) -> Result<Args, String> {
+    let mut args = args.peekable();
     let mut parsed = Args::default();
     while let Some(arg) = args.next() {
         match arg.to_str() {
@@ -38,6 +42,17 @@ fn parse_args(mut args: impl Iterator<Item = std::ffi::OsString>) -> Result<Args
                 parsed.data_dir = Some(args.next().ok_or("--data-dir needs a directory")?.into());
             }
             Some("--verbose") => parsed.verbose = true,
+            Some("--fps") => parsed.fps = true,
+            Some("--bench-zap") => {
+                let number = args.next_if(|a| a.to_str().is_some_and(|a| !a.starts_with("--")));
+                parsed.bench_zap = Some(match number {
+                    Some(number) => number
+                        .to_string_lossy()
+                        .parse()
+                        .map_err(|_| "--bench-zap needs a channel number")?,
+                    None => 1,
+                });
+            }
             Some("--snapshot") if cfg!(debug_assertions) => {
                 parsed.snapshot = Some(args.next().ok_or("--snapshot needs a file")?.into());
             }
@@ -145,6 +160,8 @@ fn start(dirs: &platform::Dirs, args: Args) -> Result<(), String> {
             search: args.search,
             screen: args.screen,
             play: args.play,
+            bench_zap: args.bench_zap,
+            fps: args.fps,
         },
         playback_engine(),
     )

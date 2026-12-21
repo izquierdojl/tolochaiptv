@@ -29,6 +29,8 @@ export global AppState {
     in property <bool> dialog-confirm-focused;
     // Name shown in the delete-playlist dialog.
     in property <string> dialog-subject;
+    // Diagnostic frames per second; negative hides the counter.
+    in property <int> fps: -1;
     callback dialog-confirmed();
     callback dialog-cancelled();
 }
@@ -107,6 +109,18 @@ export component AppWindow inherits Window {
                 width: min(self.preferred-width, parent.width - 4 * Theme.spacing);
                 x: (parent.width - self.width) / 2;
                 y: parent.height - self.height - 3 * Theme.spacing;
+            }
+
+            if AppState.fps >= 0: Rectangle {
+                x: parent.width - self.width - Theme.spacing;
+                y: Theme.spacing;
+                width: fps-text.preferred-width + 2 * Theme.spacing;
+                height: fps-text.preferred-height + Theme.spacing;
+                background: Theme.overlay;
+                fps-text := Text {
+                    text: AppState.fps + " fps";
+                    color: Theme.foreground;
+                }
             }
 
             if MenuBridge.open: ContextMenu { }

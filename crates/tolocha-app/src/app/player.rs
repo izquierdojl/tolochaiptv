@@ -4,6 +4,7 @@
 //! controller interprets the keys. The player keeps the snapshot it started with, so a background
 //! refresh never disturbs what is on screen (FR-008).
 
+use std::io::Write as _;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -18,6 +19,8 @@ use tolocha_ui::controllers::player::{
 };
 use tolocha_ui::present::{self, NowPlaying};
 use tolocha_ui::video::VideoLayer;
+
+use crate::diagnostics::{ZapBench, ZapStep};
 use tolocha_ui::{AppWindow, PlayerBridge, Screen};
 
 use super::{SystemClock, Ui, View, post, with_ui};
@@ -40,6 +43,10 @@ impl std::fmt::Debug for Engine {
     }
 }
 
+/// How long `--bench-zap` shows each channel, and how long it waits for one.
+const BENCH_DWELL: std::time::Duration = std::time::Duration::from_millis(500);
+const BENCH_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(11);
+
 /// Playback state that outlives the player view.
 pub(super) struct Playback {
     engine: Option<Box<dyn PlayerEngine>>,
@@ -48,6 +55,12 @@ pub(super) struct Playback {
     session_timer: Timer,
     overlay_timer: Timer,
     digit_timer: Timer,
+}
+
+impl Playback {
+    pub(super) fn available(&self) -> bool {
+        self.engine.is_some()
+    }
 }
 
 /// The player view.
@@ -193,6 +206,7 @@ impl Ui {
     pub(super) fn on_engine_event(&mut self, event: EngineEvent) {
         if let EngineEvent::FirstFrame { elapsed } = &event {
             log::info!("first frame after {} ms", elapsed.as_millis());
+            self.bench_outcome(Some(*elapsed));
         }
         if let EngineEvent::VideoParams {
             width,
@@ -222,6 +236,9 @@ impl Ui {
             state.player.set_status(status);
         }
         self.present_player();
+        if matches!(status, Some(Status::Failed(_))) {
+            self.bench_outcome(None);
+        }
         match self.playback.session.next_deadline() {
             Some(at) => {
                 let wait = at.saturating_duration_since(std::time::Instant::now());
@@ -279,6 +296,66 @@ impl Ui {
     }
 
     /// Applies a player action and carries out what it asks for.
+    /// Counts the frames drawn and shows them each second (SC-006).
+    pub(super) fn show_fps(&mut self) {
+        let Some(video) = self.playback.video.clone() else {
+            log::warn!("--fps needs the video renderer");
+            return;
+        };
+        let app = self.app.clone();
+        self.fps_timer.start(
+            slint::TimerMode::Repeated,
+            std::time::Duration::from_secs(1),
+            move || {
+                if let Some(app) = app.upgrade() {
+                    let frames = i32::try_from(video.take_frames()).unwrap_or(i32::MAX);
+                    app.global::<tolocha_ui::AppState>().set_fps(frames);
+                }
+            },
+        );
+    }
+
+    /// Starts `--bench-zap` on the channel already chosen.
+    pub(super) fn start_bench(&mut self) {
+        self.bench = Some(ZapBench::default());
+        self.bench_watch();
+    }
+
+    /// A channel is opening: give it a limit, as a silent stream must not stall the run.
+    fn bench_watch(&mut self) {
+        if let Some(bench) = &mut self.bench {
+            bench.opened();
+            self.bench_timer
+                .start(slint::TimerMode::SingleShot, BENCH_TIMEOUT, || {
+                    with_ui(|ui| ui.bench_outcome(None));
+                });
+        }
+    }
+
+    fn bench_outcome(&mut self, time: Option<std::time::Duration>) {
+        match self.bench.as_mut().and_then(|b| b.outcome(time)) {
+            None => {}
+            Some(ZapStep::Next) => {
+                self.bench_timer
+                    .start(slint::TimerMode::SingleShot, BENCH_DWELL, || {
+                        with_ui(|ui| {
+                            ui.bench_watch();
+                            ui.player_do(|p| p.step(1));
+                        });
+                    });
+            }
+            Some(ZapStep::Done(report)) => {
+                self.bench = None;
+                if let Err(err) = writeln!(std::io::stdout(), "{report}") {
+                    log::error!("could not write the report: {err}");
+                }
+                if let Err(err) = slint::quit_event_loop() {
+                    log::error!("could not quit: {err}");
+                }
+            }
+        }
+    }
+
     pub(super) fn player_do(&mut self, f: impl FnOnce(&mut Player) -> PlayerEffect) {
         let View::Player(state) = &mut self.view else {
             return;

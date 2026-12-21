@@ -7,6 +7,8 @@ use std::cell::RefCell;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
+
+use crate::diagnostics::ZapBench;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use slint::ComponentHandle;
@@ -97,6 +99,10 @@ pub struct Options {
     pub screen: Option<String>,
     /// Debug builds only: play the channel with this number at start-up.
     pub play: Option<u32>,
+    /// Measure 20 channel changes from this channel number, print them and quit.
+    pub bench_zap: Option<u32>,
+    /// Show the frames drawn per second.
+    pub fps: bool,
 }
 
 enum View {
@@ -152,6 +158,10 @@ struct Ui {
     /// "OK" held on a list row (contracts/input-actions.md).
     long_press: LongPress,
     hold_timer: slint::Timer,
+    /// `--bench-zap` in progress.
+    bench: Option<ZapBench>,
+    bench_timer: slint::Timer,
+    fps_timer: slint::Timer,
 }
 
 thread_local! {
@@ -230,6 +240,9 @@ pub fn run(
         logos,
         long_press: LongPress::default(),
         hold_timer: slint::Timer::default(),
+        bench: None,
+        bench_timer: slint::Timer::default(),
+        fps_timer: slint::Timer::default(),
     }));
     UI.with(|cell| *cell.borrow_mut() = Some(Rc::clone(&ui)));
 
@@ -253,6 +266,29 @@ pub fn run(
                 None => log::warn!("--play: no channel {number}"),
             }
         });
+    }
+    if options.fps {
+        with_ui(Ui::show_fps);
+    }
+    let mut bench_error = None;
+    if let Some(number) = options.bench_zap {
+        with_ui(|ui| {
+            if !ui.playback.available() {
+                bench_error = Some("--bench-zap: playback is not available".to_owned());
+                return;
+            }
+            let Some(channel) = ui.browse.as_ref().and_then(|s| s.browse.by_number(number)) else {
+                bench_error = Some(format!("--bench-zap: no channel {number}"));
+                return;
+            };
+            ui.browse_select(|b| b.reveal(channel));
+            ui.start_bench();
+            ui.play(channel);
+        });
+    }
+    if let Some(error) = bench_error {
+        UI.with(|cell| cell.borrow_mut().take());
+        return Err(error);
     }
     if options.open_form {
         with_ui(Ui::open_form);

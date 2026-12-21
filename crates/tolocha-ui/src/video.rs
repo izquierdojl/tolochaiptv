@@ -18,6 +18,7 @@ pub struct VideoLayer {
     active: Rc<Cell<bool>>,
     /// The renderer finished its setup (with or without video).
     settled: Rc<Cell<bool>>,
+    frames: Rc<Cell<u32>>,
     waiters: Rc<RefCell<Vec<Waiter>>>,
 }
 
@@ -53,6 +54,11 @@ impl VideoLayer {
                 }
             });
         }
+    }
+
+    /// Frames the window drew since the last call, for the diagnostic fps counter (SC-006).
+    pub fn take_frames(&self) -> u32 {
+        self.frames.take()
     }
 
     pub fn set_active(&self, active: bool) {
@@ -131,7 +137,12 @@ pub fn attach<C: ComponentHandle + 'static>(
                     );
                 }
             }
-            slint::RenderingState::AfterRendering if ready => surface.report_swap(),
+            slint::RenderingState::AfterRendering => {
+                notify.frames.set(notify.frames.get().saturating_add(1));
+                if ready {
+                    surface.report_swap();
+                }
+            }
             slint::RenderingState::RenderingTeardown if ready => {
                 surface.deinit();
                 ready = false;
