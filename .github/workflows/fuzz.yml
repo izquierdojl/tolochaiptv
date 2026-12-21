@@ -3,6 +3,13 @@ name: Fuzz
 on:
   pull_request:
     branches: [main]
+    paths-ignore: &docs
+      - "**/*.md"
+      - "docs/**"
+      - "specs/**"
+      - ".specify/**"
+      - ".claude/**"
+      - "LICENSE"
   schedule:
     - cron: "17 3 * * 0"
 

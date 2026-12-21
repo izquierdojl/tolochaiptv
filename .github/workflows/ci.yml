@@ -5,7 +5,21 @@ name: CI
 on:
   push:
     branches: [dev]
+    paths-ignore:
+      - "**/*.md"
+      - "docs/**"
+      - "specs/**"
+      - ".specify/**"
+      - ".claude/**"
+      - "LICENSE"
   pull_request:
+    paths-ignore:
+      - "**/*.md"
+      - "docs/**"
+      - "specs/**"
+      - ".specify/**"
+      - ".claude/**"
+      - "LICENSE"
 
 # A newer push to the same branch or pull request makes the running one pointless.
 concurrency:

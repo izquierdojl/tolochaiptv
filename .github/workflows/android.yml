@@ -6,6 +6,13 @@ name: Android
 on:
   pull_request:
     branches: [main]
+    paths-ignore: &docs
+      - "**/*.md"
+      - "docs/**"
+      - "specs/**"
+      - ".specify/**"
+      - ".claude/**"
+      - "LICENSE"
   workflow_call:
 
 # A newer push to the same branch or pull request makes the running one pointless.

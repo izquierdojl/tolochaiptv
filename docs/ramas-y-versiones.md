@@ -31,3 +31,10 @@ antes de abrir la PR hacia `main`.
 2. Abrir una PR de `dev` a `main` y esperar a que pasen todos los workflows.
 3. Fusionarla, poner la etiqueta `vX.Y.Z` en `main` y subirla.
 4. Revisar el borrador de release y publicarlo (como pre-release mientras se prueba).
+
+## Qué dispara la integración continua
+
+Los cambios que solo tocan documentación (`**/*.md`, `docs/`, `specs/`, `.specify/`, `.claude/` y
+`LICENSE`) no lanzan ningún workflow al subir a `dev` ni en los pull requests: no hay nada que
+compilar ni probar y se ahorran minutos de GitHub Actions. Si un commit mezcla documentación y
+código, sí se ejecuta. Las versiones (etiqueta `v*`) y el fuzz semanal no se ven afectados.
