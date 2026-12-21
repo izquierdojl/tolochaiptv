@@ -123,6 +123,7 @@ fn android_main(android: slint::android::AndroidApp) {
         .unwrap_or_else(std::env::temp_dir);
     let dirs = platform::Dirs::resolve(Some(root));
     logging::init(Some(&dirs.cache), log::LevelFilter::Info);
+    platform::android::init(&android);
     if let Err(err) = slint::android::init(android) {
         log::error!("could not start the window system: {err}");
         return;

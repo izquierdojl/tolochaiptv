@@ -36,6 +36,7 @@ rfd.workspace = true
 sys-locale.workspace = true
 
 [target.'cfg(target_os = "android")'.dependencies]
+jni = "0.22"
 slint = { workspace = true, features = ["backend-android-activity-06"] }
 sys-locale.workspace = true
 

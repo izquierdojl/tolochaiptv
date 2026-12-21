@@ -50,6 +50,18 @@ emulador `Medium_Phone` (x86_64, Android 37, teclado y táctil) con NDK r30:
   real pulsa más tiempo).
 - Sin probar: arm64-v8a y armeabi-v7a en dispositivo, mando de televisión, decodificación por
   hardware real (el emulador usa software), memoria y rendimiento en una caja Android TV.
-- Pendiente: importar ficheros con SAF (T055), almacén de claves del sistema, correspondencia de
+- Pendiente: almacén de claves del sistema, correspondencia de
   teclas del mando (T037) y firmar una versión de lanzamiento (T117 solo adjunta el APK de
   depuración).
+
+### Importar ficheros en Android (T055)
+
+`TolochaActivity.pickPlaylist` abre el selector de documentos del sistema, copia el documento a
+`files/imports/<marca de tiempo>.m3u` y la app llama a ese método por JNI desde un hilo de
+trabajo. En el emulador: el formulario muestra el nombre del fichero, propone el nombre de la
+lista, la copia privada tiene los mismos bytes y la lista carga sus 4 canales.
+
+- El selector del emulador no indexaba un `.m3u` copiado con `adb push` (lo trata como lista de
+  audio), así que se probó con la misma lista guardada como `.txt`; la app acepta cualquier tipo.
+- Sin probar: cancelar el selector, ficheros grandes (50.000 canales) y la actividad destruida
+  mientras el selector está abierto.

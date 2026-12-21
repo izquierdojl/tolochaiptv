@@ -6,7 +6,7 @@ use std::sync::Arc;
 use keyring_core::CredentialStore;
 
 #[cfg(target_os = "android")]
-mod android;
+pub(crate) mod android;
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 pub mod file_picker_desktop;
 #[cfg(target_os = "linux")]
@@ -51,7 +51,7 @@ pub fn file_picker() -> Arc<dyn tolocha_ui::file_picker::FilePicker> {
     #[cfg(any(target_os = "linux", target_os = "windows"))]
     return Arc::new(file_picker_desktop::DesktopFilePicker);
     #[cfg(target_os = "android")]
-    return Arc::new(android::NoFilePicker);
+    return Arc::new(android::AndroidFilePicker);
 }
 
 /// Language code of the user interface (`es`, `en`…), as the system reports it.
