@@ -86,3 +86,11 @@ renderizador de la interfaz en Android, no publica binarios para esa arquitectur
 desde las fuentes queda fuera del MVP. Las cajas de televisión con sistema de 32 bits no podrán
 instalarlo. Además, los bindings de `libmpv2-sys` están pregenerados para 64 bits y habría que
 generarlos (`use-bindgen`) para ARM de 32 bits.
+
+## Pruebas del usuario sobre la pre-release v0.1.0 (2026-12-21)
+
+- **Linux** (AppImage, Flatpak, `.deb`, `.rpm`): probados a mano por el usuario, funcionan
+  correctamente.
+- **Windows** (`.msi`): solo comprobado en CI que se instala y arranca (`--help`). Sin probar la
+  reproducción ni la interfaz.
+- **Android** (APK de depuración): aplazado por decisión del usuario.
