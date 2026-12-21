@@ -1,0 +1,5 @@
+libmpv/
+.gradle/
+build/
+local.properties
+app/src/main/jniLibs/

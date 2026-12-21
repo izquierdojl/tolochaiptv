@@ -5,6 +5,8 @@ use std::sync::Arc;
 
 use keyring_core::CredentialStore;
 
+#[cfg(target_os = "android")]
+mod android;
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 pub mod file_picker_desktop;
 #[cfg(target_os = "linux")]
@@ -12,6 +14,8 @@ mod linux;
 #[cfg(target_os = "windows")]
 mod windows;
 
+#[cfg(target_os = "android")]
+use android as imp;
 #[cfg(target_os = "linux")]
 use linux as imp;
 #[cfg(target_os = "windows")]
@@ -40,6 +44,14 @@ impl Dirs {
 /// The system keyring, or `None` when the platform has none.
 pub fn keyring_store() -> Option<Arc<CredentialStore>> {
     imp::keyring_store()
+}
+
+/// The dialog that chooses a local playlist.
+pub fn file_picker() -> Arc<dyn tolocha_ui::file_picker::FilePicker> {
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    return Arc::new(file_picker_desktop::DesktopFilePicker);
+    #[cfg(target_os = "android")]
+    return Arc::new(android::NoFilePicker);
 }
 
 /// Language code of the user interface (`es`, `en`…), as the system reports it.

@@ -8,6 +8,10 @@ license.workspace = true
 repository.workspace = true
 publish = false
 
+# Android loads the library; `build-apk.sh` asks for it as a `cdylib`.
+[lib]
+path = "src/lib.rs"
+
 [[bin]]
 name = "tolochaiptv"
 path = "src/main.rs"
@@ -29,6 +33,10 @@ tolocha-core = { workspace = true, features = ["testing"] }
 
 [target.'cfg(any(target_os = "linux", target_os = "windows"))'.dependencies]
 rfd.workspace = true
+sys-locale.workspace = true
+
+[target.'cfg(target_os = "android")'.dependencies]
+slint = { workspace = true, features = ["backend-android-activity-06"] }
 sys-locale.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
