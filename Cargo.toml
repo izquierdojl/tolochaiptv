@@ -59,6 +59,10 @@ panic = "deny"
 dbg_macro = "deny"
 todo = "deny"
 
+# Keeps file and line in backtraces with a much smaller target/.
+[profile.dev]
+debug = "line-tables-only"
+
 [profile.release]
 lto = "thin"
 codegen-units = 1
