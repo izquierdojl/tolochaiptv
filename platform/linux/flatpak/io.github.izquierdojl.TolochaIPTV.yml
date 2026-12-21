@@ -1,0 +1,93 @@
+# Flatpak of TolochaIPTV (research.md R-15). From the repository root:
+#   flatpak-builder --user --install --force-clean --install-deps-from=flathub \
+#     build-flatpak platform/linux/flatpak/io.github.izquierdojl.TolochaIPTV.yml
+# libass, libplacebo and mpv are pinned as in flathub/io.mpv.Mpv.
+id: io.github.izquierdojl.TolochaIPTV
+runtime: org.freedesktop.Platform
+runtime-version: '25.08'
+sdk: org.freedesktop.Sdk
+sdk-extensions:
+  - org.freedesktop.Sdk.Extension.rust-stable
+command: tolochaiptv
+
+# H.264 and HEVC decoders.
+add-extensions:
+  org.freedesktop.Platform.codecs-extra:
+    directory: lib/codecs-extra
+    version: '25.08-extra'
+    add-ld-path: lib
+    autodelete: false
+cleanup-commands:
+  - mkdir -p /app/lib/codecs-extra
+
+finish-args:
+  - --share=ipc
+  - --share=network
+  - --socket=fallback-x11
+  - --socket=wayland
+  - --socket=pulseaudio
+  - --device=dri
+  - --talk-name=org.freedesktop.secrets
+  - --env=LC_NUMERIC=C
+
+cleanup:
+  - /include
+  - /lib/pkgconfig
+  - '*.a'
+  - '*.la'
+
+modules:
+  - name: libass
+    config-opts:
+      - --disable-static
+    sources:
+      - type: git
+        url: https://github.com/libass/libass.git
+        tag: 0.17.5
+        commit: 4a05d8127f525943ebf45fdc6497c9e665947f0d
+
+  - name: libplacebo
+    buildsystem: meson
+    config-opts:
+      - -Ddemos=false
+    sources:
+      - type: git
+        url: https://code.videolan.org/videolan/libplacebo.git
+        tag: v7.387.0
+        commit: 275f7dea27924cdd34ab2e6c20e448b6bc4fab65
+
+  - name: mpv
+    buildsystem: meson
+    config-opts:
+      - -Dcplayer=false
+      - -Dlibmpv=true
+      - -Dbuild-date=false
+    sources:
+      - type: git
+        url: https://github.com/mpv-player/mpv.git
+        tag: v0.42.0
+        commit: b0841e8c4d156b8403dc1876c4cbd9011eb583f3
+
+  - name: tolochaiptv
+    buildsystem: simple
+    build-options:
+      append-path: /usr/lib/sdk/rust-stable/bin
+      env:
+        CARGO_HOME: /run/build/tolochaiptv/cargo
+      # Crates are downloaded while building. A Flathub submission would need vendored sources.
+      build-args:
+        - --share=network
+    build-commands:
+      - cargo build --release --locked -p tolocha-app
+      - install -Dm755 target/release/tolochaiptv /app/bin/tolochaiptv
+      - install -Dm644 platform/linux/io.github.izquierdojl.TolochaIPTV.desktop /app/share/applications/io.github.izquierdojl.TolochaIPTV.desktop
+      - install -Dm644 platform/linux/io.github.izquierdojl.TolochaIPTV.metainfo.xml /app/share/metainfo/io.github.izquierdojl.TolochaIPTV.metainfo.xml
+      - install -Dm644 assets/branding/emblem.svg /app/share/icons/hicolor/scalable/apps/io.github.izquierdojl.TolochaIPTV.svg
+      - install -Dm644 LICENSE /app/share/licenses/io.github.izquierdojl.TolochaIPTV/LICENSE
+    sources:
+      - type: dir
+        path: ../../..
+        skip:
+          - target
+          - build-flatpak
+          - .flatpak-builder

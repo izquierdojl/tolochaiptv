@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=TolochaIPTV
+GenericName=IPTV player
+GenericName[es]=Reproductor IPTV
+Comment=Play the channels of your M3U playlists
+Comment[es]=Reproduce los canales de tus listas M3U
+Exec=tolochaiptv
+Icon=io.github.izquierdojl.TolochaIPTV
+Terminal=false
+Categories=AudioVideo;Video;Player;TV;

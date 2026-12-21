@@ -1,0 +1,89 @@
+name: Release
+
+# A tag v* builds the packages and leaves a draft release to publish by hand. Run by hand
+# (workflow_dispatch), it only builds them as artifacts.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  appimage:
+    name: AppImage (x86_64)
+    runs-on: ubuntu-latest
+    # Debian trixie ships a libmpv new enough (research.md R-04); it sets the minimum glibc.
+    container: debian:trixie
+    steps:
+      - name: System dependencies
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            ca-certificates curl git file build-essential pkg-config clang cmake \
+            libmpv-dev libfontconfig1-dev libxkbcommon-dev libdbus-1-dev \
+            libwayland-dev libegl-dev libgl-dev
+      - uses: actions/checkout@v4
+      - name: Rust toolchain (from rust-toolchain.toml)
+        run: |
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain none
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+      - uses: Swatinem/rust-cache@v2
+      - run: platform/linux/appimage/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: appimage
+          path: target/appimage/*.AppImage
+          if-no-files-found: error
+
+  flatpak:
+    name: Flatpak bundle (x86_64)
+    runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/flathub-infra/flatpak-github-actions:freedesktop-25.08
+      options: --privileged
+    steps:
+      - uses: actions/checkout@v4
+      - uses: flatpak/flatpak-github-actions/flatpak-builder@v6
+        with:
+          manifest-path: platform/linux/flatpak/io.github.izquierdojl.TolochaIPTV.yml
+          bundle: TolochaIPTV-x86_64.flatpak
+          upload-artifact: false
+      - uses: actions/upload-artifact@v4
+        with:
+          name: flatpak
+          path: TolochaIPTV-x86_64.flatpak
+          if-no-files-found: error
+
+  draft:
+    name: Draft release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [appimage, flatpak]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: packages
+          merge-multiple: true
+      - name: Create the draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          cat > notes.md <<NOTES
+          TolochaIPTV $TAG.
+
+          **Source code (GPL-3.0-or-later).** The source of this version is attached to this
+          release. The packages include mpv and FFmpeg, under the GPL and LGPL; their license
+          texts are inside the AppImage (usr/share/doc), their source is available from
+          https://github.com/mpv-player/mpv, https://ffmpeg.org and Debian
+          (https://sources.debian.org), and on request by opening an issue.
+          NOTES
+          gh release create "$TAG" packages/* --repo "$GITHUB_REPOSITORY" --draft \
+            --verify-tag --title "TolochaIPTV $TAG" --notes-file notes.md

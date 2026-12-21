@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.izquierdojl.TolochaIPTV</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <name>TolochaIPTV</name>
+  <summary>Play the channels of your M3U playlists</summary>
+  <summary xml:lang="es">Reproduce los canales de tus listas M3U</summary>
+  <description>
+    <p>A native, lightweight IPTV player. It includes no channels or playlists: you add your own.</p>
+    <p xml:lang="es">Reproductor IPTV nativo y ligero. No incluye canales ni listas: añades las tuyas.</p>
+  </description>
+  <developer id="io.github.izquierdojl">
+    <name>izquierdojl</name>
+  </developer>
+  <launchable type="desktop-id">io.github.izquierdojl.TolochaIPTV.desktop</launchable>
+  <url type="homepage">https://github.com/izquierdojl/tolochaiptv</url>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="0.1.0" date="2026-12-21" type="development"/>
+  </releases>
+</component>
