@@ -206,7 +206,7 @@ confirmar con un prototipo en la primera fase de implementación antes de constr
 | `proptest` | 1.12 | Propiedades del parser, normalización, `ChannelKey`, búsqueda |
 | `cargo-fuzz` | 0.13 (nightly, job separado) | Fuzzing del parser: en cada PR 5 minutos; programado cada noche 1 hora |
 | `criterion` | 0.8 | Benchmarks de los presupuestos (parseo de 50k, decodificación del snapshot, consulta de búsqueda, conciliación) |
-| `github-action-benchmark` | — | Puerta de regresión: `alert-threshold: 110%`, `fail-on-alert: true`, base y PR en el mismo runner |
+| `tools/bench_gate.py` | — | Puerta de regresión al 110 %: base y cambio medidos en el mismo job. Sustituye a `github-action-benchmark` contra resultados guardados, que daba falsos positivos entre runners |
 | `cargo-llvm-cov` | 0.9 | Cobertura de `tolocha-core` y `tolocha-store` ≥ 85 % |
 | `cargo-deny` | — | Licencias (lista compatible con GPLv3) y avisos de seguridad |
 
