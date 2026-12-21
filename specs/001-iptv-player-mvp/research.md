@@ -331,6 +331,24 @@ confirmar con un prototipo en la primera fase de implementación antes de constr
   vídeo retiene el arranque hasta `RenderingSetup` (`VideoLayer::when_ready`). Pendiente: medir
   60 fps de interfaz con 1080p y la plataforma Android TV.
 
+### Resultados (2026-12-21, versión 0.1.0)
+
+- **S-1, Android (emulador x86_64, Android 37)**: el vídeo se dibuja con libmpv bajo la
+  interfaz de Slint (renderizador Skia con GLES) y los paneles semitransparentes se componen encima
+  sin artefactos. 720p con `hwdec=mediacodec-copy`; primer fotograma entre 0,7 y 2,6 s (emulador,
+  decodificación por software). **S-1 se da por cumplido en cuanto a viabilidad**; los 60 fps con
+  1080p y Android TV real quedan para la especificación 002.
+- **S-4, Android**: `ureq`/rustls, `keyring-core` y el resto del árbol compilan con cargo-ndk (NDK
+  r30). El selector de documentos (SAF) importa un archivo por JNI desde `TolochaActivity`; la
+  descarga de una lista por HTTP en claro funciona; el teclado del sistema se abre al enfocar un
+  campo de texto (formulario de lista y búsqueda), por lo que no hace falta el teclado propio de
+  R-03. Sin probar: descarga por HTTPS en Android y almacén de claves del sistema (hoy los secretos
+  van a un fichero privado de la aplicación).
+- **S-2 (`display-resample`) y S-3 (`hwdec` y memoria en la caja de 2 GB)**: sin hacer. Necesitan una
+  pantalla real y la caja Android TV; pasan a la especificación 002.
+- **ABIs**: Skia no publica binarios para ARM de 32 bits, así que el APK solo lleva `arm64-v8a` y
+  `x86_64`.
+
 ## Decisiones que se apartan de la descripción técnica aportada
 
 1. **Identidad de canal**: la descripción técnica decía "tvg-id o nombre normalizado + grupo". Se
