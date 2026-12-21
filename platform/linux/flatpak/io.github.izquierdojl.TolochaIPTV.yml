@@ -74,6 +74,8 @@ modules:
       append-path: /usr/lib/sdk/rust-stable/bin
       env:
         CARGO_HOME: /run/build/tolochaiptv/cargo
+        # libmpv was installed by the module above; rustc does not look in /app/lib.
+        RUSTFLAGS: -L native=/app/lib
       # Crates are downloaded while building. A Flathub submission would need vendored sources.
       build-args:
         - --share=network
