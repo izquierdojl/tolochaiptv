@@ -12,12 +12,12 @@ on:
       - "LICENSE"
   schedule:
     - cron: "17 3 * * 0"
+  workflow_dispatch:
 
 # A newer push to the same branch or pull request makes the running one pointless.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
-  workflow_dispatch:
 
 jobs:
   parse_m3u:
