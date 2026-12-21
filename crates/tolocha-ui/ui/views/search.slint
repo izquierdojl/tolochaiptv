@@ -1,0 +1,142 @@
+// Search (FR-023…FR-027): field focused on open, scope toggle, live results, "Sin resultados".
+// State lives in src/controllers/search.rs.
+import { ListView } from "std-widgets.slint";
+import { Theme } from "../theme.slint";
+import { FocusButton } from "../components/focus_button.slint";
+import { TextField } from "../components/text_field.slint";
+import { ChannelRow, ChannelItem } from "../components/channel_row.slint";
+import { Landscape } from "../components/landscape.slint";
+
+export enum SearchFocusKind { field, scope, results }
+
+export global SearchBridge {
+    in-out property <string> query;
+    in property <bool> group-scope;
+    in property <bool> can-scope-to-group;
+    in property <string> group-name;
+    in property <[ChannelItem]> results;
+    in property <SearchFocusKind> focused: SearchFocusKind.field;
+    in property <int> result-index;
+    in property <bool> searching;
+    in property <bool> no-results;
+
+    callback query-edited(text: string);
+    callback set-group-scope(group: bool);
+    callback field-clicked();
+    callback result-clicked(index: int);
+    callback close();
+    callback release-focus();
+}
+
+export component SearchView inherits Rectangle {
+    background: Theme.surface;
+
+    property <SearchFocusKind> focused: SearchBridge.focused;
+    property <int> result-index: SearchBridge.result-index;
+    changed focused => { root.apply-focus(); }
+    changed result-index => { results-list.ensure-row-visible(root.result-index, ScrollBehavior.instant); }
+    init => { root.apply-focus(); }
+
+    function apply-focus() {
+        if root.focused == SearchFocusKind.field {
+            field.grab-focus();
+        } else {
+            SearchBridge.release-focus();
+        }
+    }
+
+    layout := VerticalLayout {
+        padding: 2 * Theme.spacing;
+        spacing: 1.5 * Theme.spacing;
+
+        HorizontalLayout {
+            alignment: start;
+            vertical-stretch: 0;
+            spacing: 2 * Theme.spacing;
+            FocusButton {
+                text: "‹ " + @tr("Back");
+                clicked => { SearchBridge.close(); }
+            }
+            Text {
+                text: @tr("Search");
+                color: Theme.foreground;
+                font-size: Theme.font-title;
+                font-weight: Theme.weight-strong;
+                vertical-alignment: center;
+            }
+        }
+
+        field := TextField {
+            vertical-stretch: 0;
+            label: @tr("Channel name");
+            placeholder: @tr("Type to search…");
+            text <=> SearchBridge.query;
+            edited(text) => { SearchBridge.query-edited(text); }
+            focused => { SearchBridge.field-clicked(); }
+        }
+
+        HorizontalLayout {
+            alignment: start;
+            vertical-stretch: 0;
+            spacing: Theme.spacing;
+            FocusButton {
+                text: @tr("Whole playlist");
+                primary: !SearchBridge.group-scope;
+                focused: root.focused == SearchFocusKind.scope && !SearchBridge.group-scope;
+                clicked => { SearchBridge.set-group-scope(false); }
+            }
+            if SearchBridge.can-scope-to-group: FocusButton {
+                text: @tr("This group") + ": " + (SearchBridge.group-name == "" ? @tr("Ungrouped") : SearchBridge.group-name);
+                primary: SearchBridge.group-scope;
+                focused: root.focused == SearchFocusKind.scope && SearchBridge.group-scope;
+                clicked => { SearchBridge.set-group-scope(true); }
+            }
+            Text {
+                text: SearchBridge.searching ? @tr("Searching…") : "";
+                color: Theme.muted;
+                font-size: Theme.font-secondary;
+                vertical-alignment: center;
+            }
+        }
+
+        Rectangle {
+            vertical-stretch: 1;
+
+            results-list := ListView {
+                visible: !SearchBridge.no-results;
+                for channel[i] in SearchBridge.results: ChannelRow {
+                    item: channel;
+                    focused: root.focused == SearchFocusKind.results && i == root.result-index;
+                    clicked => { SearchBridge.result-clicked(i); }
+                }
+            }
+
+            if SearchBridge.no-results: Rectangle {
+                Landscape {
+                    x: 0;
+                    width: parent.width;
+                    height: parent.width / 5;
+                    y: parent.height - self.height;
+                }
+                VerticalLayout {
+                    alignment: start;
+                    padding-top: 4 * Theme.spacing;
+                    spacing: Theme.spacing;
+                    Text {
+                        text: @tr("No results");
+                        color: Theme.foreground;
+                        font-size: Theme.font-title;
+                        horizontal-alignment: center;
+                    }
+                    Text {
+                        text: @tr("Check the spelling or search the whole playlist.");
+                        color: Theme.muted;
+                        font-size: Theme.font-secondary;
+                        horizontal-alignment: center;
+                        wrap: word-wrap;
+                    }
+                }
+            }
+        }
+    }
+}

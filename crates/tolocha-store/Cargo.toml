@@ -1,0 +1,33 @@
+[package]
+name = "tolocha-store"
+description = "TolochaIPTV persistence: SQLite, playlist snapshots, logo cache and secrets."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[lib]
+# Only the criterion targets in benches/ are benchmarks (bench.yml passes criterion flags).
+bench = false
+
+[dependencies]
+blake3.workspace = true
+keyring-core.workspace = true
+postcard.workspace = true
+rusqlite.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tolocha-core.workspace = true
+
+[dev-dependencies]
+criterion.workspace = true
+tolocha-core = { workspace = true, features = ["testing"] }
+
+[[bench]]
+name = "snapshot"
+harness = false
+
+[lints]
+workspace = true

@@ -1,0 +1,57 @@
+# cargo-deny configuration. Rationale: specs/001-iptv-player-mvp/research.md (R-01, R-07).
+[graph]
+all-features = false
+
+[advisories]
+version = 2
+yanked = "deny"
+
+[licenses]
+version = 2
+# Only licenses compatible with distributing the whole application under GPL-3.0-or-later.
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    # GPL-compatible per the FSF; pulled in by Slint (clipboard on Windows, tray on Linux).
+    "BSL-1.0",
+    "Unlicense",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Zlib",
+    "CC0-1.0",
+    "Unicode-3.0",
+    "CDLA-Permissive-2.0",
+    "LGPL-2.1-or-later",
+    # libmpv2 / libmpv2-sys (research.md R-04); LGPL-2.1 §3 allows GPL-3 combination.
+    "LGPL-2.1-only",
+    "GPL-3.0-only",
+    "GPL-3.0-or-later",
+]
+confidence-threshold = 0.9
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+# Path dependencies between the workspace crates (all `publish = false`).
+allow-wildcard-paths = true
+deny = [
+    # Abandoned; 3.0 is a non-building tombstone (RUSTSEC-2025-0141).
+    { name = "bincode" },
+]
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+
+# libmpv2 and libmpv2-sys declare the deprecated SPDX id "LGPL-2.1" (= LGPL-2.1-only).
+[[licenses.clarify]]
+crate = "libmpv2"
+expression = "LGPL-2.1-only"
+license-files = []
+
+[[licenses.clarify]]
+crate = "libmpv2-sys"
+expression = "LGPL-2.1-only"
+license-files = []

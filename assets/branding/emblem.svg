@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Emblema de TolochaIPTV">
+  <!-- Emblema de TolochaIPTV: misma insignia, sol y sierra que TolochaRadio; el pinar y el
+       símbolo de reproducción sustituyen a la antena. Colores: tokens de docs/identidad-visual.md. -->
+  <defs>
+    <linearGradient id="badge" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#08100b"/>
+      <stop offset="1" stop-color="#203a28"/>
+    </linearGradient>
+    <clipPath id="clip">
+      <rect width="64" height="64" rx="14"/>
+    </clipPath>
+  </defs>
+  <g clip-path="url(#clip)">
+  <rect width="64" height="64" rx="14" fill="url(#badge)"/>
+  <circle cx="16" cy="15" r="6.5" fill="#e2c091"/>
+  <path d="M0 64 L14 34 L26 50 L40 26 L64 58 L64 64 Z" fill="#2c4f38"/>
+  <path d="M0 64 L0 54 L18 46 L34 56 L50 48 L64 54 L64 64 Z" fill="#17291c"/>
+  <g fill="#3c6a4d">
+    <path d="M12 58 L17 46 L22 58 Z"/>
+    <path d="M13.5 51 L17 42 L20.5 51 Z"/>
+    <path d="M26 60 L30 50 L34 60 Z"/>
+    <path d="M27.3 54 L30 46.5 L32.7 54 Z"/>
+    <path d="M44 59 L48.5 47.5 L53 59 Z"/>
+    <path d="M45.3 52.5 L48.5 44 L51.7 52.5 Z"/>
+  </g>
+  <path d="M43 9 L43 23 L55 16 Z" fill="#e2c091" stroke="#e2c091" stroke-width="1.5" stroke-linejoin="round"/>
+  </g>
+</svg>

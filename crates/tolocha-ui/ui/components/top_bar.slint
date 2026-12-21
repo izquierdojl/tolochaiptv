@@ -1,0 +1,83 @@
+// Top bar with the emblem, the active playlist and the global actions.
+import { Theme } from "../theme.slint";
+import { FocusButton } from "focus_button.slint";
+
+export component TopBar inherits Rectangle {
+    in property <string> subtitle;
+    // Focused button index, or -1 when the focus is elsewhere.
+    in property <int> focused-item: -1;
+    callback search();
+    callback playlists();
+    callback settings();
+
+    height: Theme.row-height + 2 * Theme.spacing;
+    background: Theme.surface-raised;
+
+    HorizontalLayout {
+        padding: Theme.spacing;
+        padding-left: 2 * Theme.spacing;
+        padding-right: 2 * Theme.spacing;
+        spacing: 2 * Theme.spacing;
+
+        Image {
+            source: @image-url("../../../../assets/branding/emblem.svg");
+            width: Theme.row-height * 0.75;
+            height: Theme.row-height * 0.75;
+            y: (parent.height - self.height) / 2;
+            image-fit: contain;
+        }
+
+        VerticalLayout {
+            alignment: center;
+            Text {
+                text: "TolochaIPTV";
+                color: Theme.foreground;
+                font-size: Theme.font-channel;
+                font-weight: Theme.weight-strong;
+            }
+            Text {
+                text: root.subtitle;
+                color: Theme.muted;
+                font-size: Theme.font-secondary;
+                overflow: elide;
+            }
+        }
+
+        Rectangle { horizontal-stretch: 1; }
+
+        HorizontalLayout {
+            alignment: end;
+            spacing: Theme.spacing;
+            VerticalLayout {
+                alignment: center;
+                FocusButton {
+                    text: @tr("Search");
+                    focused: root.focused-item == 0;
+                    clicked => { root.search(); }
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                FocusButton {
+                    text: @tr("Playlists");
+                    focused: root.focused-item == 1;
+                    clicked => { root.playlists(); }
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                FocusButton {
+                    text: @tr("Settings");
+                    focused: root.focused-item == 2;
+                    clicked => { root.settings(); }
+                }
+            }
+        }
+    }
+
+    Rectangle {
+        y: parent.height - 1px;
+        height: 1px;
+        background: Theme.line;
+    }
+}

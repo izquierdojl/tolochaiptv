@@ -1,0 +1,10 @@
+#EXTM3U
+#EXTINF:-1 http-user-agent="AttrUA/1" group-title="Protegidos",Con cabeceras
+#EXTVLCOPT:http-user-agent=VlcUA/2
+#EXTVLCOPT:http-referrer=http://ref.example/
+#EXTVLCOPT:network-caching=1000
+http://s.example/protected
+#EXTINF:-1 user-agent="OnlyAttr/3" referer="http://r2.example/",Solo atributos
+http://s.example/attrs
+#EXTINF:-1,Sin cabeceras
+http://s.example/plain

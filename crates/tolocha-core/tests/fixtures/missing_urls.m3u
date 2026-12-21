@@ -1,0 +1,10 @@
+#EXTM3U
+#EXTINF:-1,Sin URL 1
+#EXTINF:-1,Con URL
+http://s.example/ok
+#EXTINF:-1,Relativa
+stream/relative.ts
+#EXTINF:-1,Título vacío tras esta
+#EXTINF:-1,
+http://s.example/empty-title
+#EXTINF:-1,Al final sin URL

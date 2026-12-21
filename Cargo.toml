@@ -1,0 +1,69 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/tolocha-core",
+    "crates/tolocha-store",
+    "crates/tolocha-net",
+    "crates/tolocha-player",
+    "crates/tolocha-ui",
+    "crates/tolocha-app",
+]
+
+[workspace.package]
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.95"
+license = "GPL-3.0-or-later"
+repository = "https://github.com/izquierdojl/tolochaiptv"
+
+# Versions and rationale: specs/001-iptv-player-mvp/research.md (R-01…R-21).
+[workspace.dependencies]
+# Added when a task first needs them (constitution VIII). Planned versions and rationale:
+# specs/001-iptv-player-mvp/research.md (R-01…R-21).
+tolocha-core = { path = "crates/tolocha-core" }
+tolocha-net = { path = "crates/tolocha-net" }
+tolocha-player = { path = "crates/tolocha-player" }
+tolocha-store = { path = "crates/tolocha-store" }
+tolocha-ui = { path = "crates/tolocha-ui" }
+
+blake3 = "1.8"
+criterion = "0.8"
+dbus-secret-service-keyring-store = { version = "1.1", features = ["crypto-rust"] }
+encoding_rs = "0.8"
+glow = "0.18"
+keyring-core = "1.1"
+libmpv2 = { version = "7.0", default-features = false, features = ["render"] }
+log = "0.4"
+postcard = { version = "1.2", default-features = false, features = ["use-std"] }
+proptest = "1.12"
+rfd = { version = "0.18", default-features = false, features = ["xdg-portal"] }
+slint = "1.19"
+slint-build = "1.19"
+sys-locale = "0.3"
+rusqlite = { version = "0.44", features = ["bundled"] }
+serde_json = "1"
+serde = { version = "1", features = ["derive"] }
+thiserror = "2"
+unicode-normalization = "0.1"
+windows-native-keyring-store = "1.1"
+ureq = { version = "3.6", default-features = false, features = ["rustls", "gzip"] }
+
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+missing_debug_implementations = "warn"
+
+[workspace.lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+dbg_macro = "deny"
+todo = "deny"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
+panic = "unwind"
+
+[profile.bench]
+debug = true

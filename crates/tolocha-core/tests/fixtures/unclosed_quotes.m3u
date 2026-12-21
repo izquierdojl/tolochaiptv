@@ -1,0 +1,5 @@
+#EXTM3U
+#EXTINF:-1 tvg-id="abc group-title="Cine",Cine Uno
+http://s.example/cine1
+#EXTINF:-1 tvg-logo="http://img.example/x.png =broken,Cine Dos
+http://s.example/cine2

@@ -1,0 +1,30 @@
+// Non-blocking notice (FR-003).
+import { Theme } from "../theme.slint";
+
+export component Toast inherits Rectangle {
+    in property <string> text;
+    in property <bool> shown;
+
+    visible: self.opacity > 0;
+    opacity: root.shown ? 1 : 0;
+    animate opacity { duration: 150ms; }
+    background: Theme.surface-soft;
+    border-radius: Theme.radius-card;
+    border-width: 1px;
+    border-color: Theme.line-strong;
+    accessible-role: AccessibleRole.text;
+    accessible-label: root.text;
+
+    HorizontalLayout {
+        padding: 1.5 * Theme.spacing;
+        padding-left: 3 * Theme.spacing;
+        padding-right: 3 * Theme.spacing;
+        Text {
+            text: root.text;
+            color: Theme.foreground;
+            font-size: Theme.font-secondary;
+            wrap: word-wrap;
+            horizontal-alignment: center;
+        }
+    }
+}

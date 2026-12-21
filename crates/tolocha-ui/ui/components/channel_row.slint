@@ -1,0 +1,85 @@
+// Channel row: number, logo (monogram until it arrives or if it fails), name, favorite star (FR-012,
+// FR-028) and the "No disponible" state of a vanished favorite (FR-035).
+import { Theme } from "../theme.slint";
+import { FocusRow } from "focus_row.slint";
+import { Monogram } from "monogram.slint";
+
+export struct ChannelItem {
+    name: string,
+    number: int,
+    initials: string,
+    tone: int,
+    favorite: bool,
+    unavailable: bool,
+    logo: image,
+    has-logo: bool,
+}
+
+export component ChannelRow inherits FocusRow {
+    in property <ChannelItem> item;
+    callback star-clicked();
+
+    HorizontalLayout {
+        padding-left: Theme.spacing;
+        padding-right: Theme.spacing;
+        spacing: 1.5 * Theme.spacing;
+        Text {
+            min-width: Theme.tv ? 72px : 40px;
+            text: root.item.number > 0 ? root.item.number : "";
+            color: Theme.muted;
+            font-size: Theme.font-secondary;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+        }
+        Rectangle {
+            width: root.height - 2 * Theme.spacing;
+            height: root.height - 2 * Theme.spacing;
+            y: Theme.spacing;
+            opacity: root.item.unavailable ? 0.4 : 1;
+            if !root.item.has-logo: Monogram {
+                width: 100%;
+                height: 100%;
+                initials: root.item.initials;
+                tone: root.item.tone;
+            }
+            if root.item.has-logo: Image {
+                width: 100%;
+                height: 100%;
+                source: root.item.logo;
+                image-fit: contain;
+            }
+        }
+        Text {
+            horizontal-stretch: 1;
+            text: root.item.name;
+            color: root.item.unavailable ? Theme.muted : Theme.foreground;
+            font-size: Theme.font-channel;
+            font-weight: root.focused ? Theme.weight-strong : Theme.weight-regular;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        if root.item.unavailable: Text {
+            text: @tr("Not available");
+            color: Theme.danger-text;
+            font-size: Theme.font-secondary;
+            vertical-alignment: center;
+        }
+        star := Rectangle {
+            width: root.height - Theme.spacing;
+            accessible-role: AccessibleRole.button;
+            accessible-label: root.item.favorite ? @tr("Remove from favorites") : @tr("Add to favorites");
+            accessible-action-default => { root.star-clicked(); }
+            Text {
+                text: root.item.favorite ? "★" : "☆";
+                color: root.item.favorite ? Theme.brand : Theme.muted;
+                font-size: Theme.font-title;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                opacity: root.item.favorite || root.focused || star-touch.has-hover ? 1 : 0;
+            }
+            star-touch := TouchArea {
+                clicked => { root.star-clicked(); }
+            }
+        }
+    }
+}

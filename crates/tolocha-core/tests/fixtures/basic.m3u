@@ -1,0 +1,9 @@
+#EXTM3U url-tvg="http://epg.example/guide.xml"
+#EXTINF:-1 tvg-id="la1.es" tvg-chno="1" tvg-logo="http://img.example/la1.png" group-title="Generalistas",La 1 HD
+http://streams.example/la1.m3u8
+#EXTINF:-1 tvg-id="la2.es" tvg-chno="2" group-title="Generalistas",La 2
+http://streams.example/la2.ts
+#EXTINF:-1 tvg-id="tdp.es" tvg-logo="ftp://img.example/tdp.png" group-title="Deportes",Teledeporte
+https://streams.example/tdp/live
+#EXTINF:-1,Canal sin grupo
+http://streams.example/nogroup

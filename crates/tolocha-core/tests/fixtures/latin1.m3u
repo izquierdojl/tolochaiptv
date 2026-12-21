@@ -1,0 +1,5 @@
+#EXTM3U
+#EXTINF:-1 group-title="Andalucía",Canal Sur Andalucía
+http://s.example/cs
+#EXTINF:-1 group-title="Aragón",Aragón TV
+http://s.example/aragon

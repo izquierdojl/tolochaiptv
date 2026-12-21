@@ -1,0 +1,357 @@
+//! Copies controller state into the Slint globals. The views hold no state of their own.
+
+use std::rc::Rc;
+
+use slint::{ComponentHandle, ModelRc, VecModel};
+
+use crate::controllers::browse::{Browse, Column, GroupRef};
+use crate::controllers::confirm::{Confirm, ConfirmKind};
+use crate::controllers::context_menu::{ContextMenu, MenuItem};
+use crate::controllers::notifications::Notice;
+use crate::controllers::playlist_form::{Field, FormError, FormState, PlaylistForm, SourceKind};
+use crate::controllers::playlists::{PlaylistsFocus, PlaylistsView, RowStatus};
+use crate::controllers::search::{SearchFocus, SearchView};
+use crate::controllers::settings::SettingsView;
+use crate::models::{ChannelsModel, GroupsModel, ResultsModel};
+use crate::{
+    AgoUnit, AppState, AppWindow, BrowseBridge, BrowseColumn, DialogKind, FormBridge,
+    FormErrorKind, FormField, GroupKind, MenuBridge, MenuItemKind, PlaylistItem, PlaylistStatus,
+    PlaylistsBridge, RefreshKind, SearchBridge, SearchFocusKind, SettingsBridge, SettingsGroup,
+    ToastKind,
+};
+
+/// Updates the form view. `with_text` also overwrites the text fields (when the form opens);
+/// otherwise they keep what the user is typing.
+pub fn form(app: &AppWindow, form: &PlaylistForm, with_text: bool) {
+    let bridge = app.global::<FormBridge>();
+    bridge.set_editing(form.editing().is_some());
+    if with_text {
+        bridge.set_url(form.url().into());
+        bridge.set_name(form.name().into());
+        bridge.set_user_agent(form.user_agent().into());
+        bridge.set_referrer(form.referrer().into());
+    }
+    bridge.set_file_mode(form.kind() == SourceKind::File);
+    bridge.set_picked_name(
+        form.picked()
+            .map(crate::file_picker::PickedFile::display_name)
+            .unwrap_or_default()
+            .into(),
+    );
+    bridge.set_name_placeholder(form.proposed_name().unwrap_or_default().into());
+    let (loading, bytes) = match form.state() {
+        FormState::Editing => (false, 0),
+        FormState::Loading { bytes } => (true, bytes),
+    };
+    bridge.set_loading(loading);
+    bridge.set_loaded_kib(i32::try_from(bytes / 1024).unwrap_or(i32::MAX));
+    let (error, status) = form_error(form.error());
+    bridge.set_error(error);
+    bridge.set_http_status(i32::from(status));
+    bridge.set_focused(match form.focused() {
+        Field::Kind => FormField::Kind,
+        Field::Source => FormField::Source,
+        Field::Name => FormField::Name,
+        Field::UserAgent => FormField::UserAgent,
+        Field::Referrer => FormField::Referrer,
+        Field::Cancel => FormField::Cancel,
+        Field::Save => FormField::Save,
+    });
+}
+
+fn form_error(error: Option<FormError>) -> (FormErrorKind, u16) {
+    let Some(error) = error else {
+        return (FormErrorKind::None, 0);
+    };
+    let kind = match error {
+        FormError::MissingUrl => FormErrorKind::MissingUrl,
+        FormError::InvalidUrl => FormErrorKind::InvalidUrl,
+        FormError::MissingFile => FormErrorKind::MissingFile,
+        FormError::NameTooLong => FormErrorKind::NameTooLong,
+        FormError::DuplicateName => FormErrorKind::DuplicateName,
+        FormError::Unreachable => FormErrorKind::Unreachable,
+        FormError::Timeout => FormErrorKind::Timeout,
+        FormError::HttpStatus(code) => return (FormErrorKind::HttpStatus, code),
+        FormError::NotM3u => FormErrorKind::NotM3u,
+        FormError::LooksLikeStream => FormErrorKind::LooksLikeStream,
+        FormError::Empty => FormErrorKind::Empty,
+        FormError::Unreadable => FormErrorKind::Unreadable,
+        FormError::Storage => FormErrorKind::Storage,
+    };
+    (kind, 0)
+}
+
+/// Models of the browse view, created once per window and refilled on every change.
+#[derive(Debug, Clone)]
+pub struct BrowseModels {
+    pub groups: Rc<GroupsModel>,
+    pub channels: Rc<ChannelsModel>,
+}
+
+impl BrowseModels {
+    pub fn install(app: &AppWindow, browse: &Browse) -> Self {
+        let models = Self {
+            groups: Rc::new(GroupsModel::new(browse)),
+            channels: Rc::new(ChannelsModel::new(browse)),
+        };
+        let bridge = app.global::<BrowseBridge>();
+        bridge.set_groups(ModelRc::from(models.groups.clone()));
+        bridge.set_channels(ModelRc::from(models.channels.clone()));
+        models
+    }
+
+    /// Refills both models (new snapshot).
+    pub fn reload(&self, browse: &Browse) {
+        self.groups.set(browse);
+        self.group_changed(browse);
+    }
+
+    /// Refills the channels of the selected group.
+    pub fn group_changed(&self, browse: &Browse) {
+        self.channels.set(browse);
+    }
+}
+
+/// Updates focus and selection of the browse view.
+pub fn browse(app: &AppWindow, browse: &Browse, playlist_name: &str) {
+    let bridge = app.global::<BrowseBridge>();
+    bridge.set_playlist_name(playlist_name.into());
+    bridge.set_group_index(i32::try_from(browse.group_index()).unwrap_or(0));
+    bridge.set_channel_index(i32::try_from(browse.channel_index()).unwrap_or(0));
+    bridge.set_column(match browse.column() {
+        Column::TopBar => BrowseColumn::TopBar,
+        Column::Resume => BrowseColumn::Resume,
+        Column::Groups => BrowseColumn::Groups,
+        Column::Channels => BrowseColumn::Channels,
+    });
+    bridge.set_top_item(i32::try_from(browse.top_bar_index()).unwrap_or(0));
+    bridge.set_compact(browse.compact());
+    bridge.set_showing_channels(browse.showing_channels());
+    bridge.set_moving(browse.moving());
+    bridge.set_resume_name(
+        browse
+            .resume()
+            .map(|e| e.name.as_str())
+            .unwrap_or_default()
+            .into(),
+    );
+    bridge.set_show_resume(browse.resume().is_some());
+    bridge.set_group_kind(match browse.current_ref() {
+        Some(GroupRef::Favorites) => GroupKind::Favorites,
+        Some(GroupRef::Recent) => GroupKind::Recent,
+        Some(GroupRef::Playlist(_)) | None => GroupKind::Playlist,
+    });
+}
+
+/// Shows a notice, or hides both kinds with `None`.
+/// A pending confirmation takes the dialog slot before notices.
+pub fn notice(app: &AppWindow, notice: Option<Notice>, confirm: Option<(&ConfirmKind, Confirm)>) {
+    let state = app.global::<AppState>();
+    let (toast, count, dialog) = match notice {
+        None => (ToastKind::None, 0, DialogKind::None),
+        Some(Notice::SkippedEntries(n)) => (
+            ToastKind::SkippedEntries,
+            i32::try_from(n).unwrap_or(i32::MAX),
+            DialogKind::None,
+        ),
+        Some(Notice::RefreshFailed) => (ToastKind::RefreshFailed, 0, DialogKind::None),
+        Some(Notice::InsecureSecretStorage) => {
+            (ToastKind::None, 0, DialogKind::InsecureSecretStorage)
+        }
+    };
+    state.set_toast(toast);
+    state.set_toast_count(count);
+    match confirm {
+        Some((kind, confirm)) => {
+            state.set_dialog(match kind {
+                ConfirmKind::ClearHistory => DialogKind::ClearHistory,
+                ConfirmKind::DeletePlaylist(name) => {
+                    state.set_dialog_subject(name.as_str().into());
+                    DialogKind::DeletePlaylist
+                }
+            });
+            state.set_dialog_confirm_focused(confirm.confirm_focused());
+        }
+        None => state.set_dialog(dialog),
+    }
+}
+
+/// Shows the context menu, or hides it with `None`.
+pub fn menu(app: &AppWindow, menu: Option<&ContextMenu>) {
+    let bridge = app.global::<MenuBridge>();
+    let Some(menu) = menu else {
+        bridge.set_open(false);
+        return;
+    };
+    let items: Vec<MenuItemKind> = menu
+        .items()
+        .iter()
+        .map(|item| match item {
+            MenuItem::AddFavorite => MenuItemKind::AddFavorite,
+            MenuItem::RemoveFavorite => MenuItemKind::RemoveFavorite,
+            MenuItem::Move => MenuItemKind::Move,
+            MenuItem::ClearHistory => MenuItemKind::ClearHistory,
+        })
+        .collect();
+    bridge.set_items(ModelRc::new(VecModel::from(items)));
+    bridge.set_title(menu.target().name.as_str().into());
+    bridge.set_focused(i32::try_from(menu.focused()).unwrap_or(0));
+    bridge.set_open(true);
+}
+
+/// Installs the results model of the search view and resets the field.
+pub fn open_search(app: &AppWindow, results: &Rc<ResultsModel>, group_name: &str) {
+    let bridge = app.global::<SearchBridge>();
+    bridge.set_results(ModelRc::from(results.clone()));
+    bridge.set_query("".into());
+    bridge.set_group_name(group_name.into());
+}
+
+/// Updates focus, scope and status of the search view (results go through `ResultsModel`).
+pub fn search(app: &AppWindow, view: &SearchView) {
+    let bridge = app.global::<SearchBridge>();
+    bridge.set_group_scope(matches!(
+        view.scope(),
+        tolocha_core::search::Scope::Group(_)
+    ));
+    bridge.set_can_scope_to_group(view.can_scope_to_group());
+    bridge.set_searching(view.searching());
+    bridge.set_no_results(view.no_results());
+    let (focus, index) = match view.focused() {
+        SearchFocus::Field => (SearchFocusKind::Field, 0),
+        SearchFocus::Scope => (SearchFocusKind::Scope, 0),
+        SearchFocus::Result(i) => (SearchFocusKind::Results, i),
+    };
+    bridge.set_focused(focus);
+    bridge.set_result_index(i32::try_from(index).unwrap_or(0));
+}
+
+/// Shows the playlist switcher and manager.
+pub fn playlists(app: &AppWindow, view: &PlaylistsView) {
+    let bridge = app.global::<PlaylistsBridge>();
+    let rows: Vec<PlaylistItem> = view
+        .rows()
+        .iter()
+        .map(|r| {
+            let (ago, unit) = match r.updated_minutes_ago {
+                None => (0, AgoUnit::Never),
+                Some(m) if m < 60 => (m, AgoUnit::Minutes),
+                Some(m) if m < 24 * 60 => (m / 60, AgoUnit::Hours),
+                Some(m) => (m / (24 * 60), AgoUnit::Days),
+            };
+            PlaylistItem {
+                name: r.name.as_str().into(),
+                active: r.active,
+                status: match r.status {
+                    RowStatus::Ok => PlaylistStatus::Ok,
+                    RowStatus::Updating => PlaylistStatus::Updating,
+                    RowStatus::Failed => PlaylistStatus::Failed,
+                },
+                refresh: match r.refresh {
+                    tolocha_core::model::RefreshPolicy::OnStartup => RefreshKind::OnStartup,
+                    tolocha_core::model::RefreshPolicy::Daily => RefreshKind::Daily,
+                    tolocha_core::model::RefreshPolicy::Never => RefreshKind::Never,
+                },
+                ago: i32::try_from(ago).unwrap_or(i32::MAX),
+                ago_unit: unit,
+            }
+        })
+        .collect();
+    bridge.set_rows(ModelRc::new(VecModel::from(rows)));
+    let (add, row, action) = match view.focused() {
+        PlaylistsFocus::Add => (true, -1, -1),
+        PlaylistsFocus::Row { row, action } => (
+            false,
+            i32::try_from(row).unwrap_or(0),
+            action.and_then(|a| i32::try_from(a).ok()).unwrap_or(-1),
+        ),
+    };
+    bridge.set_add_focused(add);
+    bridge.set_focused_row(row);
+    bridge.set_focused_action(action);
+}
+
+/// Shows the settings.
+pub fn settings(app: &AppWindow, view: &SettingsView, playlist_name: &str) {
+    use crate::controllers::settings::SettingsItem;
+    use tolocha_core::model::{Language, StartupChannel};
+
+    let bridge = app.global::<SettingsBridge>();
+    bridge.set_english(view.language() == Language::En);
+    bridge.set_start_last_watched(view.startup() == StartupChannel::LastWatched);
+    bridge.set_playlist_name(playlist_name.into());
+    let groups: Vec<SettingsGroup> = view
+        .groups()
+        .iter()
+        .map(|g| SettingsGroup {
+            name: g.name.as_str().into(),
+            hidden: g.hidden,
+        })
+        .collect();
+    bridge.set_groups(ModelRc::new(VecModel::from(groups)));
+    bridge.set_focused(match view.focused() {
+        SettingsItem::Language => 0,
+        SettingsItem::Startup => 1,
+        SettingsItem::Group(i) => i32::try_from(i + 2).unwrap_or(0),
+    });
+}
+
+/// What the player overlay says about the channel being played.
+#[derive(Debug, Clone, Default)]
+pub struct NowPlaying {
+    pub name: String,
+    pub group: String,
+    /// data-model.md Channel.number.
+    pub number: Option<u32>,
+    pub favorite: bool,
+}
+
+/// Shows the player state.
+pub fn player(app: &AppWindow, player: &crate::controllers::player::Player, now: &NowPlaying) {
+    use crate::controllers::player::{ErrorButton, Status};
+    use crate::{FailKind, PlayerBridge, PlayerStatus};
+    use tolocha_core::playback::FailReason;
+
+    let bridge = app.global::<PlayerBridge>();
+    bridge.set_channel_name(now.name.as_str().into());
+    bridge.set_group_name(now.group.as_str().into());
+    bridge.set_number(now.number.and_then(|n| i32::try_from(n).ok()).unwrap_or(0));
+    bridge.set_favorite(now.favorite);
+    let (status, attempt, fail, code) = match player.status() {
+        Status::Loading => (PlayerStatus::Loading, 0, FailKind::Internal, 0),
+        Status::Playing => (PlayerStatus::Playing, 0, FailKind::Internal, 0),
+        Status::Reconnecting { attempt } => (
+            PlayerStatus::Reconnecting,
+            i32::from(attempt),
+            FailKind::Internal,
+            0,
+        ),
+        Status::Failed(reason) => {
+            let (fail, code) = match reason {
+                FailReason::Timeout => (FailKind::Timeout, 0),
+                FailReason::Network => (FailKind::Network, 0),
+                FailReason::Http(code) => (FailKind::Http, i32::from(code)),
+                FailReason::Decode => (FailKind::Decode, 0),
+                FailReason::UnsupportedFormat => (FailKind::Unsupported, 0),
+                FailReason::Internal => (FailKind::Internal, 0),
+            };
+            (PlayerStatus::Failed, 0, fail, code)
+        }
+    };
+    bridge.set_status(status);
+    bridge.set_attempt(attempt);
+    bridge.set_fail(fail);
+    bridge.set_http_code(code);
+    bridge.set_overlay(player.overlay());
+    bridge.set_digits(player.digits().into());
+    bridge.set_not_found(
+        player
+            .not_found()
+            .and_then(|n| i32::try_from(n).ok())
+            .unwrap_or(0),
+    );
+    bridge.set_error_focus(match player.error_focus() {
+        Some(ErrorButton::Next) => 1,
+        _ => 0,
+    });
+}

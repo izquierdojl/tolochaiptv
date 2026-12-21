@@ -1,0 +1,5 @@
+﻿#EXTM3U
+#EXTINF:-1 group-title="Noticias",24h
+http://s.example/24h
+
+#EXTINF:-1 group-title="Noticias",Euronewshttp://s.example/euronews

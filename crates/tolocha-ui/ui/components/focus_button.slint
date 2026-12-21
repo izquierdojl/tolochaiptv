@@ -1,0 +1,42 @@
+// Button drawn with the app's own focus state (FR-040; docs/identidad-visual.md).
+import { Theme } from "../theme.slint";
+
+export component FocusButton inherits Rectangle {
+    in property <string> text;
+    in property <bool> focused;
+    in property <bool> primary;
+    in property <bool> enabled: true;
+    callback clicked();
+
+    min-height: Theme.touch-min;
+    min-width: max(Theme.touch-min, label.preferred-width + 4 * Theme.spacing);
+    border-radius: Theme.radius-control;
+    background: root.primary
+        ? (touch.pressed ? Theme.brand-pressed : Theme.brand)
+        : (root.focused || touch.has-hover ? Theme.focus-fill : Theme.surface-raised);
+    // On the ochre primary button the ring is light so focus stays visible.
+    border-width: root.focused ? Theme.focus-ring-width : 1px;
+    border-color: root.focused ? (root.primary ? Theme.foreground : Theme.focus-ring) : Theme.line-strong;
+    opacity: root.enabled ? 1 : 0.5;
+    accessible-role: AccessibleRole.button;
+    accessible-label: root.text;
+    animate background, border-color { duration: Theme.focus-transition; }
+
+    HorizontalLayout {
+        padding-left: 2 * Theme.spacing;
+        padding-right: 2 * Theme.spacing;
+        label := Text {
+            text: root.text;
+            color: root.primary ? Theme.on-brand : Theme.foreground;
+            font-size: Theme.font-channel;
+            font-weight: Theme.weight-strong;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        clicked => { root.clicked(); }
+    }
+}

@@ -1,0 +1,7 @@
+#EXTM3U
+#EXTINF:-1 group-title="",Vacío
+http://s.example/v
+#EXTINF:-1 group-title="Z",Zeta
+http://s.example/z
+#EXTINF:-1,Suelto
+http://s.example/s

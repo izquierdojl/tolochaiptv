@@ -1,0 +1,63 @@
+// Modal dialog with one or two buttons. An empty `cancel-text` shows only the confirm button.
+import { Theme } from "../theme.slint";
+import { FocusButton } from "focus_button.slint";
+
+export component ConfirmDialog inherits Rectangle {
+    in property <string> title;
+    in property <string> message;
+    in property <string> confirm-text;
+    in property <string> cancel-text;
+    // 0: confirm, 1: cancel.
+    in property <int> focused-button: 0;
+    callback confirmed();
+    callback cancelled();
+
+    background: Theme.overlay;
+
+    // Swallows clicks outside the card.
+    TouchArea { }
+
+    card := Rectangle {
+        width: min(parent.width - 4 * Theme.spacing, Theme.tv ? 900px : 520px);
+        height: layout.preferred-height;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        background: Theme.surface-raised;
+        border-radius: Theme.radius-dialog;
+        border-width: 1px;
+        border-color: Theme.line-strong;
+
+        layout := VerticalLayout {
+            padding: 3 * Theme.spacing;
+            spacing: 2 * Theme.spacing;
+            Text {
+                text: root.title;
+                color: Theme.foreground;
+                font-size: Theme.font-title;
+                font-weight: Theme.weight-strong;
+                wrap: word-wrap;
+            }
+            Text {
+                text: root.message;
+                color: Theme.foreground;
+                font-size: Theme.font-secondary;
+                wrap: word-wrap;
+            }
+            HorizontalLayout {
+                alignment: end;
+                spacing: Theme.spacing;
+                if root.cancel-text != "": FocusButton {
+                    text: root.cancel-text;
+                    focused: root.focused-button == 1;
+                    clicked => { root.cancelled(); }
+                }
+                FocusButton {
+                    text: root.confirm-text;
+                    primary: true;
+                    focused: root.focused-button == 0;
+                    clicked => { root.confirmed(); }
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,7 @@
+#EXTM3U
+#EXTINF:-1 group-title="Espa√±a",Telemadrid
+http://s.example/tm
+#EXTINF:-1 group-title="EspaÒa",Canal EspaÒa
+http://s.example/ce
+#EXTINF:-1,Raro Å
+http://s.example/raro

@@ -1,0 +1,61 @@
+// First run: emblem, landscape and a single "Add playlist" action (acceptance 1.1; FR-053, FR-054).
+import { Theme } from "../theme.slint";
+import { FocusButton } from "../components/focus_button.slint";
+import { Landscape } from "../components/landscape.slint";
+
+export global WelcomeBridge {
+    callback add-playlist();
+}
+
+export component WelcomeView inherits Rectangle {
+    background: Theme.surface;
+
+    Landscape {
+        x: 0;
+        width: parent.width;
+        // The paths keep their 5:1 aspect ratio.
+        height: parent.width / 5;
+        y: parent.height - self.height;
+    }
+
+    VerticalLayout {
+        alignment: center;
+        padding: 3 * Theme.spacing;
+        spacing: 2 * Theme.spacing;
+
+        HorizontalLayout {
+            alignment: center;
+            Image {
+                source: @image-url("../../../../assets/branding/emblem.svg");
+                width: Theme.tv ? 200px : 120px;
+                height: self.width;
+                image-fit: contain;
+            }
+        }
+        Text {
+            text: @tr("Welcome to TolochaIPTV");
+            color: Theme.foreground;
+            font-size: Theme.font-title;
+            font-weight: Theme.weight-strong;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+        Text {
+            text: @tr("Add an M3U playlist from a URL or a file to start watching your channels.");
+            color: Theme.muted;
+            font-size: Theme.font-secondary;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+        HorizontalLayout {
+            alignment: center;
+            padding-top: Theme.spacing;
+            FocusButton {
+                text: @tr("Add playlist");
+                primary: true;
+                focused: true;
+                clicked => { WelcomeBridge.add-playlist(); }
+            }
+        }
+    }
+}

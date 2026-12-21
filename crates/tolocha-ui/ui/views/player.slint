@@ -1,0 +1,196 @@
+// Full-screen player (FR-014…FR-020, FR-022a). The view is transparent: the video is drawn
+// under it (src/video.rs). State lives in src/controllers/player.rs.
+import { Theme } from "../theme.slint";
+import { FocusButton } from "../components/focus_button.slint";
+
+export enum PlayerStatus { loading, playing, reconnecting, failed }
+export enum FailKind { timeout, network, http, decode, unsupported, internal }
+
+export global PlayerBridge {
+    in property <string> channel-name;
+    in property <string> group-name;
+    // 0 when the channel has no number.
+    in property <int> number;
+    in property <bool> favorite;
+    in property <PlayerStatus> status;
+    in property <int> attempt;
+    in property <FailKind> fail;
+    in property <int> http-code;
+    in property <bool> overlay;
+    in property <string> digits;
+    // The typed number that matched no channel, or 0.
+    in property <int> not-found;
+    // 0: Retry, 1: Next.
+    in property <int> error-focus;
+    callback clicked();
+    callback double-clicked();
+    callback wheel(down: bool);
+    callback retry();
+    callback next();
+    callback back();
+}
+
+component Pill inherits Rectangle {
+    in property <string> text;
+    background: Theme.overlay;
+    border-radius: self.height / 2;
+    width: label.preferred-width + 4 * Theme.spacing;
+    height: label.preferred-height + 2 * Theme.spacing;
+    label := Text {
+        text: root.text;
+        color: Theme.foreground;
+        font-size: Theme.font-overlay;
+        font-weight: Theme.weight-strong;
+    }
+}
+
+export component PlayerView inherits Rectangle {
+    background: transparent;
+
+    function status-text() -> string {
+        if PlayerBridge.status == PlayerStatus.loading { return @tr("Loading…"); }
+        if PlayerBridge.status == PlayerStatus.reconnecting { return @tr("Reconnecting… ({}/3)", PlayerBridge.attempt); }
+        if PlayerBridge.status == PlayerStatus.failed { return @tr("Error"); }
+        return @tr("Playing");
+    }
+
+    function error-title() -> string {
+        if PlayerBridge.fail == FailKind.unsupported { return @tr("Unsupported format"); }
+        if PlayerBridge.fail == FailKind.timeout { return @tr("The channel did not start"); }
+        return @tr("The channel could not be played");
+    }
+
+    function error-detail() -> string {
+        if PlayerBridge.fail == FailKind.unsupported { return @tr("This app cannot play this kind of stream (only HTTP, HLS and MPEG-TS)."); }
+        if PlayerBridge.fail == FailKind.timeout { return @tr("No picture arrived within 10 seconds."); }
+        if PlayerBridge.fail == FailKind.network { return @tr("The server did not answer or the connection was lost."); }
+        if PlayerBridge.fail == FailKind.http { return @tr("The server answered with error {}.", PlayerBridge.http-code); }
+        if PlayerBridge.fail == FailKind.decode { return @tr("The stream could not be decoded."); }
+        return @tr("Internal player error.");
+    }
+
+    touch := TouchArea {
+        clicked => { PlayerBridge.clicked(); }
+        double-clicked => { PlayerBridge.double-clicked(); }
+        scroll-event(event) => {
+            if event.delta-y == 0 { return reject; }
+            PlayerBridge.wheel(event.delta-y < 0);
+            return accept;
+        }
+    }
+
+    // Loading and reconnecting, in the middle of the screen.
+    if PlayerBridge.status == PlayerStatus.loading || PlayerBridge.status == PlayerStatus.reconnecting: Pill {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        text: root.status-text();
+    }
+
+    // Typed channel number, top right (FR-016).
+    if PlayerBridge.digits != "" || PlayerBridge.not-found > 0: Pill {
+        x: parent.width - self.width - 2 * Theme.spacing;
+        y: 2 * Theme.spacing;
+        text: PlayerBridge.digits != "" ? PlayerBridge.digits + "_" : @tr("No channel {}", PlayerBridge.not-found);
+    }
+
+    // Overlay panel (FR-017).
+    if PlayerBridge.overlay: Rectangle {
+        y: parent.height - self.height;
+        height: panel.preferred-height;
+        background: @linear-gradient(0deg, Theme.overlay 0%, Theme.overlay 70%, transparent 100%);
+
+        panel := HorizontalLayout {
+            padding: 2 * Theme.spacing;
+            padding-top: 4 * Theme.spacing;
+            spacing: 2 * Theme.spacing;
+
+            if PlayerBridge.number > 0: Text {
+                text: PlayerBridge.number;
+                color: Theme.brand;
+                font-size: Theme.font-overlay * 1.4;
+                font-weight: Theme.weight-strong;
+                vertical-alignment: center;
+            }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                HorizontalLayout {
+                    spacing: Theme.spacing;
+                    Text {
+                        text: PlayerBridge.channel-name;
+                        color: Theme.foreground;
+                        font-size: Theme.font-overlay;
+                        font-weight: Theme.weight-strong;
+                        overflow: elide;
+                    }
+                    if PlayerBridge.favorite: Text {
+                        text: "★";
+                        color: Theme.brand;
+                        font-size: Theme.font-overlay;
+                        accessible-label: @tr("Favorite");
+                    }
+                }
+                Text {
+                    text: (PlayerBridge.group-name == "" ? @tr("Ungrouped") : PlayerBridge.group-name) + " · " + root.status-text();
+                    color: PlayerBridge.status == PlayerStatus.failed ? Theme.danger-text : Theme.muted;
+                    font-size: Theme.font-secondary;
+                    overflow: elide;
+                }
+            }
+        }
+    }
+
+    // Error panel (FR-019, FR-022a).
+    if PlayerBridge.status == PlayerStatus.failed: Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: min(parent.width - 4 * Theme.spacing, Theme.tv ? 960px : 520px);
+        height: error.preferred-height;
+        background: Theme.overlay;
+        border-radius: Theme.radius-dialog;
+
+        error := VerticalLayout {
+            padding: 3 * Theme.spacing;
+            spacing: 1.5 * Theme.spacing;
+            Text {
+                text: root.error-title();
+                color: Theme.foreground;
+                font-size: Theme.font-title;
+                font-weight: Theme.weight-strong;
+                wrap: word-wrap;
+            }
+            Text {
+                text: PlayerBridge.channel-name;
+                color: Theme.muted;
+                font-size: Theme.font-secondary;
+                overflow: elide;
+            }
+            Text {
+                text: root.error-detail();
+                color: Theme.foreground;
+                font-size: Theme.font-channel;
+                wrap: word-wrap;
+            }
+            HorizontalLayout {
+                alignment: end;
+                spacing: Theme.spacing;
+                FocusButton {
+                    text: @tr("Back");
+                    clicked => { PlayerBridge.back(); }
+                }
+                if PlayerBridge.fail != FailKind.unsupported: FocusButton {
+                    text: @tr("Retry");
+                    primary: PlayerBridge.error-focus == 0;
+                    focused: PlayerBridge.error-focus == 0;
+                    clicked => { PlayerBridge.retry(); }
+                }
+                FocusButton {
+                    text: @tr("Next channel");
+                    primary: PlayerBridge.error-focus == 1;
+                    focused: PlayerBridge.error-focus == 1;
+                    clicked => { PlayerBridge.next(); }
+                }
+            }
+        }
+    }
+}

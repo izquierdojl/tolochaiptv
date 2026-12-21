@@ -1,0 +1,66 @@
+// Labelled single-line text field with the app's focus ring.
+import { Theme } from "../theme.slint";
+
+export component TextField inherits VerticalLayout {
+    in property <string> label;
+    in property <string> placeholder;
+    in-out property <string> text;
+    in property <bool> enabled: true;
+    out property <bool> has-focus: input.has-focus;
+    callback edited(text: string);
+    // The field took the keyboard focus (click or tap).
+    callback focused();
+
+    public function grab-focus() {
+        input.focus();
+    }
+
+    spacing: Theme.spacing-unit;
+
+    Text {
+        text: root.label;
+        color: Theme.muted;
+        font-size: Theme.font-secondary;
+    }
+
+    Rectangle {
+        height: max(Theme.touch-min, input.preferred-height + 2 * Theme.spacing);
+        border-radius: Theme.radius-control;
+        background: Theme.surface-raised;
+        border-width: input.has-focus ? Theme.focus-ring-width : 1px;
+        border-color: input.has-focus ? Theme.focus-ring : Theme.line-strong;
+        animate border-color { duration: Theme.focus-transition; }
+
+        if root.text == "": Text {
+            x: 1.5 * Theme.spacing;
+            width: parent.width - 3 * Theme.spacing;
+            height: parent.height;
+            text: root.placeholder;
+            color: Theme.muted;
+            font-size: Theme.font-channel;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+
+        input := TextInput {
+            x: 1.5 * Theme.spacing;
+            width: parent.width - 3 * Theme.spacing;
+            height: parent.height;
+            text <=> root.text;
+            enabled: root.enabled;
+            single-line: true;
+            color: Theme.foreground;
+            font-size: Theme.font-channel;
+            vertical-alignment: center;
+            selection-background-color: Theme.pine-600;
+            selection-foreground-color: Theme.foreground;
+            accessible-label: root.label;
+            edited => { root.edited(self.text); }
+            changed has-focus => {
+                if self.has-focus {
+                    root.focused();
+                }
+            }
+        }
+    }
+}

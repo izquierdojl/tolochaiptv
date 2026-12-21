@@ -1,0 +1,9 @@
+#EXTM3U
+#EXTINF:-1,RTMP
+rtmp://s.example/live/x
+#EXTINF:-1,UDP
+udp://@239.0.0.1:1234
+#EXTINF:-1,RTSP
+RTSP://cam.example/1
+#EXTINF:-1,HLS
+HTTPS://s.example/a/index.M3U8?token=abc

@@ -1,0 +1,347 @@
+//! [`MpvEngine`]: plays streams with libmpv and publishes [`EngineEvent`]s.
+
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, Instant};
+
+use libmpv2::events::{Event, PropertyData};
+use libmpv2::{Format, Mpv, mpv_end_file_reason, mpv_error};
+
+use super::surface::MpvVideoSurface;
+use crate::{EngineError, EngineEvent, PlayRequest, PlayerEngine};
+
+#[cfg(target_os = "android")]
+const HWDEC: &str = "mediacodec,mediacodec-copy";
+#[cfg(not(target_os = "android"))]
+const HWDEC: &str = "auto-safe";
+
+/// research.md R-04, plus `config=no` so a user's mpv.conf or scripts never change behaviour.
+const OPTIONS: &[(&str, &str)] = &[
+    ("config", "no"),
+    ("vo", "libmpv"),
+    ("hwdec", HWDEC),
+    ("video-sync", "audio"),
+    ("deinterlace", "auto"),
+    ("cache", "yes"),
+    ("cache-secs", "20"),
+    ("cache-pause-initial", "no"),
+    ("demuxer-readahead-secs", "5"),
+    ("demuxer-lavf-probesize", "524288"),
+    ("demuxer-lavf-analyzeduration", "1.0"),
+    ("hls-bitrate", "max"),
+    ("network-timeout", "10"),
+    (
+        "stream-lavf-o",
+        "reconnect=1,reconnect_streamed=1,reconnect_delay_max=4",
+    ),
+    ("ytdl", "no"),
+    ("load-scripts", "no"),
+    ("osc", "no"),
+    ("input-default-bindings", "no"),
+    ("idle", "yes"),
+    ("audio-client-name", "TolochaIPTV"),
+];
+
+const PAUSED_FOR_CACHE: u64 = 1;
+const CACHE_BUFFERING: u64 = 2;
+
+/// State shared by the engine, its event thread and the video surface.
+#[derive(Debug, Default)]
+pub(super) struct Shared {
+    subscribers: Mutex<Vec<Sender<EngineEvent>>>,
+    /// `loadfile` commands issued; the event thread counts `START_FILE`s and ignores events of
+    /// replaced files until both match.
+    requested: AtomicU64,
+    /// When the current `loadfile` was issued (SC-004).
+    loaded_at: Mutex<Option<Instant>>,
+    /// `PLAYBACK_RESTART` arrived: the surface emits `FirstFrame` after its next render.
+    pub(super) awaiting_frame: AtomicBool,
+    /// A surface renders the video; without one, `FirstFrame` is emitted on `PLAYBACK_RESTART`.
+    pub(super) surface_attached: AtomicBool,
+}
+
+impl Shared {
+    pub(super) fn emit(&self, event: EngineEvent) {
+        self.subscribers
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .retain(|tx| tx.send(event.clone()).is_ok());
+    }
+
+    pub(super) fn elapsed(&self) -> Duration {
+        self.loaded_at
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .map(|at| at.elapsed())
+            .unwrap_or_default()
+    }
+}
+
+/// The libmpv engine. The mpv core lives for the whole process (it is leaked on purpose: the
+/// video surface borrows it from the UI render thread).
+pub struct MpvEngine {
+    mpv: &'static Mpv,
+    shared: Arc<Shared>,
+}
+
+impl std::fmt::Debug for MpvEngine {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("MpvEngine").finish_non_exhaustive()
+    }
+}
+
+impl MpvEngine {
+    /// Starts libmpv and its event thread.
+    pub fn new() -> Result<Self, EngineError> {
+        Self::with_overrides(&[])
+    }
+
+    /// An engine without video or audio output, for tests and diagnostics: streams are opened
+    /// and decoded, nothing is shown.
+    pub fn headless() -> Result<Self, EngineError> {
+        Self::with_overrides(&[("vo", "null"), ("ao", "null")])
+    }
+
+    fn with_overrides(overrides: &[(&str, &str)]) -> Result<Self, EngineError> {
+        let mpv = Mpv::with_initializer(|init| {
+            for (name, value) in OPTIONS.iter().chain(overrides) {
+                init.set_option(name, *value)?;
+            }
+            Ok(())
+        })
+        .map_err(|err| {
+            log::error!("libmpv could not start: {err}");
+            EngineError::Internal
+        })?;
+        let mpv: &'static Mpv = Box::leak(Box::new(mpv));
+        let client = mpv.create_client(Some("tolocha-events")).map_err(|err| {
+            log::error!("libmpv event client: {err}");
+            EngineError::Internal
+        })?;
+        let observed = client
+            .disable_deprecated_events()
+            .and_then(|()| {
+                client.observe_property("paused-for-cache", Format::Flag, PAUSED_FOR_CACHE)
+            })
+            .and_then(|()| {
+                client.observe_property("cache-buffering-state", Format::Int64, CACHE_BUFFERING)
+            });
+        if let Err(err) = observed {
+            log::warn!("libmpv properties not observed: {err}");
+        }
+        let shared = Arc::new(Shared::default());
+        let thread_shared = Arc::clone(&shared);
+        std::thread::Builder::new()
+            .name("mpv-events".into())
+            .spawn(move || Tracker::new(thread_shared).run(&client))
+            .map_err(|err| {
+                log::error!("could not start the mpv event thread: {err}");
+                EngineError::Internal
+            })?;
+        log::info!("libmpv started (hwdec {HWDEC})");
+        Ok(Self { mpv, shared })
+    }
+
+    /// Makes the surface that draws this engine's video under the UI. `on_update` is called
+    /// from an mpv thread when a new frame is ready and must ask the UI to redraw.
+    pub fn surface_factory(
+        &self,
+    ) -> impl FnOnce(Arc<dyn Fn() + Send + Sync>) -> MpvVideoSurface + 'static {
+        let (mpv, shared) = (self.mpv, Arc::clone(&self.shared));
+        move |on_update| MpvVideoSurface::new(mpv, shared, on_update)
+    }
+}
+
+impl PlayerEngine for MpvEngine {
+    fn play(&mut self, request: PlayRequest) -> Result<(), EngineError> {
+        let mut options = Vec::new();
+        if let Some(agent) = &request.user_agent {
+            options.push(format!("user-agent={}", escape(agent)));
+        }
+        if let Some(referrer) = &request.referrer {
+            options.push(format!("referrer={}", escape(referrer)));
+        }
+        let options = options.join(",");
+        self.shared.awaiting_frame.store(false, Ordering::SeqCst);
+        *self
+            .shared
+            .loaded_at
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = Some(Instant::now());
+        self.shared.requested.fetch_add(1, Ordering::SeqCst);
+        // `loadfile <url> <flags> <index> <options>` (mpv >= 0.38).
+        let result = self.mpv.command(
+            "loadfile",
+            &[request.url.expose(), "replace", "-1", &options],
+        );
+        result.map_err(|err| {
+            self.shared.requested.fetch_sub(1, Ordering::SeqCst);
+            // The error never contains the URL; log it as given by libmpv.
+            log::warn!("loadfile of {} failed: {err}", request.url.redacted());
+            EngineError::Internal
+        })
+    }
+
+    fn stop(&mut self) {
+        self.shared.awaiting_frame.store(false, Ordering::SeqCst);
+        if let Err(err) = self.mpv.command("stop", &[]) {
+            log::warn!("mpv stop failed: {err}");
+        }
+    }
+
+    fn events(&self) -> Receiver<EngineEvent> {
+        let (tx, rx) = mpsc::channel();
+        self.shared
+            .subscribers
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(tx);
+        rx
+    }
+}
+
+/// mpv's escaping for a value in a key-value list: `%<byte length>%<value>`.
+fn escape(value: &str) -> String {
+    format!("%{}%{}", value.len(), value)
+}
+
+/// Turns mpv events of the current file into [`EngineEvent`]s, on the event thread.
+struct Tracker {
+    shared: Arc<Shared>,
+    /// `START_FILE`s seen.
+    started: u64,
+    first_frame_done: bool,
+    buffering: bool,
+}
+
+impl Tracker {
+    fn new(shared: Arc<Shared>) -> Self {
+        Self {
+            shared,
+            started: 0,
+            first_frame_done: false,
+            buffering: false,
+        }
+    }
+
+    fn current(&self) -> bool {
+        self.started == self.shared.requested.load(Ordering::SeqCst)
+    }
+
+    fn run(mut self, client: &Mpv) {
+        loop {
+            match client.wait_event(-1.0) {
+                None => {}
+                Some(Ok(Event::Shutdown)) => return,
+                Some(Ok(event)) => self.on_event(client, &event),
+                // Without asynchronous requests, only END_FILE carries an error.
+                Some(Err(err)) if self.current() => {
+                    log::warn!("stream ended with an error: {err}");
+                    self.shared.emit(EngineEvent::Failed(map_error(&err)));
+                }
+                Some(Err(_)) => {}
+            }
+        }
+    }
+
+    fn on_event(&mut self, client: &Mpv, event: &Event<'_>) {
+        if let Event::StartFile = event {
+            self.started += 1;
+            if self.current() {
+                self.first_frame_done = false;
+                self.buffering = false;
+                self.shared.emit(EngineEvent::Opening);
+            }
+            return;
+        }
+        if !self.current() {
+            return;
+        }
+        match event {
+            Event::PlaybackRestart => self.restarted(client),
+            Event::EndFile(reason) => {
+                // EOF on a live stream: the connection was lost (FR-020). Stop, quit and
+                // redirect are not failures.
+                if *reason == mpv_end_file_reason::Eof {
+                    self.shared.emit(EngineEvent::StreamLost);
+                }
+            }
+            Event::VideoReconfig => {
+                let width = client.get_property::<i64>("width");
+                let height = client.get_property::<i64>("height");
+                if let (Ok(width), Ok(height)) = (width, height) {
+                    self.shared.emit(EngineEvent::VideoParams {
+                        width: u32::try_from(width).unwrap_or(0),
+                        height: u32::try_from(height).unwrap_or(0),
+                        interlaced: client
+                            .get_property::<bool>("deinterlace-active")
+                            .unwrap_or(false),
+                        hwdec: client
+                            .get_property::<String>("hwdec-current")
+                            .ok()
+                            .filter(|h| !h.is_empty() && h != "no"),
+                    });
+                }
+            }
+            Event::PropertyChange {
+                reply_userdata: PAUSED_FOR_CACHE,
+                change: PropertyData::Flag(paused),
+                ..
+            } => {
+                if *paused && !self.buffering {
+                    self.buffering = true;
+                    let percent = client
+                        .get_property::<i64>("cache-buffering-state")
+                        .unwrap_or(0);
+                    self.shared.emit(EngineEvent::Buffering {
+                        percent: u8::try_from(percent.clamp(0, 100)).unwrap_or(0),
+                    });
+                } else if !*paused && self.buffering {
+                    self.buffering = false;
+                    self.shared.emit(EngineEvent::Playing);
+                }
+            }
+            Event::PropertyChange {
+                reply_userdata: CACHE_BUFFERING,
+                change: PropertyData::Int64(percent),
+                ..
+            } if self.buffering => {
+                self.shared.emit(EngineEvent::Buffering {
+                    percent: u8::try_from((*percent).clamp(0, 100)).unwrap_or(0),
+                });
+            }
+            _ => {}
+        }
+    }
+
+    fn restarted(&mut self, client: &Mpv) {
+        if self.first_frame_done {
+            self.shared.emit(EngineEvent::Playing);
+            return;
+        }
+        self.first_frame_done = true;
+        let has_video = client.get_property::<String>("video-format").is_ok();
+        if has_video && self.shared.surface_attached.load(Ordering::SeqCst) {
+            // Measured on the render thread, after the frame is drawn (research.md R-04).
+            self.shared.awaiting_frame.store(true, Ordering::SeqCst);
+        } else {
+            self.shared.emit(EngineEvent::FirstFrame {
+                elapsed: self.shared.elapsed(),
+            });
+            self.shared.emit(EngineEvent::Playing);
+        }
+    }
+}
+
+fn map_error(error: &libmpv2::Error) -> EngineError {
+    match error {
+        libmpv2::Error::Raw(code) => match *code {
+            mpv_error::LoadingFailed => EngineError::Network,
+            mpv_error::UnknownFormat | mpv_error::Unsupported => EngineError::Unsupported,
+            mpv_error::NothingToPlay => EngineError::Decode,
+            _ => EngineError::Internal,
+        },
+        _ => EngineError::Internal,
+    }
+}

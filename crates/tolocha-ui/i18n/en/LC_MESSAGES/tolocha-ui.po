@@ -1,0 +1,491 @@
+# English: source strings are English; every entry repeats them so tests/i18n.rs can check coverage.
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: en\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgctxt "AppWindow"
+msgid "TolochaIPTV"
+msgstr "TolochaIPTV"
+
+msgctxt "AppWindow"
+msgid "{n} invalid entry was ignored"
+msgid_plural "{n} invalid entries were ignored"
+msgstr[0] "{n} invalid entry was ignored"
+msgstr[1] "{n} invalid entries were ignored"
+
+msgctxt "AppWindow"
+msgid "The playlist could not be updated; showing the saved copy."
+msgstr "The playlist could not be updated; showing the saved copy."
+
+msgctxt "AppWindow"
+msgid "No secure keyring available"
+msgstr "No secure keyring available"
+
+msgctxt "AppWindow"
+msgid "This system has no keyring, so the playlist address with its credentials is stored in a file that only your user can read."
+msgstr "This system has no keyring, so the playlist address with its credentials is stored in a file that only your user can read."
+
+msgctxt "AppWindow"
+msgid "Understood"
+msgstr "Understood"
+
+
+msgctxt "WelcomeView"
+msgid "Welcome to TolochaIPTV"
+msgstr "Welcome to TolochaIPTV"
+
+msgctxt "WelcomeView"
+msgid "Add an M3U playlist from a URL or a file to start watching your channels."
+msgstr "Add an M3U playlist from a URL or a file to start watching your channels."
+
+msgctxt "WelcomeView"
+msgid "Add playlist"
+msgstr "Add playlist"
+
+msgctxt "PlaylistFormView"
+msgid "Enter the address of the playlist."
+msgstr "Enter the address of the playlist."
+
+msgctxt "PlaylistFormView"
+msgid "The address must start with http:// or https://."
+msgstr "The address must start with http:// or https://."
+
+msgctxt "PlaylistFormView"
+msgid "Choose a playlist file."
+msgstr "Choose a playlist file."
+
+msgctxt "PlaylistFormView"
+msgid "The name can have at most 80 characters."
+msgstr "The name can have at most 80 characters."
+
+msgctxt "PlaylistFormView"
+msgid "There is already a playlist with that name."
+msgstr "There is already a playlist with that name."
+
+msgctxt "PlaylistFormView"
+msgid "The playlist could not be reached. Check the address and your connection."
+msgstr "The playlist could not be reached. Check the address and your connection."
+
+msgctxt "PlaylistFormView"
+msgid "The server took too long to answer."
+msgstr "The server took too long to answer."
+
+msgctxt "PlaylistFormView"
+msgid "The server answered with error {}."
+msgstr "The server answered with error {}."
+
+msgctxt "PlaylistFormView"
+msgid "The content is not an M3U playlist."
+msgstr "The content is not an M3U playlist."
+
+msgctxt "PlaylistFormView"
+msgid "This address is a single stream, not a channel list."
+msgstr "This address is a single stream, not a channel list."
+
+msgctxt "PlaylistFormView"
+msgid "The playlist has no channels."
+msgstr "The playlist has no channels."
+
+msgctxt "PlaylistFormView"
+msgid "The file could not be read."
+msgstr "The file could not be read."
+
+msgctxt "PlaylistFormView"
+msgid "The playlist could not be saved on this device."
+msgstr "The playlist could not be saved on this device."
+
+msgctxt "PlaylistFormView"
+msgid "Add playlist"
+msgstr "Add playlist"
+
+msgctxt "PlaylistFormView"
+msgid "Address (URL)"
+msgstr "Address (URL)"
+
+msgctxt "PlaylistFormView"
+msgid "File"
+msgstr "File"
+
+msgctxt "PlaylistFormView"
+msgid "Playlist address"
+msgstr "Playlist address"
+
+msgctxt "PlaylistFormView"
+msgid "Playlist file"
+msgstr "Playlist file"
+
+msgctxt "PlaylistFormView"
+msgid "Choose file…"
+msgstr "Choose file…"
+
+msgctxt "PlaylistFormView"
+msgid "No file chosen"
+msgstr "No file chosen"
+
+msgctxt "PlaylistFormView"
+msgid "Name (optional)"
+msgstr "Name (optional)"
+
+msgctxt "PlaylistFormView"
+msgid "User-Agent (optional)"
+msgstr "User-Agent (optional)"
+
+msgctxt "PlaylistFormView"
+msgid "Referer (optional)"
+msgstr "Referer (optional)"
+
+msgctxt "PlaylistFormView"
+msgid "Cancel"
+msgstr "Cancel"
+
+msgctxt "PlaylistFormView"
+msgid "Save"
+msgstr "Save"
+
+msgctxt "PlaylistFormView"
+msgid "Loading playlist…"
+msgstr "Loading playlist…"
+
+msgctxt "PlaylistFormView"
+msgid "{} KB received"
+msgstr "{} KB received"
+
+msgctxt "BrowseView"
+msgid "Ungrouped"
+msgstr "Ungrouped"
+
+msgctxt "BrowseView"
+msgid "Groups"
+msgstr "Groups"
+
+msgctxt "TopBar"
+msgid "Search"
+msgstr "Search"
+
+msgctxt "SearchView"
+msgid "Back"
+msgstr "Back"
+
+msgctxt "SearchView"
+msgid "Search"
+msgstr "Search"
+
+msgctxt "SearchView"
+msgid "Channel name"
+msgstr "Channel name"
+
+msgctxt "SearchView"
+msgid "Type to search…"
+msgstr "Type to search…"
+
+msgctxt "SearchView"
+msgid "Whole playlist"
+msgstr "Whole playlist"
+
+msgctxt "SearchView"
+msgid "This group"
+msgstr "This group"
+
+msgctxt "SearchView"
+msgid "Ungrouped"
+msgstr "Ungrouped"
+
+msgctxt "SearchView"
+msgid "Searching…"
+msgstr "Searching…"
+
+msgctxt "SearchView"
+msgid "No results"
+msgstr "No results"
+
+msgctxt "SearchView"
+msgid "Check the spelling or search the whole playlist."
+msgstr "Check the spelling or search the whole playlist."
+
+msgctxt "AppWindow"
+msgid "Cancel"
+msgstr "Cancel"
+
+msgctxt "AppWindow"
+msgid "Clear"
+msgstr "Clear"
+
+msgctxt "AppWindow"
+msgid "Clear history?"
+msgstr "Clear history?"
+
+msgctxt "AppWindow"
+msgid "The list of recently watched channels of this playlist will be emptied."
+msgstr "The list of recently watched channels of this playlist will be emptied."
+
+msgctxt "BrowseView"
+msgid "Cancel"
+msgstr "Cancel"
+
+msgctxt "BrowseView"
+msgid "Clear history"
+msgstr "Clear history"
+
+msgctxt "BrowseView"
+msgid "Continue: {}"
+msgstr "Continue: {}"
+
+msgctxt "BrowseView"
+msgid "Done"
+msgstr "Done"
+
+msgctxt "BrowseView"
+msgid "Favorites"
+msgstr "Favorites"
+
+msgctxt "BrowseView"
+msgid "Moving: use the arrows or drag, then confirm."
+msgstr "Moving: use the arrows or drag, then confirm."
+
+msgctxt "BrowseView"
+msgid "Recently watched"
+msgstr "Recently watched"
+
+msgctxt "ChannelRow"
+msgid "Add to favorites"
+msgstr "Add to favorites"
+
+msgctxt "ChannelRow"
+msgid "Not available"
+msgstr "Not available"
+
+msgctxt "ChannelRow"
+msgid "Remove from favorites"
+msgstr "Remove from favorites"
+
+msgctxt "ContextMenu"
+msgid "Add to favorites"
+msgstr "Add to favorites"
+
+msgctxt "ContextMenu"
+msgid "Clear history"
+msgstr "Clear history"
+
+msgctxt "ContextMenu"
+msgid "Move"
+msgstr "Move"
+
+msgctxt "ContextMenu"
+msgid "Remove from favorites"
+msgstr "Remove from favorites"
+
+msgctxt "AppWindow"
+msgid "Delete"
+msgstr "Delete"
+
+msgctxt "AppWindow"
+msgid "Delete “{}”?"
+msgstr "Delete “{}”?"
+
+msgctxt "AppWindow"
+msgid "Its favorites, history and saved copy will be deleted too. The source is not touched."
+msgstr "Its favorites, history and saved copy will be deleted too. The source is not touched."
+
+msgctxt "PlaylistCard"
+msgid "Active"
+msgstr "Active"
+
+msgctxt "PlaylistCard"
+msgid "Could not update; showing the saved copy"
+msgstr "Could not update; showing the saved copy"
+
+msgctxt "PlaylistCard"
+msgid "Delete"
+msgstr "Delete"
+
+msgctxt "PlaylistCard"
+msgid "Edit"
+msgstr "Edit"
+
+msgctxt "PlaylistCard"
+msgid "Never updated"
+msgstr "Never updated"
+
+msgctxt "PlaylistCard"
+msgid "Update now"
+msgstr "Update now"
+
+msgctxt "PlaylistCard"
+msgid "Update: daily"
+msgstr "Update: daily"
+
+msgctxt "PlaylistCard"
+msgid "Update: never"
+msgstr "Update: never"
+
+msgctxt "PlaylistCard"
+msgid "Update: on startup"
+msgstr "Update: on startup"
+
+msgctxt "PlaylistCard"
+msgid "Updated {n} minute ago"
+msgid_plural "Updated {n} minutes ago"
+msgstr[0] "Updated {n} minute ago"
+msgstr[1] "Updated {n} minutes ago"
+
+msgctxt "PlaylistCard"
+msgid "Updated {n} hour ago"
+msgid_plural "Updated {n} hours ago"
+msgstr[0] "Updated {n} hour ago"
+msgstr[1] "Updated {n} hours ago"
+
+msgctxt "PlaylistCard"
+msgid "Updated {n} day ago"
+msgid_plural "Updated {n} days ago"
+msgstr[0] "Updated {n} day ago"
+msgstr[1] "Updated {n} days ago"
+
+msgctxt "PlaylistCard"
+msgid "Updating…"
+msgstr "Updating…"
+
+msgctxt "PlaylistFormView"
+msgid "Edit playlist"
+msgstr "Edit playlist"
+
+msgctxt "PlaylistsView"
+msgid "Add playlist"
+msgstr "Add playlist"
+
+msgctxt "PlaylistsView"
+msgid "Back"
+msgstr "Back"
+
+msgctxt "PlaylistsView"
+msgid "Playlists"
+msgstr "Playlists"
+
+msgctxt "TopBar"
+msgid "Playlists"
+msgstr "Playlists"
+
+msgctxt "TopBar"
+msgid "Settings"
+msgstr "Settings"
+
+msgctxt "SettingsView"
+msgid "Back"
+msgstr "Back"
+
+msgctxt "SettingsView"
+msgid "Settings"
+msgstr "Settings"
+
+msgctxt "SettingsView"
+msgid "Language"
+msgstr "Language"
+
+msgctxt "SettingsView"
+msgid "Channel at startup"
+msgstr "Channel at startup"
+
+msgctxt "SettingsView"
+msgid "None"
+msgstr "None"
+
+msgctxt "SettingsView"
+msgid "Last watched"
+msgstr "Last watched"
+
+msgctxt "SettingsView"
+msgid "Groups"
+msgstr "Groups"
+
+msgctxt "SettingsView"
+msgid "Groups of {}"
+msgstr "Groups of {}"
+
+msgctxt "SettingsView"
+msgid "Ungrouped"
+msgstr "Ungrouped"
+
+msgctxt "SettingsView"
+msgid "Hidden"
+msgstr "Hidden"
+
+msgctxt "SettingsView"
+msgid "Visible"
+msgstr "Visible"
+
+msgctxt "PlayerView"
+msgid "Back"
+msgstr "Back"
+
+msgctxt "PlayerView"
+msgid "Error"
+msgstr "Error"
+
+msgctxt "PlayerView"
+msgid "Favorite"
+msgstr "Favorite"
+
+msgctxt "PlayerView"
+msgid "Internal player error."
+msgstr "Internal player error."
+
+msgctxt "PlayerView"
+msgid "Loading…"
+msgstr "Loading…"
+
+msgctxt "PlayerView"
+msgid "Next channel"
+msgstr "Next channel"
+
+msgctxt "PlayerView"
+msgid "No channel {}"
+msgstr "No channel {}"
+
+msgctxt "PlayerView"
+msgid "No picture arrived within 10 seconds."
+msgstr "No picture arrived within 10 seconds."
+
+msgctxt "PlayerView"
+msgid "Playing"
+msgstr "Playing"
+
+msgctxt "PlayerView"
+msgid "Reconnecting… ({}/3)"
+msgstr "Reconnecting… ({}/3)"
+
+msgctxt "PlayerView"
+msgid "Retry"
+msgstr "Retry"
+
+msgctxt "PlayerView"
+msgid "The channel could not be played"
+msgstr "The channel could not be played"
+
+msgctxt "PlayerView"
+msgid "The channel did not start"
+msgstr "The channel did not start"
+
+msgctxt "PlayerView"
+msgid "The server answered with error {}."
+msgstr "The server answered with error {}."
+
+msgctxt "PlayerView"
+msgid "The server did not answer or the connection was lost."
+msgstr "The server did not answer or the connection was lost."
+
+msgctxt "PlayerView"
+msgid "The stream could not be decoded."
+msgstr "The stream could not be decoded."
+
+msgctxt "PlayerView"
+msgid "This app cannot play this kind of stream (only HTTP, HLS and MPEG-TS)."
+msgstr "This app cannot play this kind of stream (only HTTP, HLS and MPEG-TS)."
+
+msgctxt "PlayerView"
+msgid "Ungrouped"
+msgstr "Ungrouped"
+
+msgctxt "PlayerView"
+msgid "Unsupported format"
+msgstr "Unsupported format"

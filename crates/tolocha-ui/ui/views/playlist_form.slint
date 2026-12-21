@@ -1,0 +1,255 @@
+// Add-playlist form (FR-001, FR-004, FR-005, FR-045). State lives in the Rust controller
+// (src/controllers/playlist_form.rs); this view only shows it and reports edits.
+import { Theme } from "../theme.slint";
+import { FocusButton } from "../components/focus_button.slint";
+import { TextField } from "../components/text_field.slint";
+
+export enum FormErrorKind {
+    none,
+    missing-url,
+    invalid-url,
+    missing-file,
+    name-too-long,
+    duplicate-name,
+    unreachable,
+    timeout,
+    http-status,
+    not-m3u,
+    looks-like-stream,
+    empty,
+    unreadable,
+    storage,
+}
+
+// Focus targets, top to bottom.
+export enum FormField { kind, source, name, user-agent, referrer, save, cancel }
+
+export global FormBridge {
+    // Editing an existing playlist (FR-006) rather than adding one.
+    in property <bool> editing;
+    in-out property <bool> file-mode;
+    in-out property <string> url;
+    in-out property <string> name;
+    in-out property <string> user-agent;
+    in-out property <string> referrer;
+    in property <string> picked-name;
+    in property <string> name-placeholder;
+    in property <FormField> focused: FormField.kind;
+    in property <bool> loading;
+    in property <int> loaded-kib;
+    in property <FormErrorKind> error: FormErrorKind.none;
+    in property <int> http-status;
+
+    callback url-edited(text: string);
+    callback name-edited(text: string);
+    callback user-agent-edited(text: string);
+    callback referrer-edited(text: string);
+    callback set-file-mode(file: bool);
+    callback field-clicked(field: FormField);
+    callback pick-file();
+    callback save();
+    callback cancel();
+    callback cancel-load();
+    // No text field should keep the keyboard focus.
+    callback release-focus();
+}
+
+export component PlaylistFormView inherits Rectangle {
+    background: Theme.surface;
+
+    property <FormField> focused: FormBridge.focused;
+    changed focused => { root.apply-focus(); }
+    init => { root.apply-focus(); }
+
+    function apply-focus() {
+        if root.focused == FormField.source && !FormBridge.file-mode {
+            url-field.grab-focus();
+        } else if root.focused == FormField.name {
+            name-field.grab-focus();
+        } else if root.focused == FormField.user-agent {
+            ua-field.grab-focus();
+        } else if root.focused == FormField.referrer {
+            referrer-field.grab-focus();
+        } else {
+            FormBridge.release-focus();
+        }
+    }
+
+    function error-text(kind: FormErrorKind) -> string {
+        if kind == FormErrorKind.missing-url { return @tr("Enter the address of the playlist."); }
+        if kind == FormErrorKind.invalid-url { return @tr("The address must start with http:// or https://."); }
+        if kind == FormErrorKind.missing-file { return @tr("Choose a playlist file."); }
+        if kind == FormErrorKind.name-too-long { return @tr("The name can have at most 80 characters."); }
+        if kind == FormErrorKind.duplicate-name { return @tr("There is already a playlist with that name."); }
+        if kind == FormErrorKind.unreachable { return @tr("The playlist could not be reached. Check the address and your connection."); }
+        if kind == FormErrorKind.timeout { return @tr("The server took too long to answer."); }
+        if kind == FormErrorKind.http-status { return @tr("The server answered with error {}.", FormBridge.http-status); }
+        if kind == FormErrorKind.not-m3u { return @tr("The content is not an M3U playlist."); }
+        if kind == FormErrorKind.looks-like-stream { return @tr("This address is a single stream, not a channel list."); }
+        if kind == FormErrorKind.empty { return @tr("The playlist has no channels."); }
+        if kind == FormErrorKind.unreadable { return @tr("The file could not be read."); }
+        if kind == FormErrorKind.storage { return @tr("The playlist could not be saved on this device."); }
+        return "";
+    }
+
+    VerticalLayout {
+        alignment: start;
+        padding: 3 * Theme.spacing;
+        padding-left: max(3 * Theme.spacing, (parent.width - (Theme.tv ? 1200px : 720px)) / 2);
+        padding-right: self.padding-left;
+        spacing: 2 * Theme.spacing;
+
+        Text {
+            text: FormBridge.editing ? @tr("Edit playlist") : @tr("Add playlist");
+            color: Theme.foreground;
+            font-size: Theme.font-title;
+            font-weight: Theme.weight-strong;
+        }
+
+        HorizontalLayout {
+            spacing: Theme.spacing;
+            alignment: start;
+            FocusButton {
+                text: @tr("Address (URL)");
+                primary: !FormBridge.file-mode;
+                focused: root.focused == FormField.kind && !FormBridge.file-mode;
+                clicked => { FormBridge.set-file-mode(false); }
+            }
+            FocusButton {
+                text: @tr("File");
+                primary: FormBridge.file-mode;
+                focused: root.focused == FormField.kind && FormBridge.file-mode;
+                clicked => { FormBridge.set-file-mode(true); }
+            }
+        }
+
+        // Both rows share one slot so the field below does not move when switching.
+        Rectangle {
+            height: url-field.preferred-height;
+            url-field := TextField {
+                y: 0;
+                width: parent.width;
+                visible: !FormBridge.file-mode;
+                label: @tr("Playlist address");
+                placeholder: "https://…/lista.m3u";
+                text <=> FormBridge.url;
+                enabled: !FormBridge.loading && !FormBridge.file-mode;
+                edited(text) => { FormBridge.url-edited(text); }
+                focused => { FormBridge.field-clicked(FormField.source); }
+            }
+            if FormBridge.file-mode: VerticalLayout {
+                y: 0;
+                width: parent.width;
+                height: parent.height;
+                spacing: Theme.spacing-unit;
+                Text {
+                    text: @tr("Playlist file");
+                    color: Theme.muted;
+                    font-size: Theme.font-secondary;
+                }
+                HorizontalLayout {
+                    spacing: 2 * Theme.spacing;
+                    FocusButton {
+                        text: @tr("Choose file…");
+                        focused: root.focused == FormField.source;
+                        enabled: !FormBridge.loading;
+                        clicked => { FormBridge.pick-file(); }
+                    }
+                    Text {
+                        horizontal-stretch: 1;
+                        text: FormBridge.picked-name == "" ? @tr("No file chosen") : FormBridge.picked-name;
+                        color: FormBridge.picked-name == "" ? Theme.muted : Theme.foreground;
+                        font-size: Theme.font-secondary;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                }
+            }
+        }
+
+        name-field := TextField {
+            label: @tr("Name (optional)");
+            placeholder: FormBridge.name-placeholder;
+            text <=> FormBridge.name;
+            enabled: !FormBridge.loading;
+            edited(text) => { FormBridge.name-edited(text); }
+            focused => { FormBridge.field-clicked(FormField.name); }
+        }
+        ua-field := TextField {
+            label: @tr("User-Agent (optional)");
+            text <=> FormBridge.user-agent;
+            enabled: !FormBridge.loading;
+            edited(text) => { FormBridge.user-agent-edited(text); }
+            focused => { FormBridge.field-clicked(FormField.user-agent); }
+        }
+        referrer-field := TextField {
+            label: @tr("Referer (optional)");
+            text <=> FormBridge.referrer;
+            enabled: !FormBridge.loading;
+            edited(text) => { FormBridge.referrer-edited(text); }
+            focused => { FormBridge.field-clicked(FormField.referrer); }
+        }
+
+        if FormBridge.error != FormErrorKind.none: Text {
+            text: root.error-text(FormBridge.error);
+            color: Theme.danger-text;
+            font-size: Theme.font-secondary;
+            wrap: word-wrap;
+        }
+
+        HorizontalLayout {
+            alignment: end;
+            spacing: Theme.spacing;
+            FocusButton {
+                text: @tr("Cancel");
+                focused: root.focused == FormField.cancel;
+                clicked => { FormBridge.cancel(); }
+            }
+            FocusButton {
+                text: @tr("Save");
+                primary: true;
+                enabled: !FormBridge.loading;
+                focused: root.focused == FormField.save;
+                clicked => { FormBridge.save(); }
+            }
+        }
+    }
+
+    if FormBridge.loading: Rectangle {
+        background: Theme.overlay;
+        TouchArea { }
+        Rectangle {
+            width: min(parent.width - 4 * Theme.spacing, Theme.tv ? 800px : 420px);
+            height: progress-layout.preferred-height;
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            background: Theme.surface-raised;
+            border-radius: Theme.radius-dialog;
+            border-width: 1px;
+            border-color: Theme.line-strong;
+            progress-layout := VerticalLayout {
+                padding: 3 * Theme.spacing;
+                spacing: 2 * Theme.spacing;
+                Text {
+                    text: @tr("Loading playlist…");
+                    color: Theme.foreground;
+                    font-size: Theme.font-channel;
+                    font-weight: Theme.weight-strong;
+                }
+                Text {
+                    text: @tr("{} KB received", FormBridge.loaded-kib);
+                    color: Theme.muted;
+                    font-size: Theme.font-secondary;
+                }
+                HorizontalLayout {
+                    alignment: end;
+                    FocusButton {
+                        text: @tr("Cancel");
+                        focused: true;
+                        clicked => { FormBridge.cancel-load(); }
+                    }
+                }
+            }
+        }
+    }
+}

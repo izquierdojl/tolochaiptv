@@ -1,0 +1,45 @@
+[package]
+name = "tolocha-core"
+description = "TolochaIPTV core: domain model, M3U parser, identity, search and playback logic. No UI, video, network or storage dependencies."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[features]
+# Test doubles for the ports (MemStore, FakeFetcher, FakeClock…), used by other crates' tests.
+testing = []
+
+[lib]
+# Only the criterion targets in benches/ are benchmarks (bench.yml passes criterion flags).
+bench = false
+
+[dependencies]
+blake3.workspace = true
+encoding_rs.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+unicode-normalization.workspace = true
+
+[dev-dependencies]
+criterion.workspace = true
+proptest.workspace = true
+unicode-normalization.workspace = true
+tolocha-core = { path = ".", features = ["testing"] }
+
+[lints]
+workspace = true
+
+[[bench]]
+name = "parse"
+harness = false
+
+[[bench]]
+name = "search"
+harness = false
+
+[[bench]]
+name = "reconcile"
+harness = false

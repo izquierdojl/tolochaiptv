@@ -1,0 +1,14 @@
+#EXTM3U x-tvg-url="http://epg.example/e.xml.gz"
+#EXTINF:-1 tvg-id="" tvg-name="ES| LA 1 FHD" tvg-logo="http://logo.example/1.png" group-title="ES| GENERALISTAS",ES| LA 1 FHD
+http://provider.example:8080/live/user/pass/1001.ts
+#EXTINF:-1 tvg-id="" tvg-name="ES| LA 1 HD" tvg-logo="http://logo.example/1.png" group-title="ES| GENERALISTAS",ES| LA 1 HD
+http://provider.example:8080/live/user/pass/1002.ts
+#EXTINF:-1 tvg-id="la1.es" tvg-name="ES| LA 1 SD" group-title="ES| GENERALISTAS",ES| LA 1 SD
+http://provider.example:8080/live/user/pass/1003.ts
+#EXTINF:-1 tvg-id="" tvg-name="########## DEPORTES ##########" group-title="ES| DEPORTES",########## DEPORTES ##########
+http://provider.example:8080/live/user/pass/9999.ts
+#EXTINF:-1 tvg-id="dazn1.es" tvg-chno="101" group-title="ES| DEPORTES",ES| DAZN 1 1080p
+http://provider.example:8080/live/user/pass/2001.ts
+#KODIPROP:inputstream.adaptive.manifest_type=hls
+#EXTINF:-1 tvg-id="dazn1.es" tvg-chno="101" group-title="ES| DEPORTES",ES| DAZN 1 720p
+http://provider.example:8080/live/user/pass/2002.ts
