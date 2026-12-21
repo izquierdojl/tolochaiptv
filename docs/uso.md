@@ -72,6 +72,7 @@ En Linux, en `~/.local/share/tolochaiptv/` (datos) y `~/.cache/tolochaiptv/` (re
 | `--bench-startup` | Mide arranque y memoria, escribe el resultado y sale |
 | `--bench-zap [N]` | Mide 20 cambios de canal desde el canal N, escribe el resultado y sale |
 | `--mem` | Registra cada 5 s la memoria propia (Linux y Android) |
+| `--display-fps HZ` | Tasa de refresco de la pantalla para `display-resample` (en Android se lee sola) |
 | `--video-sync audio\|display-resample` | Modo de sincronización del vídeo; con `--fps` registra los contadores de temporización |
 
 En Android, estas opciones se pasan en el extra `tolocha.args` del intent y salen por `logcat`

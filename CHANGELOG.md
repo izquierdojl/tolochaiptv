@@ -19,6 +19,8 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 - Diagnóstico: `--mem` (memoria propia cada 5 s, en Linux y Android) y `--video-sync` (modo de
   sincronización del vídeo; con `--fps` registra los contadores de temporización). Los nombres de
   los campos de las líneas de medida son estables dentro de una versión menor.
+- `--display-fps` pasa a mpv la tasa de refresco de la pantalla para `--video-sync display-resample`;
+  en Android se lee del sistema.
 - Android: las opciones de diagnóstico se pasan con el extra `tolocha.args` del intent y los
   resultados salen por `logcat` (etiqueta `TolochaIPTV`).
 - Android: el APK de lanzamiento se firma con la clave del proyecto (secretos de GitHub); sin la

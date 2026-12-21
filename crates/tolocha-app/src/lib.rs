@@ -18,7 +18,8 @@ use tolocha_core::library::Library;
 use tolocha_core::ports::{Store, SystemLocale};
 
 const USAGE: &str = "Usage: tolochaiptv [--data-dir DIR] [--verbose] [--add URL] [--fps]
-       [--bench-startup] [--bench-zap [CHANNEL]] [--mem] [--video-sync audio|display-resample]";
+       [--bench-startup] [--bench-zap [CHANNEL]] [--mem] [--video-sync audio|display-resample]
+       [--display-fps HZ]";
 
 /// The `video-sync` modes of mpv that `--video-sync` accepts (research.md R-27).
 const VIDEO_SYNC_MODES: [&str; 2] = ["audio", "display-resample"];
@@ -38,6 +39,9 @@ struct Args {
     fps: bool,
     mem: bool,
     video_sync: Option<String>,
+    /// The refresh rate of the display, for `--video-sync display-resample` where the platform
+    /// cannot tell it (research.md R-27).
+    display_fps: Option<f64>,
 }
 
 fn parse_args(args: impl Iterator<Item = std::ffi::OsString>) -> Result<Args, String> {
@@ -122,6 +126,17 @@ fn parse_with(
                     ));
                 }
                 parsed.video_sync = Some(mode.into_owned());
+            }
+            Some("--display-fps") => {
+                let rate = args.next().ok_or("--display-fps needs a rate in Hz")?;
+                let rate: f64 = rate
+                    .to_string_lossy()
+                    .parse()
+                    .map_err(|_| "--display-fps needs a number")?;
+                if !(1.0..=1000.0).contains(&rate) {
+                    return Err("--display-fps takes a rate between 1 and 1000 Hz".to_owned());
+                }
+                parsed.display_fps = Some(rate);
             }
             Some("--help" | "-h") if !lenient => return Err(USAGE.to_owned()),
             _ if lenient => log::warn!("ignoring the unknown option {arg:?}"),
@@ -246,15 +261,23 @@ fn start(dirs: &platform::Dirs, args: Args) -> Result<(), String> {
             mem: args.mem,
             video_sync: video_sync.clone(),
         },
-        playback_engine(&video_sync),
+        playback_engine(
+            &video_sync,
+            args.display_fps.or_else(platform::display_refresh_rate),
+        ),
     )
 }
 
 /// The libmpv engine and its video surface; without it the app still browses (FR-021).
-fn playback_engine(video_sync: &str) -> Option<app::Engine> {
+fn playback_engine(video_sync: &str, display_fps: Option<f64>) -> Option<app::Engine> {
     use tolocha_player::mpv::MpvEngine;
     match MpvEngine::with_video_sync(video_sync) {
         Ok(engine) => {
+            // The render API of mpv does not know the display: `display-resample` needs its rate.
+            if let Some(rate) = display_fps.filter(|_| video_sync != "audio") {
+                engine.set_display_fps(rate);
+                log::info!("display rate for mpv: {rate:.2} Hz");
+            }
             let factory = engine.surface_factory();
             let read = engine.property_reader();
             Some(app::Engine {
@@ -301,6 +324,23 @@ mod tests {
         assert_eq!(args.video_sync.as_deref(), Some("display-resample"));
         assert!(parse("--video-sync audio").unwrap().video_sync.is_some());
         assert!(!parse("--fps").unwrap().mem);
+    }
+
+    #[test]
+    fn parses_the_display_rate_and_refuses_nonsense() {
+        assert_eq!(parse("--display-fps 50").unwrap().display_fps, Some(50.0));
+        assert_eq!(
+            parse("--display-fps 59.94").unwrap().display_fps,
+            Some(59.94)
+        );
+        for bad in [
+            "--display-fps",
+            "--display-fps x",
+            "--display-fps 0",
+            "--display-fps 1001",
+        ] {
+            assert!(parse(bad).is_err(), "{bad}");
+        }
     }
 
     #[test]

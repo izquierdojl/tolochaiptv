@@ -55,6 +55,15 @@ pub fn file_picker() -> Arc<dyn tolocha_ui::file_picker::FilePicker> {
     return Arc::new(android::AndroidFilePicker);
 }
 
+/// The refresh rate of the display in Hz, where the platform can tell it (Android). Elsewhere
+/// `--display-fps` gives it.
+pub fn display_refresh_rate() -> Option<f64> {
+    #[cfg(target_os = "android")]
+    return android::display_refresh_rate();
+    #[cfg(not(target_os = "android"))]
+    return None;
+}
+
 /// Language code of the user interface (`es`, `en`…), as the system reports it.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct DesktopLocale;

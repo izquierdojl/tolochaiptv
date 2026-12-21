@@ -129,6 +129,42 @@ fn pick() -> jni::errors::Result<Option<PickedFile>> {
     .flatten())
 }
 
+/// The refresh rate of the default display, from `WindowManager.getDefaultDisplay()`.
+pub fn display_refresh_rate() -> Option<f64> {
+    let read = with_activity(|env, activity| {
+        let windows = env
+            .call_method(
+                activity,
+                jni_str!("getWindowManager"),
+                jni_sig!(() -> android.view.WindowManager),
+                &[],
+            )?
+            .l()?;
+        let display = env
+            .call_method(
+                &windows,
+                jni_str!("getDefaultDisplay"),
+                jni_sig!(() -> android.view.Display),
+                &[],
+            )?
+            .l()?;
+        env.call_method(
+            &display,
+            jni_str!("getRefreshRate"),
+            jni_sig!(() -> float),
+            &[],
+        )?
+        .f()
+    });
+    match read {
+        Ok(rate) => rate.map(f64::from).filter(|r| *r > 0.0),
+        Err(err) => {
+            log::warn!("could not read the display rate: {err}");
+            None
+        }
+    }
+}
+
 /// The text of the `tolocha.args` extra of the intent that started the activity, with the
 /// diagnostic options (contracts/diagnostics.md): `adb shell am start … --es tolocha.args "--mem"`.
 pub fn intent_args() -> Option<String> {

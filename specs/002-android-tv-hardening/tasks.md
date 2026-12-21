@@ -159,8 +159,8 @@ agente prepara el código, los guiones y el informe, y las marca cuando hay resu
 
 **Independent Test**: quickstart.md sección 7.
 
-- [ ] T043 [US6] In `crates/tolocha-player/src/mpv/` and `crates/tolocha-app/src/app/player.rs`, apply the `video-sync` mode from `--video-sync`, pass the display refresh rate as `override-display-fps` (Slint/winit on desktop, `Display.getRefreshRate()` through JNI in `crates/tolocha-app/src/platform/android.rs`) and log `sync drops=… delayed=… mistimed=… vsync_jitter=… display_fps=… mode=…` every 10 s with `--fps` (R-27, contracts/diagnostics.md) (depends on T007)
-- [ ] T044 [P] [US6] Add a unit test for the `sync …` line formatting and for unknown `--video-sync` values being rejected in `crates/tolocha-player/src/lib.rs` (`#[cfg(test)]`) (write before T043)
+- [X] T043 [US6] In `crates/tolocha-player/src/mpv/` and `crates/tolocha-app/src/app/player.rs`, apply the `video-sync` mode from `--video-sync`, pass the display refresh rate as `override-display-fps` (Slint/winit on desktop, `Display.getRefreshRate()` through JNI in `crates/tolocha-app/src/platform/android.rs`) and log `sync drops=… delayed=… mistimed=… vsync_jitter=… display_fps=… mode=…` every 10 s with `--fps` (R-27, contracts/diagnostics.md) (depends on T007)
+- [X] T044 [P] [US6] Add a unit test for the `sync …` line formatting and for unknown `--video-sync` values being rejected in `crates/tolocha-player/src/lib.rs` (`#[cfg(test)]`) (write before T043)
 - [ ] T045 [US6] Measure 30 min for each of 25/50/60 fps on 50 Hz and 60 Hz displays, with `audio` and `display-resample`, and record the last `sync` line of each in `validation.md` (FR-017) (depends on T043; el usuario con las pantallas)
 - [ ] T046 [US6] Record the decision (adopt or not, and under what conditions) in `specs/002-android-tv-hardening/research.md` as R-27 resolution and, if adopted, set the default in `crates/tolocha-app/src/app/player.rs` (SC-011) (depends on T045)
 
