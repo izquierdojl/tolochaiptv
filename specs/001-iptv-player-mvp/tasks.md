@@ -294,8 +294,8 @@ errores claros, volver sin perder la posición y logos en caché.
 - [ ] T115 [P] Create Flatpak manifest `platform/linux/flatpak/io.github.izquierdojl.TolochaIPTV.yml` (freedesktop 25.08, `codecs-extra`, mpv/libplacebo/libass modules, `--device=dri`), `.desktop` and metainfo (research.md R-15)
 - [ ] T116 [P] Create AppImage recipe `platform/linux/appimage/build.sh` bundling libmpv/FFmpeg and excluding GL/EGL/VA/NVIDIA libraries
 - [ ] T117 [P] Create release workflow `.github/workflows/release.yml` (AppImage, Flatpak bundle, APK/AAB for three ABIs, Windows zip best-effort, GPL source offer and license texts of mpv/FFmpeg)
-- [ ] T118 [P] Write user documentation `README.md` (Spanish; install, usage, keyboard/remote shortcuts, privacy, license GPLv3) and `docs/uso.md`
-- [ ] T119 Update `CHANGELOG.md` with the 0.1.0 entry and set workspace version `0.1.0` in `Cargo.toml`
+- [X] T118 [P] Write user documentation `README.md` (Spanish; install, usage, keyboard/remote shortcuts, privacy, license GPLv3) and `docs/uso.md`
+- [X] T119 Update `CHANGELOG.md` with the 0.1.0 entry and set workspace version `0.1.0` in `Cargo.toml`
 - [ ] T120 Run quickstart.md validation (sections 1–5) on Linux X11, Linux Wayland and the Android TV reference box; record results and the input parity matrix in `specs/001-iptv-player-mvp/validation.md`
 
 ---

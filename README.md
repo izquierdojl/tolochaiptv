@@ -1,0 +1,77 @@
+# TolochaIPTV
+
+Reproductor IPTV nativo y ligero, escrito en Rust. Abre tus listas M3U y reproduce sus canales con
+ratón, teclado, pantalla táctil o mando a distancia.
+
+TolochaIPTV es solo un reproductor: **no incluye, sugiere ni distribuye canales ni listas**.
+
+> **En desarrollo.** Todavía no hay ninguna versión publicada. Funciona en Linux; la versión para
+> Android TV está pendiente.
+
+## Qué hace
+
+- Listas M3U por URL o desde un archivo, varias a la vez, con actualización manual, al arrancar o
+  diaria.
+- Grupos, favoritos, vistos recientemente y búsqueda que tolera erratas y acentos.
+- Zapping, salto por número de canal y reconexión automática.
+- Logotipos de canal con caché en disco.
+- Funciona sin conexión con la última copia guardada de cada lista.
+- Interfaz en español y en inglés.
+
+## Instalación
+
+Aún no hay paquetes publicados, así que hay que compilar. Hace falta Rust (la versión la fija
+`rust-toolchain.toml`) y libmpv 0.38 o posterior. En Debian 13 o derivadas:
+
+```sh
+sudo apt install build-essential pkg-config clang cmake libmpv-dev libfontconfig1-dev \
+  libxkbcommon-dev libdbus-1-dev libwayland-dev libegl-dev libgl-dev
+git clone https://github.com/izquierdojl/tolochaiptv.git
+cd tolochaiptv
+cargo run --release -p tolocha-app
+```
+
+El programa compilado queda en `target/release/tolochaiptv`.
+
+## Uso
+
+Al abrirlo por primera vez, pulsa **Añadir lista** e indica la dirección o el archivo. El manejo
+completo está en [docs/uso.md](docs/uso.md).
+
+| Para | Teclado | Ratón / táctil | Mando |
+|---|---|---|---|
+| Moverse | Flechas, Tab | Clic o toque | Cruceta |
+| Abrir o reproducir | Enter | Clic o toque | OK |
+| Volver | Esc, Retroceso | Botón «Volver», botón lateral | Atrás |
+| Menú del canal | Menú, Mayús+F10 | Clic derecho, pulsación larga | Menú, OK mantenido |
+| Buscar | `/`, Ctrl+F | Botón «Buscar» | Buscar, o el botón de la barra |
+| Favorito | F | Estrella del canal | Menú del canal |
+| Listas / Ajustes | L / S | Botones de la barra | Botones de la barra |
+| Cambiar de canal | Flechas arriba y abajo, RePág, AvPág | Rueda, botones del panel | Arriba, abajo, CH+ y CH− |
+| Número de canal | 0–9 | Teclado en pantalla (botón «123») | Teclado en pantalla |
+| Pantalla completa | F11 | Doble clic | — |
+
+## Privacidad
+
+- Sin telemetría ni analítica.
+- Solo se conecta a lo que tú pides: tus listas, sus logotipos y los canales que reproduces, y las
+  actualizaciones que hayas activado.
+- Las direcciones con credenciales se guardan en el almacén seguro del sistema. Si no hay ninguno,
+  en un archivo que solo tu usuario puede leer, y la aplicación te avisa.
+- Las credenciales no se escriben en los registros.
+
+## Desarrollo
+
+```sh
+cargo fmt --all --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+```
+
+El proyecto sigue el ciclo de [Spec Kit](https://github.com/github/spec-kit): la especificación, el
+plan y las tareas están en [`specs/001-iptv-player-mvp/`](specs/001-iptv-player-mvp/), y los
+principios en [`.specify/memory/constitution.md`](.specify/memory/constitution.md).
+
+## Licencia
+
+[GPL-3.0-or-later](LICENSE).

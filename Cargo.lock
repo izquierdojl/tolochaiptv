@@ -5396,7 +5396,7 @@ dependencies = [
 
 [[package]]
 name = "tolocha-app"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "dbus-secret-service-keyring-store",
  "keyring-core",
@@ -5414,7 +5414,7 @@ dependencies = [
 
 [[package]]
 name = "tolocha-core"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "blake3",
  "criterion",
@@ -5428,7 +5428,7 @@ dependencies = [
 
 [[package]]
 name = "tolocha-net"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "tolocha-core",
  "ureq",
@@ -5436,7 +5436,7 @@ dependencies = [
 
 [[package]]
 name = "tolocha-player"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "glow",
  "libmpv2",
@@ -5446,7 +5446,7 @@ dependencies = [
 
 [[package]]
 name = "tolocha-store"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "blake3",
  "criterion",
@@ -5460,7 +5460,7 @@ dependencies = [
 
 [[package]]
 name = "tolocha-ui"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "i-slint-backend-testing",
  "log",
