@@ -2,7 +2,7 @@
 # Builds libmpv and FFmpeg for Android with the buildscripts of mpv-android (research.md R-14),
 # with every source pinned, and copies the shared libraries to platform/android/libmpv/jniLibs.
 #
-# Usage: ANDROID_NDK_HOME=... build-libmpv.sh [x86_64] [arm64-v8a] [armeabi-v7a]
+# Usage: ANDROID_NDK_HOME=... build-libmpv.sh [x86_64] [arm64-v8a]
 # Needs git, wget, make, python3-venv, ninja, nasm, gperf, pkg-config, autoconf and libtool.
 set -euo pipefail
 
@@ -18,7 +18,9 @@ work="$root/libmpv"
 src="$work/mpv-android"
 : "${ANDROID_NDK_HOME:?set ANDROID_NDK_HOME to an NDK}"
 abis=("$@")
-[ ${#abis[@]} -gt 0 ] || abis=(x86_64 arm64-v8a armeabi-v7a)
+# armeabi-v7a (32-bit ARM) can be asked for but is not built by default: Skia, the renderer of
+# the UI on Android, has no prebuilt binaries for it.
+[ ${#abis[@]} -gt 0 ] || abis=(x86_64 arm64-v8a)
 
 # fontconfig needs a newer Meson than some distributions ship: keep our own.
 if [ ! -x "$work/venv/bin/meson" ]; then

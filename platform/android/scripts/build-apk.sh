@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Builds the debug APK. libmpv must be built first with build-libmpv.sh.
 #
-# Usage: ANDROID_HOME=... ANDROID_NDK_HOME=... build-apk.sh [x86_64] [arm64-v8a] [armeabi-v7a]
+# Usage: ANDROID_HOME=... ANDROID_NDK_HOME=... build-apk.sh [x86_64] [arm64-v8a]
 # Needs cargo-ndk and a JDK 17 or later.
 set -euo pipefail
 
@@ -13,7 +13,9 @@ root="$(cd "$android/../.." && pwd)"
 # API level that cargo-ndk announces.
 export ANDROID_JAR="$ANDROID_HOME/platforms/android-36/android.jar"
 abis=("$@")
-[ ${#abis[@]} -gt 0 ] || abis=(x86_64 arm64-v8a armeabi-v7a)
+# armeabi-v7a (32-bit ARM) can be asked for but is not built by default: Skia, the renderer of
+# the UI on Android, has no prebuilt binaries for it.
+[ ${#abis[@]} -gt 0 ] || abis=(x86_64 arm64-v8a)
 
 rm -rf "$android/app/src/main/jniLibs"
 for abi in "${abis[@]}"; do

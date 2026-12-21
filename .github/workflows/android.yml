@@ -1,6 +1,6 @@
 name: Android
 
-# Builds the debug APK: libmpv and FFmpeg for three ABIs (cached), the Rust library with
+# Builds the debug APK: libmpv and FFmpeg for arm64-v8a and x86_64 (cached), the Rust library with
 # cargo-ndk and the Gradle project. The release workflow calls it to attach the APK.
 on:
   push:
@@ -34,9 +34,9 @@ jobs:
         with:
           tool: cargo-ndk
       # Only the libraries are cached: they take most of the time and change with the script.
-      - name: Cache libmpv
+      - name: Restore libmpv
         id: libmpv
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: platform/android/libmpv/jniLibs
           key: libmpv-${{ hashFiles('platform/android/scripts/build-libmpv.sh') }}-r30
@@ -49,6 +49,13 @@ jobs:
           sudo apt-get install -y --no-install-recommends nasm gperf python3-venv autoconf \
             automake libtool pkg-config ninja-build
           platform/android/scripts/build-libmpv.sh
+      # Saved right away, so a failure later on does not lose half an hour of work.
+      - name: Save libmpv
+        if: steps.libmpv.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: platform/android/libmpv/jniLibs
+          key: libmpv-${{ hashFiles('platform/android/scripts/build-libmpv.sh') }}-r30
       - name: Build the APK
         env:
           ANDROID_NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}

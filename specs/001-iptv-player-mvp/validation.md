@@ -48,7 +48,7 @@ emulador `Medium_Phone` (x86_64, Android 37, teclado y táctil) con NDK r30:
 - Reproduce una emisión MPEG-TS de 720p con `mediacodec-copy`; primer fotograma a los 1,7 s.
 - Un `adb input tap` demasiado breve no activa las filas; una pulsación de 120 ms sí (un dedo
   real pulsa más tiempo).
-- Sin probar: arm64-v8a y armeabi-v7a en dispositivo, mando de televisión, decodificación por
+- Sin probar: arm64-v8a en dispositivo, mando de televisión, decodificación por
   hardware real (el emulador usa software), memoria y rendimiento en una caja Android TV.
 - Pendiente: almacén de claves del sistema, correspondencia de
   firmar una versión de lanzamiento (T117 solo adjunta el APK de
@@ -78,3 +78,11 @@ de canal, Buscar abre la búsqueda, Info muestra el panel y Menú contextual abr
   cambian de canal durante la reproducción y `SEARCH` abre la búsqueda en la lista.
 - Mientras se reproduce, Buscar no hace nada (el reproductor ignora esa acción, como en escritorio).
 - Sin probar con un mando real ni con las teclas de color o de guía.
+
+### ABIs del APK
+
+El APK lleva `arm64-v8a` y `x86_64`. **`armeabi-v7a` (ARM de 32 bits) no está**: Skia, el
+renderizador de la interfaz en Android, no publica binarios para esa arquitectura y compilarlo
+desde las fuentes queda fuera del MVP. Las cajas de televisión con sistema de 32 bits no podrán
+instalarlo. Además, los bindings de `libmpv2-sys` están pregenerados para 64 bits y habría que
+generarlos (`use-bindgen`) para ARM de 32 bits.
