@@ -4,7 +4,7 @@ name: Benchmarks
 on:
   pull_request:
     branches: [main]
-    paths-ignore: &docs
+    paths-ignore:
       - "**/*.md"
       - "docs/**"
       - "specs/**"
