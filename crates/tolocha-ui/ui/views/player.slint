@@ -2,6 +2,7 @@
 // under it (src/video.rs). State lives in src/controllers/player.rs.
 import { Theme } from "../theme.slint";
 import { FocusButton } from "../components/focus_button.slint";
+import { PointerBridge } from "../components/pointer.slint";
 
 export enum PlayerStatus { loading, playing, reconnecting, failed }
 export enum FailKind { timeout, network, http, decode, unsupported, internal }
@@ -22,12 +23,19 @@ export global PlayerBridge {
     in property <int> not-found;
     // 0: Retry, 1: Next.
     in property <int> error-focus;
+    // Focused overlay button: Back, Previous, Favorite, Keypad, Next; -1 none.
+    in property <int> control;
+    // Focused key of the on-screen keypad; -1 while it is closed.
+    in property <int> keypad;
     callback clicked();
     callback double-clicked();
     callback wheel(down: bool);
     callback retry();
     callback next();
     callback back();
+    callback control-clicked(index: int);
+    callback keypad-clicked(key: int);
+    callback pointer-moved();
 }
 
 component Pill inherits Rectangle {
@@ -72,6 +80,12 @@ export component PlayerView inherits Rectangle {
     touch := TouchArea {
         clicked => { PlayerBridge.clicked(); }
         double-clicked => { PlayerBridge.double-clicked(); }
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.move { PlayerBridge.pointer-moved(); }
+            if event.kind == PointerEventKind.up && event.button == PointerEventButton.back {
+                PointerBridge.back();
+            }
+        }
         scroll-event(event) => {
             if event.delta-y == 0 { return reject; }
             PlayerBridge.wheel(event.delta-y < 0);
@@ -99,9 +113,11 @@ export component PlayerView inherits Rectangle {
         height: panel.preferred-height;
         background: @linear-gradient(0deg, Theme.overlay 0%, Theme.overlay 70%, transparent 100%);
 
-        panel := HorizontalLayout {
-            padding: 2 * Theme.spacing;
-            padding-top: 4 * Theme.spacing;
+        panel := VerticalLayout {
+          padding: 2 * Theme.spacing;
+          padding-top: 4 * Theme.spacing;
+          spacing: Theme.spacing;
+          HorizontalLayout {
             spacing: 2 * Theme.spacing;
 
             if PlayerBridge.number > 0: Text {
@@ -136,6 +152,60 @@ export component PlayerView inherits Rectangle {
                     font-size: Theme.font-secondary;
                     overflow: elide;
                 }
+            }
+          }
+          if PlayerBridge.status != PlayerStatus.failed: HorizontalLayout {
+            alignment: center;
+            spacing: Theme.spacing;
+            FocusButton {
+                text: "‹ " + @tr("Back");
+                focused: PlayerBridge.control == 0;
+                clicked => { PlayerBridge.control-clicked(0); }
+            }
+            FocusButton {
+                text: @tr("Previous channel");
+                focused: PlayerBridge.control == 1;
+                clicked => { PlayerBridge.control-clicked(1); }
+            }
+            FocusButton {
+                text: PlayerBridge.favorite ? "★" : "☆";
+                accessible-label: PlayerBridge.favorite ? @tr("Remove from favorites") : @tr("Add to favorites");
+                focused: PlayerBridge.control == 2;
+                clicked => { PlayerBridge.control-clicked(2); }
+            }
+            FocusButton {
+                text: "123";
+                accessible-label: @tr("Type a channel number");
+                focused: PlayerBridge.control == 3;
+                clicked => { PlayerBridge.control-clicked(3); }
+            }
+            FocusButton {
+                text: @tr("Next channel");
+                focused: PlayerBridge.control == 4;
+                clicked => { PlayerBridge.control-clicked(4); }
+            }
+          }
+        }
+    }
+
+    // On-screen keypad (FR-016 without a numeric keyboard).
+    if PlayerBridge.keypad >= 0: Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: keys.preferred-width;
+        height: keys.preferred-height;
+        background: Theme.overlay;
+        border-radius: Theme.radius-dialog;
+
+        keys := GridLayout {
+            padding: 2 * Theme.spacing;
+            spacing: Theme.spacing;
+            for label[i] in ["1", "2", "3", "4", "5", "6", "7", "8", "9", "⌫", "0", "OK"]: FocusButton {
+                row: floor(i / 3);
+                col: mod(i, 3);
+                text: label;
+                focused: PlayerBridge.keypad == i;
+                clicked => { PlayerBridge.keypad-clicked(i); }
             }
         }
     }

@@ -350,6 +350,9 @@ pub fn player(app: &AppWindow, player: &crate::controllers::player::Player, now:
             .and_then(|n| i32::try_from(n).ok())
             .unwrap_or(0),
     );
+    let index = |i: Option<usize>| i.and_then(|i| i32::try_from(i).ok()).unwrap_or(-1);
+    bridge.set_control(index(player.control()));
+    bridge.set_keypad(index(player.keypad()));
     bridge.set_error_focus(match player.error_focus() {
         Some(ErrorButton::Next) => 1,
         _ => 0,

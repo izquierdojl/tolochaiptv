@@ -18,9 +18,10 @@ use tolocha_core::ports::{CancelToken, Clock, LogoCache, Store, StoredPlaylist};
 use tolocha_core::refresh::RefreshScheduler;
 use tolocha_core::search::SearchIndex;
 use tolocha_core::snapshot::PlaylistSnapshot;
-use tolocha_ui::controllers::browse::{Browse, BrowseEffect, TopBarItem};
+use tolocha_ui::controllers::browse::{Browse, BrowseEffect, Column, TopBarItem};
 use tolocha_ui::controllers::confirm::{Confirm, ConfirmKind};
 use tolocha_ui::controllers::context_menu::{ContextMenu, MenuEffect};
+use tolocha_ui::controllers::long_press::{HOLD, LongPress};
 use tolocha_ui::controllers::notifications::{Notice, Notifications, after_load};
 use tolocha_ui::controllers::playlist_form::{Field, FormEffect, PlaylistForm, SourceKind};
 use tolocha_ui::controllers::playlists::PlaylistsView;
@@ -32,8 +33,8 @@ use tolocha_ui::input::{Action, InputContext, Key, KeyPress, map_key};
 use tolocha_ui::models::ResultsModel;
 use tolocha_ui::present::{self, BrowseModels};
 use tolocha_ui::{
-    AppState, AppWindow, BrowseBridge, FormBridge, FormField, MenuBridge, PlaylistsBridge, Screen,
-    SearchBridge, SettingsBridge, Theme, WelcomeBridge,
+    AppState, AppWindow, BrowseBridge, FormBridge, FormField, MenuBridge, PlaylistsBridge,
+    PointerBridge, Screen, SearchBridge, SettingsBridge, Theme, WelcomeBridge,
 };
 
 use crate::logos::{LogoHeaders, LogoLoader};
@@ -148,6 +149,9 @@ struct Ui {
     refreshing: std::collections::HashSet<PlaylistId>,
     playback: player::Playback,
     logos: LogoLoader,
+    /// "OK" held on a list row (contracts/input-actions.md).
+    long_press: LongPress,
+    hold_timer: slint::Timer,
 }
 
 thread_local! {
@@ -224,6 +228,8 @@ pub fn run(
         refreshing: std::collections::HashSet::new(),
         playback,
         logos,
+        long_press: LongPress::default(),
+        hold_timer: slint::Timer::default(),
     }));
     UI.with(|cell| *cell.borrow_mut() = Some(Rc::clone(&ui)));
 
@@ -275,6 +281,12 @@ fn connect(app: &AppWindow) {
         let mut handled = false;
         with_ui(|ui| handled = ui.on_key(&text, shift, ctrl, repeat));
         handled
+    });
+    app.on_key_released(|text| with_ui(|ui| ui.on_key_released(&text)));
+    app.global::<PointerBridge>().on_back(|| {
+        with_ui(|ui| {
+            ui.dispatch(KeyPress::plain(Key::Back));
+        });
     });
     app.on_resized(|width| with_ui(|ui| ui.on_resized(width)));
 
@@ -652,11 +664,61 @@ impl Ui {
         }
     }
 
-    fn on_key(&mut self, text: &str, shift: bool, ctrl: bool, _repeat: bool) -> bool {
+    fn on_key(&mut self, text: &str, shift: bool, ctrl: bool, repeat: bool) -> bool {
         let Some(key) = Key::from_slint(text) else {
             return false;
         };
         let press = KeyPress { key, shift, ctrl };
+        if key == Key::Enter {
+            // A held "OK" must not fire again and again.
+            if repeat {
+                return true;
+            }
+            if self.row_has_menu() {
+                self.hold_ok();
+                return true;
+            }
+        }
+        self.long_press.cancel();
+        self.dispatch(press)
+    }
+
+    /// "OK" on a channel row can be held to get the menu, so it waits for the release.
+    fn row_has_menu(&self) -> bool {
+        self.confirm.is_none()
+            && self.menu.is_none()
+            && self.notifications.current().is_none_or(|n| !n.is_dialog())
+            && matches!(self.view, View::Browse)
+            && self.browse.as_ref().is_some_and(|s| {
+                !s.browse.moving()
+                    && s.browse.column() == Column::Channels
+                    && s.browse.focused_target().is_some()
+            })
+    }
+
+    fn hold_ok(&mut self) {
+        self.long_press.press();
+        self.hold_timer
+            .start(slint::TimerMode::SingleShot, HOLD, || {
+                with_ui(|ui| {
+                    if let Some(action) = ui.long_press.timeout() {
+                        ui.browse_select(|b| b.apply(action));
+                    }
+                });
+            });
+    }
+
+    fn on_key_released(&mut self, text: &str) {
+        if Key::from_slint(text) == Some(Key::Enter)
+            && let Some(action) = self.long_press.release()
+        {
+            self.hold_timer.stop();
+            self.browse_select(|b| b.apply(action));
+        }
+    }
+
+    /// A key, or a pointer gesture standing for one, in the current context.
+    fn dispatch(&mut self, press: KeyPress) -> bool {
         if self.confirm.is_some() {
             if let Some(action) = map_key(press, InputContext::Browse) {
                 self.confirm_do(action);
@@ -681,7 +743,9 @@ impl Ui {
         let context = match &self.view {
             View::Form { form, .. } if form.text_focused() => InputContext::TextInput,
             View::Search(search) if search.text_focused() => InputContext::TextInput,
-            View::Player(_) if !self.player_error_shown() => InputContext::Playback,
+            View::Player(_) if !self.player_error_shown() && !self.keypad_open() => {
+                InputContext::Playback
+            }
             View::Browse if self.browse.as_ref().is_some_and(|s| s.browse.moving()) => {
                 InputContext::Moving
             }

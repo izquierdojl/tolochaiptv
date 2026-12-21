@@ -21,6 +21,10 @@ tiene al menos una vía en cada una de las tres columnas (SC-008).
 | `ToggleFullscreen` (escritorio) | Doble clic sobre el vídeo | `F11` | — (en TV siempre a pantalla completa) |
 | `Settings` | Icono de ajustes | `S` | Botón en la barra superior |
 
+En el reproductor, el panel tiene los botones Atrás, canal anterior, favorito, teclado numérico y
+canal siguiente; se recorren con ← y → y se pulsan con OK. El teclado en pantalla no confirma por
+tiempo: se confirma con su tecla OK.
+
 ## Reglas
 
 - **Foco único**: en cada momento hay exactamente un elemento enfocado y visible; al cambiar de

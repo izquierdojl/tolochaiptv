@@ -4,6 +4,7 @@
 pub mod browse;
 pub mod confirm;
 pub mod context_menu;
+pub mod long_press;
 pub mod notifications;
 pub mod player;
 pub mod playlist_form;

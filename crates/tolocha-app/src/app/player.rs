@@ -402,6 +402,10 @@ impl Ui {
     }
 
     /// Whether the player's error panel has the arrow keys.
+    pub(super) fn keypad_open(&self) -> bool {
+        matches!(&self.view, View::Player(s) if s.player.keypad().is_some())
+    }
+
     pub(super) fn player_error_shown(&self) -> bool {
         matches!(&self.view, View::Player(state) if state.player.error_shown())
     }
@@ -410,6 +414,13 @@ impl Ui {
 /// Connects the player view's pointer callbacks.
 pub(super) fn connect(app: &AppWindow) {
     let bridge = app.global::<PlayerBridge>();
+    bridge.on_control_clicked(|i| {
+        with_ui(|ui| ui.player_do(|p| p.press_control(usize::try_from(i).unwrap_or(0))));
+    });
+    bridge.on_keypad_clicked(|i| {
+        with_ui(|ui| ui.player_do(|p| p.press_key(usize::try_from(i).unwrap_or(0))));
+    });
+    bridge.on_pointer_moved(|| with_ui(|ui| ui.player_do(Player::show_overlay)));
     bridge.on_clicked(|| with_ui(|ui| ui.player_do(Player::toggle_overlay)));
     bridge.on_double_clicked(|| with_ui(|ui| ui.toggle_fullscreen()));
     bridge.on_wheel(|down| with_ui(|ui| ui.player_do(|p| p.step(if down { 1 } else { -1 }))));

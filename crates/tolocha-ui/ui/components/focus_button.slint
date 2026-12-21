@@ -1,5 +1,6 @@
 // Button drawn with the app's own focus state (FR-040; docs/identidad-visual.md).
 import { Theme } from "../theme.slint";
+import { PointerBridge } from "pointer.slint";
 
 export component FocusButton inherits Rectangle {
     in property <string> text;
@@ -38,5 +39,10 @@ export component FocusButton inherits Rectangle {
     touch := TouchArea {
         enabled: root.enabled;
         clicked => { root.clicked(); }
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.up && event.button == PointerEventButton.back {
+                PointerBridge.back();
+            }
+        }
     }
 }

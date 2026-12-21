@@ -11,7 +11,8 @@ import { ChannelItem } from "components/channel_row.slint";
 import { Toast } from "components/toast.slint";
 import { ConfirmDialog } from "components/confirm_dialog.slint";
 
-export { Theme, FormFactor, WelcomeBridge, FormBridge, FormErrorKind, FormField, BrowseBridge, GroupItem, BrowseColumn, GroupKind, ChannelItem, SearchBridge, SearchFocusKind, MenuBridge, MenuItemKind, PlaylistsBridge, PlaylistItem, PlaylistStatus, RefreshKind, AgoUnit, SettingsBridge, SettingsGroup, PlayerBridge, PlayerStatus, FailKind }
+import { PointerBridge } from "components/pointer.slint";
+export { PointerBridge, Theme, FormFactor, WelcomeBridge, FormBridge, FormErrorKind, FormField, BrowseBridge, GroupItem, BrowseColumn, GroupKind, ChannelItem, SearchBridge, SearchFocusKind, MenuBridge, MenuItemKind, PlaylistsBridge, PlaylistItem, PlaylistStatus, RefreshKind, AgoUnit, SettingsBridge, SettingsGroup, PlayerBridge, PlayerStatus, FailKind }
 
 export enum Screen { loading, welcome, form, browse, search, playlists, settings, player }
 
@@ -45,6 +46,7 @@ export component AppWindow inherits Window {
 
     // A key press, before any focused field sees it. Returns whether it was handled.
     callback key(text: string, shift: bool, ctrl: bool, repeat: bool) -> bool;
+    callback key-released(text: string);
     callback resized(width: length);
 
     changed width => { root.resized(self.width); }
@@ -62,9 +64,22 @@ export component AppWindow inherits Window {
             }
             return reject;
         }
+        capture-key-released(event) => {
+            root.key-released(event.text);
+            return reject;
+        }
 
         // Holds the focus when no text field has it, so `key-handler` always sees the keys.
         idle-focus := FocusScope { }
+
+        // Under every view: the mouse "back" button on empty space.
+        TouchArea {
+            pointer-event(event) => {
+                if event.kind == PointerEventKind.up && event.button == PointerEventButton.back {
+                    PointerBridge.back();
+                }
+            }
+        }
 
         Rectangle {
             x: parent.width * Theme.overscan;

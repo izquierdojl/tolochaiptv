@@ -1,0 +1,318 @@
+//! Every action a view offers has a way with the mouse, the keyboard and a D-pad
+//! (SC-008; contracts/input-actions.md).
+//!
+//! Keyboard and remote keys are checked through `map_key`. Where the D-pad or the pointer use
+//! a control on screen, the control is checked to exist in the view and to be wired.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
+use tolocha_ui::controllers::long_press::LongPress;
+use tolocha_ui::controllers::player::{OVERLAY_BUTTONS, OverlayButton, Player, PlayerEffect};
+use tolocha_ui::input::{
+    Action as A, Direction as D, InputContext as C, Key as K, KeyPress, map_key,
+};
+
+/// The keys a TV remote has (colour and media keys aside).
+const REMOTE: &[K] = &[
+    K::Up,
+    K::Down,
+    K::Left,
+    K::Right,
+    K::Enter,
+    K::Back,
+    K::Menu,
+    K::Search,
+    K::ChannelUp,
+    K::ChannelDown,
+];
+
+const BROWSE: &str = include_str!("../ui/views/browse.slint");
+const SEARCH: &str = include_str!("../ui/views/search.slint");
+const PLAYLISTS: &str = include_str!("../ui/views/playlists.slint");
+const SETTINGS: &str = include_str!("../ui/views/settings.slint");
+const FORM: &str = include_str!("../ui/views/playlist_form.slint");
+const WELCOME: &str = include_str!("../ui/views/welcome.slint");
+const PLAYER: &str = include_str!("../ui/views/player.slint");
+const TOP_BAR: &str = include_str!("../ui/components/top_bar.slint");
+const ROW: &str = include_str!("../ui/components/focus_row.slint");
+const CHANNEL_ROW: &str = include_str!("../ui/components/channel_row.slint");
+
+#[derive(Debug)]
+enum Pad {
+    /// A remote key that maps to the action.
+    Key(K),
+    /// "OK" held.
+    Hold,
+    /// A focusable control on screen, pressed with "OK": view source and the callback it calls.
+    Control(&'static str, &'static str),
+    /// Not offered on a TV.
+    None,
+}
+
+struct Way {
+    action: A,
+    ctx: C,
+    keyboard: KeyPress,
+    pad: Pad,
+    /// View source and what in it handles the pointer.
+    mouse: &'static [(&'static str, &'static str)],
+}
+
+fn key(k: K) -> KeyPress {
+    KeyPress::plain(k)
+}
+
+fn way(
+    action: A,
+    ctx: C,
+    keyboard: KeyPress,
+    pad: Pad,
+    mouse: &'static [(&'static str, &'static str)],
+) -> Way {
+    Way {
+        action,
+        ctx,
+        keyboard,
+        pad,
+        mouse,
+    }
+}
+
+#[track_caller]
+fn check(view: &str, ways: &[Way]) {
+    for w in ways {
+        let what = format!("{view}: {:?}", w.action);
+        assert_eq!(
+            map_key(w.keyboard, w.ctx),
+            Some(w.action),
+            "{what}, keyboard"
+        );
+        match w.pad {
+            Pad::Key(k) => {
+                assert!(REMOTE.contains(&k), "{what}: {k:?} is not on a remote");
+                assert_eq!(map_key(key(k), w.ctx), Some(w.action), "{what}, remote");
+            }
+            Pad::Hold => {
+                let mut press = LongPress::default();
+                press.press();
+                assert_eq!(press.timeout(), Some(w.action), "{what}, held OK");
+            }
+            Pad::Control(source, callback) => {
+                assert!(source.contains(callback), "{what}: no control {callback}");
+            }
+            Pad::None => {}
+        }
+        for (source, snippet) in w.mouse {
+            assert!(source.contains(snippet), "{what}, mouse: no {snippet}");
+        }
+        assert!(!w.mouse.is_empty(), "{what} has no pointer way");
+    }
+}
+
+fn move_focus(ctx: C) -> Way {
+    way(
+        A::MoveFocus(D::Down),
+        ctx,
+        key(K::Down),
+        Pad::Key(K::Down),
+        &[(ROW, "touch.has-hover")],
+    )
+}
+
+fn activate(ctx: C, source: &'static str, snippet: &'static str) -> Way {
+    let mouse: &'static [_] = Box::leak(Box::new([(source, snippet)]));
+    way(A::Activate, ctx, key(K::Enter), Pad::Key(K::Enter), mouse)
+}
+
+fn back(ctx: C, source: &'static str, snippet: &'static str) -> Way {
+    let mouse: &'static [_] = Box::leak(Box::new([(source, snippet)]));
+    way(A::Back, ctx, key(K::Escape), Pad::Key(K::Back), mouse)
+}
+
+#[test]
+fn browse() {
+    check(
+        "browse",
+        &[
+            move_focus(C::Browse),
+            activate(C::Browse, BROWSE, "BrowseBridge.channel-clicked(i)"),
+            back(C::Browse, ROW, "PointerBridge.back()"),
+            way(
+                A::ContextMenu,
+                C::Browse,
+                key(K::Menu),
+                Pad::Hold,
+                &[
+                    (BROWSE, "BrowseBridge.channel-menu(i)"),
+                    (ROW, "PointerEventButton.right"),
+                    (CHANNEL_ROW, "long-press: true"),
+                ],
+            ),
+            way(
+                A::OpenSearch,
+                C::Browse,
+                key(K::Char('/')),
+                Pad::Control(TOP_BAR, "search()"),
+                &[(BROWSE, "BrowseBridge.search()")],
+            ),
+            way(
+                A::OpenPlaylistSwitcher,
+                C::Browse,
+                key(K::Char('l')),
+                Pad::Control(TOP_BAR, "playlists()"),
+                &[(BROWSE, "BrowseBridge.playlists()")],
+            ),
+            way(
+                A::Settings,
+                C::Browse,
+                key(K::Char('s')),
+                Pad::Control(TOP_BAR, "settings()"),
+                &[(BROWSE, "BrowseBridge.settings()")],
+            ),
+            way(
+                A::ToggleFavorite,
+                C::Browse,
+                key(K::Char('f')),
+                // Through the context menu.
+                Pad::Control(BROWSE, "BrowseBridge.channel-menu(i)"),
+                &[(BROWSE, "BrowseBridge.star-clicked(i)")],
+            ),
+            way(
+                A::MoveItem(D::Up),
+                C::Moving,
+                key(K::Up),
+                Pad::Key(K::Up),
+                &[(BROWSE, "BrowseBridge.channel-dropped")],
+            ),
+        ],
+    );
+}
+
+#[test]
+fn player() {
+    check(
+        "player",
+        &[
+            way(
+                A::ChannelPrev,
+                C::Playback,
+                key(K::PageUp),
+                Pad::Key(K::ChannelUp),
+                &[
+                    (PLAYER, "PlayerBridge.control-clicked(1)"),
+                    (PLAYER, "scroll-event"),
+                ],
+            ),
+            way(
+                A::ChannelNext,
+                C::Playback,
+                key(K::PageDown),
+                Pad::Key(K::ChannelDown),
+                &[(PLAYER, "PlayerBridge.control-clicked(4)")],
+            ),
+            way(
+                A::ShowOverlay,
+                C::Playback,
+                key(K::Char('i')),
+                Pad::Key(K::Enter),
+                &[
+                    (PLAYER, "PlayerBridge.pointer-moved()"),
+                    (PLAYER, "PlayerBridge.clicked()"),
+                ],
+            ),
+            back(C::Playback, PLAYER, "PlayerBridge.control-clicked(0)"),
+            way(
+                A::ToggleFavorite,
+                C::Playback,
+                key(K::Char('f')),
+                Pad::Control(PLAYER, "PlayerBridge.control-clicked(2)"),
+                &[(PLAYER, "PlayerBridge.control-clicked(2)")],
+            ),
+            way(
+                A::DigitInput(5),
+                C::Playback,
+                key(K::Char('5')),
+                Pad::Control(PLAYER, "PlayerBridge.keypad-clicked(i)"),
+                &[(PLAYER, "PlayerBridge.control-clicked(3)")],
+            ),
+            way(
+                A::ToggleFullscreen,
+                C::Playback,
+                key(K::F11),
+                Pad::None,
+                &[(PLAYER, "PlayerBridge.double-clicked()")],
+            ),
+            // The error panel.
+            activate(C::Browse, PLAYER, "PlayerBridge.retry()"),
+            way(
+                A::MoveFocus(D::Right),
+                C::Browse,
+                key(K::Right),
+                Pad::Key(K::Right),
+                &[(PLAYER, "PlayerBridge.next()")],
+            ),
+        ],
+    );
+}
+
+/// The D-pad reaches each overlay button and pressing it does what the table above says.
+#[test]
+fn every_overlay_button_is_reachable_with_a_dpad() {
+    for (index, button) in OVERLAY_BUTTONS.iter().enumerate() {
+        let mut p = Player::new(vec![1, 2, 3], 2);
+        for _ in 0..OVERLAY_BUTTONS.len() {
+            p.apply(map_key(key(K::Left), C::Playback).unwrap());
+        }
+        for _ in 0..index {
+            p.apply(map_key(key(K::Right), C::Playback).unwrap());
+        }
+        assert_eq!(p.control(), Some(index), "{button:?}");
+        let effect = p.apply(map_key(key(K::Enter), C::Playback).unwrap());
+        match button {
+            OverlayButton::Back => assert_eq!(effect, PlayerEffect::Back(2)),
+            OverlayButton::Previous => assert_eq!(effect, PlayerEffect::Play(1)),
+            OverlayButton::Favorite => assert_eq!(effect, PlayerEffect::ToggleFavorite(2)),
+            OverlayButton::Keypad => assert_eq!(p.keypad(), Some(0)),
+            OverlayButton::Next => assert_eq!(effect, PlayerEffect::Play(3)),
+        }
+    }
+}
+
+#[test]
+fn search_playlists_settings_and_forms() {
+    check(
+        "search",
+        &[
+            move_focus(C::Browse),
+            activate(C::Browse, SEARCH, "SearchBridge.result-clicked(i)"),
+            back(C::Browse, SEARCH, "SearchBridge.close()"),
+        ],
+    );
+    check(
+        "playlists",
+        &[
+            move_focus(C::Browse),
+            activate(C::Browse, PLAYLISTS, "PlaylistsBridge.row-clicked(i)"),
+            back(C::Browse, PLAYLISTS, "PlaylistsBridge.close()"),
+        ],
+    );
+    check(
+        "settings",
+        &[
+            move_focus(C::Browse),
+            activate(C::Browse, SETTINGS, "SettingsBridge.group-toggled(i)"),
+            back(C::Browse, SETTINGS, "SettingsBridge.close()"),
+        ],
+    );
+    check(
+        "form",
+        &[
+            move_focus(C::Browse),
+            activate(C::Browse, FORM, "FormBridge.save()"),
+            back(C::Browse, FORM, "FormBridge.cancel()"),
+        ],
+    );
+    check(
+        "welcome",
+        &[activate(C::Browse, WELCOME, "WelcomeBridge.add-playlist()")],
+    );
+}

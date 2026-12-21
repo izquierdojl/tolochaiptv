@@ -112,3 +112,55 @@ fn unsupported_format_only_offers_next() {
     );
     assert_eq!(p.apply(Action::Activate), PlayerEffect::Play(2));
 }
+
+#[test]
+fn overlay_buttons_work_with_left_right_and_ok() {
+    let mut p = Player::new(vec![1, 2, 3], 2);
+    // Right goes to "next channel", the last button.
+    p.apply(Action::MoveFocus(Direction::Right));
+    assert_eq!(p.control(), Some(4));
+    assert_eq!(p.apply(Action::ShowOverlay), PlayerEffect::Play(3));
+    p.apply(Action::MoveFocus(Direction::Left));
+    assert_eq!(p.control(), Some(3));
+    p.apply(Action::MoveFocus(Direction::Left));
+    assert_eq!(
+        p.apply(Action::ShowOverlay),
+        PlayerEffect::ToggleFavorite(3)
+    );
+    p.apply(Action::MoveFocus(Direction::Left));
+    assert_eq!(p.apply(Action::ShowOverlay), PlayerEffect::Play(2));
+    p.apply(Action::MoveFocus(Direction::Left));
+    assert_eq!(p.apply(Action::ShowOverlay), PlayerEffect::Back(2));
+    p.hide_overlay();
+    assert_eq!(p.control(), None);
+}
+
+#[test]
+fn the_keypad_types_a_number_and_ok_commits_it() {
+    let mut p = Player::new(vec![1, 2], 1);
+    p.press_control(3);
+    assert_eq!(p.keypad(), Some(0));
+    p.apply(Action::Activate); // "1"
+    p.apply(Action::MoveFocus(Direction::Right));
+    p.apply(Action::Activate); // "2"
+    p.press_key(10); // "0"
+    assert_eq!(p.digits(), "120");
+    p.press_key(9); // erase
+    assert_eq!(
+        p.hide_overlay(),
+        PlayerEffect::None,
+        "the keypad stays open"
+    );
+    assert_eq!(p.press_key(11), PlayerEffect::CommitNumber(12));
+    assert_eq!(p.keypad(), None);
+}
+
+#[test]
+fn back_closes_the_keypad_first() {
+    let mut p = Player::new(vec![1, 2], 1);
+    p.press_control(3);
+    p.apply(Action::Activate);
+    assert_eq!(p.apply(Action::Back), PlayerEffect::OverlayShown);
+    assert_eq!((p.keypad(), p.digits()), (None, ""));
+    assert_eq!(p.apply(Action::Back), PlayerEffect::Back(1));
+}

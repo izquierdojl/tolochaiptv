@@ -489,3 +489,19 @@ msgstr "Ungrouped"
 msgctxt "PlayerView"
 msgid "Unsupported format"
 msgstr "Unsupported format"
+
+msgctxt "PlayerView"
+msgid "Add to favorites"
+msgstr "Add to favorites"
+
+msgctxt "PlayerView"
+msgid "Previous channel"
+msgstr "Previous channel"
+
+msgctxt "PlayerView"
+msgid "Remove from favorites"
+msgstr "Remove from favorites"
+
+msgctxt "PlayerView"
+msgid "Type a channel number"
+msgstr "Type a channel number"

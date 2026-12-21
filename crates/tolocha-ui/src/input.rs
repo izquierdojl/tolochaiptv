@@ -181,6 +181,9 @@ pub fn map_key(press: KeyPress, ctx: InputContext) -> Option<Action> {
             K::Up | K::PageUp | K::ChannelUp => Some(A::ChannelPrev),
             K::Down | K::PageDown | K::ChannelDown => Some(A::ChannelNext),
             K::Enter | K::Char('i') => Some(A::ShowOverlay),
+            // Along the buttons of the overlay and of the error panel.
+            K::Left => Some(A::MoveFocus(D::Left)),
+            K::Right => Some(A::MoveFocus(D::Right)),
             K::Backspace => Some(A::Back),
             _ => common_shortcuts(press),
         },

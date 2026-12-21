@@ -16,6 +16,7 @@ export struct ChannelItem {
 }
 
 export component ChannelRow inherits FocusRow {
+    long-press: true;
     in property <ChannelItem> item;
     callback star-clicked();
 

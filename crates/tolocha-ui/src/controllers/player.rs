@@ -36,6 +36,32 @@ impl Status {
     }
 }
 
+/// Buttons of the overlay panel, so zapping, favorites and numbers work with a pointer or a
+/// D-pad alone (SC-008).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OverlayButton {
+    Back,
+    Previous,
+    Favorite,
+    Keypad,
+    Next,
+}
+
+/// Overlay buttons in display order.
+pub const OVERLAY_BUTTONS: [OverlayButton; 5] = [
+    OverlayButton::Back,
+    OverlayButton::Previous,
+    OverlayButton::Favorite,
+    OverlayButton::Keypad,
+    OverlayButton::Next,
+];
+
+/// The on-screen keypad, three columns: 1-9, then erase, 0 and OK.
+pub const KEYPAD_COLUMNS: usize = 3;
+pub const KEYPAD_ERASE: usize = 9;
+pub const KEYPAD_ZERO: usize = 10;
+pub const KEYPAD_OK: usize = 11;
+
 /// Buttons of the error panel (FR-019).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ErrorButton {
@@ -74,6 +100,10 @@ pub struct Player {
     /// The typed number matched no channel.
     not_found: Option<u32>,
     error_focus: ErrorButton,
+    /// Focused overlay button, if the user moved to one.
+    control: Option<usize>,
+    /// Focused key of the on-screen keypad while it is open.
+    keypad: Option<usize>,
 }
 
 impl Player {
@@ -87,6 +117,8 @@ impl Player {
             digits: String::new(),
             not_found: None,
             error_focus: ErrorButton::Retry,
+            control: None,
+            keypad: None,
         };
         player.set_zap(zap, channel);
         player
@@ -121,6 +153,12 @@ impl Player {
     pub fn error_focus(&self) -> Option<ErrorButton> {
         matches!(self.status, Status::Failed(_)).then_some(self.error_focus)
     }
+    pub fn control(&self) -> Option<usize> {
+        self.control
+    }
+    pub fn keypad(&self) -> Option<usize> {
+        self.keypad
+    }
     /// An unsupported format cannot be retried, only skipped (FR-022a).
     pub fn can_retry(&self) -> bool {
         self.status != Status::Failed(FailReason::UnsupportedFormat)
@@ -147,6 +185,11 @@ impl Player {
     }
 
     pub fn apply(&mut self, action: Action) -> PlayerEffect {
+        if let Some(focused) = self.keypad
+            && let Some(effect) = self.apply_keypad(focused, action)
+        {
+            return effect;
+        }
         match action {
             Action::ChannelPrev | Action::MoveFocus(Direction::Up) => self.step(-1),
             Action::ChannelNext | Action::MoveFocus(Direction::Down) => self.step(1),
@@ -164,7 +207,12 @@ impl Player {
                 ErrorButton::Next => self.step(1),
             },
             Action::Activate if !self.digits.is_empty() => self.commit_digits(),
-            Action::ShowOverlay | Action::Activate => self.show_overlay(),
+            Action::MoveFocus(Direction::Left) if !self.error_shown() => self.move_control(-1),
+            Action::MoveFocus(Direction::Right) if !self.error_shown() => self.move_control(1),
+            Action::ShowOverlay | Action::Activate => match self.control {
+                Some(index) if self.overlay => self.press_control(index),
+                _ => self.show_overlay(),
+            },
             Action::DigitInput(digit) => self.type_digit(digit),
             Action::ToggleFavorite => PlayerEffect::ToggleFavorite(self.channel()),
             Action::ToggleFullscreen => PlayerEffect::ToggleFullscreen,
@@ -175,6 +223,96 @@ impl Player {
             Action::Back => PlayerEffect::Back(self.channel()),
             _ => PlayerEffect::None,
         }
+    }
+
+    /// Moves the focus along the overlay buttons; the first press only shows them.
+    fn move_control(&mut self, step: i32) -> PlayerEffect {
+        let last = OVERLAY_BUTTONS.len() - 1;
+        self.control = Some(match self.control {
+            Some(index) if self.overlay => {
+                if step < 0 {
+                    index.saturating_sub(1)
+                } else {
+                    (index + 1).min(last)
+                }
+            }
+            _ if step < 0 => 1,
+            _ => last,
+        });
+        self.show_overlay()
+    }
+
+    /// An overlay button was clicked or activated.
+    pub fn press_control(&mut self, index: usize) -> PlayerEffect {
+        match OVERLAY_BUTTONS.get(index) {
+            Some(OverlayButton::Back) => PlayerEffect::Back(self.channel()),
+            Some(OverlayButton::Previous) => self.step(-1),
+            Some(OverlayButton::Next) => self.step(1),
+            Some(OverlayButton::Favorite) => PlayerEffect::ToggleFavorite(self.channel()),
+            Some(OverlayButton::Keypad) => {
+                self.keypad = Some(0);
+                self.digits.clear();
+                self.not_found = None;
+                self.overlay = true;
+                PlayerEffect::Changed
+            }
+            None => PlayerEffect::None,
+        }
+    }
+
+    /// Actions while the keypad is open; `None` lets them act on the player as usual.
+    fn apply_keypad(&mut self, focused: usize, action: Action) -> Option<PlayerEffect> {
+        let (row, column) = (focused / KEYPAD_COLUMNS, focused % KEYPAD_COLUMNS);
+        let to = |row: usize, column: usize| row * KEYPAD_COLUMNS + column;
+        let moved = match action {
+            Action::MoveFocus(Direction::Up) => to(row.saturating_sub(1), column),
+            Action::MoveFocus(Direction::Down) => to((row + 1).min(3), column),
+            Action::MoveFocus(Direction::Left) => to(row, column.saturating_sub(1)),
+            Action::MoveFocus(Direction::Right) => to(row, (column + 1).min(2)),
+            Action::MoveFocus(Direction::Next) => (focused + 1).min(KEYPAD_OK),
+            Action::MoveFocus(Direction::Previous) => focused.saturating_sub(1),
+            Action::Activate => return Some(self.press_key(focused)),
+            Action::DigitInput(digit) => {
+                self.type_digit(digit);
+                return Some(PlayerEffect::Changed);
+            }
+            Action::Back => {
+                self.keypad = None;
+                self.digits.clear();
+                return Some(PlayerEffect::OverlayShown);
+            }
+            _ => {
+                self.keypad = None;
+                return None;
+            }
+        };
+        self.keypad = Some(moved);
+        Some(PlayerEffect::Changed)
+    }
+
+    /// A keypad key was clicked or activated. Nothing is committed by time: the user presses
+    /// OK, as moving with a D-pad is slow.
+    pub fn press_key(&mut self, key: usize) -> PlayerEffect {
+        if self.keypad.is_none() {
+            return PlayerEffect::None;
+        }
+        self.keypad = Some(key.min(KEYPAD_OK));
+        match key {
+            KEYPAD_ERASE => {
+                self.digits.pop();
+            }
+            KEYPAD_OK => {
+                self.keypad = None;
+                return self.commit_digits();
+            }
+            _ => {
+                let digit = if key == KEYPAD_ZERO { 0 } else { key + 1 };
+                if let Ok(digit) = u8::try_from(digit) {
+                    self.type_digit(digit);
+                }
+            }
+        }
+        PlayerEffect::Changed
     }
 
     /// Previous (-1) or next (+1) channel of the group, wrapping (FR-015).
@@ -195,6 +333,7 @@ impl Player {
         self.overlay = true;
         self.digits.clear();
         self.not_found = None;
+        self.keypad = None;
         PlayerEffect::Play(self.channel())
     }
 
@@ -205,10 +344,12 @@ impl Player {
 
     /// The overlay timer fired.
     pub fn hide_overlay(&mut self) -> PlayerEffect {
-        if !self.overlay {
+        // The keypad stays until the user confirms or closes it.
+        if !self.overlay || self.keypad.is_some() {
             return PlayerEffect::None;
         }
         self.overlay = false;
+        self.control = None;
         self.not_found = None;
         PlayerEffect::Changed
     }

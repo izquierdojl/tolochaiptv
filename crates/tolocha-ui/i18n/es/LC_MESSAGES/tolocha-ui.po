@@ -491,3 +491,19 @@ msgstr "Sin grupo"
 msgctxt "PlayerView"
 msgid "Unsupported format"
 msgstr "Formato no soportado"
+
+msgctxt "PlayerView"
+msgid "Add to favorites"
+msgstr "Añadir a favoritos"
+
+msgctxt "PlayerView"
+msgid "Previous channel"
+msgstr "Canal anterior"
+
+msgctxt "PlayerView"
+msgid "Remove from favorites"
+msgstr "Quitar de favoritos"
+
+msgctxt "PlayerView"
+msgid "Type a channel number"
+msgstr "Teclear un número de canal"
