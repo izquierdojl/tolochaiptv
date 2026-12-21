@@ -2,6 +2,7 @@
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use rusqlite::{OptionalExtension, Row, params};
 use tolocha_core::identity::ChannelKey;
@@ -9,11 +10,12 @@ use tolocha_core::model::{
     Favorite, HistoryEntry, Language, LoadError, LoadOutcome, PlaylistId, PlaylistName,
     RefreshPolicy, Settings, StartupChannel, Timestamp,
 };
-use tolocha_core::ports::{PlaylistDraft, Store, StoreError, StoredPlaylist, StoredSource};
+use tolocha_core::ports::{Clock, PlaylistDraft, Store, StoreError, StoredPlaylist, StoredSource};
 use tolocha_core::redact::{RedactedUrl, SecretUrl};
 use tolocha_core::snapshot::PlaylistSnapshot;
 
 use crate::db::{Db, DbError};
+use crate::logos::FsLogoCache;
 
 /// History entries kept per playlist (data-model.md HistoryEntry; FR-030).
 pub const HISTORY_LIMIT: i64 = tolocha_core::history::HISTORY_LIMIT as i64;
@@ -42,6 +44,11 @@ impl SqliteStore {
 
     pub fn dir(&self) -> &Path {
         &self.dir
+    }
+
+    /// The logo cache kept next to the database, holding up to `limit` bytes.
+    pub fn logo_cache(&self, clock: Arc<dyn Clock>, limit: u64) -> Result<FsLogoCache, StoreError> {
+        FsLogoCache::new(self.db.clone(), &self.dir, clock, limit)
     }
 
     fn call<T, F>(&self, f: F) -> Result<T, StoreError>

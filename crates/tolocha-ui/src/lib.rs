@@ -8,6 +8,7 @@ pub mod file_picker;
 pub mod focus;
 pub mod form_factor;
 pub mod input;
+pub mod logos;
 pub mod models;
 pub mod present;
 

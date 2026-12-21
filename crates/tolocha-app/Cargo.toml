@@ -22,6 +22,9 @@ tolocha-player.workspace = true
 tolocha-store.workspace = true
 tolocha-ui.workspace = true
 
+[dev-dependencies]
+tolocha-core = { workspace = true, features = ["testing"] }
+
 [target.'cfg(any(target_os = "linux", target_os = "windows"))'.dependencies]
 rfd.workspace = true
 sys-locale.workspace = true

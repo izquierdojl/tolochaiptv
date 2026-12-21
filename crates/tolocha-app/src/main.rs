@@ -4,6 +4,7 @@
 mod app;
 mod diagnostics;
 mod logging;
+mod logos;
 mod platform;
 mod search_worker;
 mod workers;
@@ -97,6 +98,12 @@ fn start(dirs: &platform::Dirs, args: Args) -> Result<(), String> {
     let locale = platform::DesktopLocale.locale();
     let store = tolocha_store::store::SqliteStore::open(&dirs.data, locale.as_deref())
         .map_err(|e| format!("could not open the database: {e}"))?;
+    let logo_cache = store
+        .logo_cache(
+            Arc::new(app::SystemClock),
+            tolocha_store::logos::DEFAULT_LIMIT_BYTES,
+        )
+        .map_err(|e| format!("logo cache: {e}"))?;
     let store: Arc<dyn Store> = Arc::new(store);
     let secrets = tolocha_store::secrets::open_secret_store(&dirs.data, platform::keyring_store());
     let library = Library::new(
@@ -127,6 +134,7 @@ fn start(dirs: &platform::Dirs, args: Args) -> Result<(), String> {
         picker: Arc::new(platform::file_picker_desktop::DesktopFilePicker),
         workers: workers::Workers::new(2),
         search: std::sync::Arc::new(search_worker::SearchWorker::new()),
+        logo_cache: Arc::new(logo_cache),
     };
     app::run(
         services,

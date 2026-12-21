@@ -148,7 +148,7 @@ actualizaciones al buscarse por nombre normalizado.
 | Campo | Tipo | Reglas |
 |---|---|---|
 | `url_hash` | `[u8; 32]` | Huella BLAKE3 de la URL del logo (la URL no se guarda en claro; R-19) |
-| `file` | ruta relativa | `logos/<url_hash en hex>`: bytes originales tal como se descargaron, ≤ 512 KB; uno mayor se rechaza y queda `Failed` (R-20) |
+| `file` | ruta relativa | `logos/<url_hash en hex>.<png|jpg>` (la extensión sale del contenido: Slint elige el decodificador por ella; otros formatos se rechazan): bytes originales tal como se descargaron, ≤ 512 KB; uno mayor se rechaza y queda `Failed` (R-20) |
 | `size_bytes` | `u32` | |
 | `last_used_at` | `Timestamp` | Expulsión LRU cuando la caché supera su límite (por defecto 64 MB) |
 | `status` | `Ok` · `Failed { at }` | Un fallo no se reintenta en 24 h (caso límite de logo roto) |

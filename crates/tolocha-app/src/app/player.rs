@@ -140,7 +140,7 @@ impl Ui {
     }
 
     /// The user agent and referrer of the shown playlist (FR-022b).
-    fn playlist_headers(&self) -> Headers {
+    pub(super) fn playlist_headers(&self) -> Headers {
         let Some(id) = self.browse.as_ref().map(|s| s.playlist) else {
             return Headers::default();
         };

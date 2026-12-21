@@ -213,6 +213,7 @@ impl Ui {
                 {
                     state.name = name;
                 }
+                self.update_logo_headers();
                 if source_changed {
                     self.refresh(id);
                 }

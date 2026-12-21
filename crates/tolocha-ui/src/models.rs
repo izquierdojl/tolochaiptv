@@ -2,7 +2,7 @@
 //! part of the list, never copied (research.md R-03).
 
 use std::cell::RefCell;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -13,7 +13,42 @@ use tolocha_core::snapshot::PlaylistSnapshot;
 use tolocha_core::identity::ChannelKey;
 
 use crate::controllers::browse::{Browse, Entry, GroupRef, Rows};
+use crate::logos;
 use crate::{ChannelItem, GroupItem, GroupKind};
+
+/// Rows waiting for a logo, by its URL, so only they are redrawn when it arrives.
+#[derive(Default)]
+struct Waiting(RefCell<HashMap<String, Vec<usize>>>);
+
+impl Waiting {
+    fn clear(&self) {
+        self.0.borrow_mut().clear();
+    }
+
+    /// Puts the logo of `channel` into the item of `row`, asking for it if needed.
+    fn fill(&self, item: &mut ChannelItem, snapshot: &PlaylistSnapshot, channel: u32, row: usize) {
+        let Some(url) = snapshot.channel(channel).and_then(|c| c.logo.as_deref()) else {
+            return;
+        };
+        if let Some(image) = logos::lookup(url) {
+            item.logo = image;
+            item.has_logo = true;
+        } else {
+            let mut waiting = self.0.borrow_mut();
+            let rows = waiting.entry(url.to_owned()).or_default();
+            if !rows.contains(&row) {
+                rows.push(row);
+            }
+        }
+    }
+
+    fn arrived(&self, url: &str, notify: &ModelNotify) {
+        let rows = self.0.borrow_mut().remove(url);
+        for row in rows.into_iter().flatten() {
+            notify.row_changed(row);
+        }
+    }
+}
 
 /// Groups column: special groups first, then the visible playlist groups.
 pub struct GroupsModel {
@@ -127,6 +162,7 @@ impl ChannelsData {
 pub struct ChannelsModel {
     data: RefCell<ChannelsData>,
     notify: ModelNotify,
+    waiting: Waiting,
 }
 
 impl std::fmt::Debug for ChannelsModel {
@@ -140,12 +176,18 @@ impl ChannelsModel {
         Self {
             data: RefCell::new(ChannelsData::from(browse)),
             notify: ModelNotify::default(),
+            waiting: Waiting::default(),
         }
     }
 
     pub fn set(&self, browse: &Browse) {
         *self.data.borrow_mut() = ChannelsData::from(browse);
+        self.waiting.clear();
         self.notify.reset();
+    }
+
+    pub fn logo_arrived(&self, url: &str) {
+        self.waiting.arrived(url, &self.notify);
     }
 }
 
@@ -168,6 +210,7 @@ impl Model for ChannelsModel {
                     return None;
                 }
                 let mut item = channel_item(&data.snapshot, index)?;
+                self.waiting.fill(&mut item, &data.snapshot, index, row);
                 item.favorite = data
                     .snapshot
                     .channel(index)
@@ -177,7 +220,11 @@ impl Model for ChannelsModel {
             OwnedRows::Entries(entries) => {
                 let entry = entries.get(row)?;
                 let mut item = match entry.channel {
-                    Some(index) => channel_item(&data.snapshot, index)?,
+                    Some(index) => {
+                        let mut item = channel_item(&data.snapshot, index)?;
+                        self.waiting.fill(&mut item, &data.snapshot, index, row);
+                        item
+                    }
                     None => ChannelItem {
                         name: entry.name.as_str().into(),
                         number: 0,
@@ -185,6 +232,7 @@ impl Model for ChannelsModel {
                         tone: i32::try_from(monogram::tone(&entry.name)).unwrap_or(0),
                         favorite: false,
                         unavailable: true,
+                        ..ChannelItem::default()
                     },
                 };
                 item.favorite = data.favorites.contains(&entry.key);
@@ -207,6 +255,7 @@ fn channel_item(snapshot: &PlaylistSnapshot, index: u32) -> Option<ChannelItem> 
         tone: i32::try_from(monogram::tone(&channel.name)).unwrap_or(0),
         favorite: false,
         unavailable: false,
+        ..ChannelItem::default()
     })
 }
 
@@ -214,6 +263,7 @@ fn channel_item(snapshot: &PlaylistSnapshot, index: u32) -> Option<ChannelItem> 
 pub struct ResultsModel {
     data: RefCell<(Arc<PlaylistSnapshot>, Vec<u32>)>,
     notify: ModelNotify,
+    waiting: Waiting,
 }
 
 impl std::fmt::Debug for ResultsModel {
@@ -227,6 +277,7 @@ impl ResultsModel {
         Self {
             data: RefCell::new((snapshot, Vec::new())),
             notify: ModelNotify::default(),
+            waiting: Waiting::default(),
         }
     }
 
@@ -235,13 +286,19 @@ impl ResultsModel {
         if !data.1.is_empty() {
             data.1.clear();
             drop(data);
+            self.waiting.clear();
             self.notify.reset();
         }
     }
 
     pub fn set(&self, snapshot: Arc<PlaylistSnapshot>, results: Vec<u32>) {
         *self.data.borrow_mut() = (snapshot, results);
+        self.waiting.clear();
         self.notify.reset();
+    }
+
+    pub fn logo_arrived(&self, url: &str) {
+        self.waiting.arrived(url, &self.notify);
     }
 }
 
@@ -254,7 +311,10 @@ impl Model for ResultsModel {
 
     fn row_data(&self, row: usize) -> Option<ChannelItem> {
         let data = self.data.borrow();
-        channel_item(&data.0, *data.1.get(row)?)
+        let index = *data.1.get(row)?;
+        let mut item = channel_item(&data.0, index)?;
+        self.waiting.fill(&mut item, &data.0, index, row);
+        Some(item)
     }
 
     fn model_tracker(&self) -> &dyn ModelTracker {

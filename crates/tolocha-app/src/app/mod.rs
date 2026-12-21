@@ -14,7 +14,7 @@ use tolocha_core::favorites::Favorites;
 use tolocha_core::history::History;
 use tolocha_core::library::{AddError, Added, Library, LoadProgress};
 use tolocha_core::model::{LoadError, PlaylistId, Settings, Timestamp};
-use tolocha_core::ports::{CancelToken, Clock, Store, StoredPlaylist};
+use tolocha_core::ports::{CancelToken, Clock, LogoCache, Store, StoredPlaylist};
 use tolocha_core::refresh::RefreshScheduler;
 use tolocha_core::search::SearchIndex;
 use tolocha_core::snapshot::PlaylistSnapshot;
@@ -36,6 +36,7 @@ use tolocha_ui::{
     SearchBridge, SettingsBridge, Theme, WelcomeBridge,
 };
 
+use crate::logos::{LogoHeaders, LogoLoader};
 use crate::search_worker::{SearchRequest, SearchWorker};
 
 mod manage;
@@ -73,6 +74,7 @@ pub struct Services {
     pub picker: Arc<dyn FilePicker>,
     pub workers: Workers,
     pub search: Arc<SearchWorker>,
+    pub logo_cache: Arc<dyn LogoCache>,
 }
 
 impl std::fmt::Debug for Services {
@@ -145,6 +147,7 @@ struct Ui {
     /// Playlists being refreshed in the background.
     refreshing: std::collections::HashSet<PlaylistId>,
     playback: player::Playback,
+    logos: LogoLoader,
 }
 
 thread_local! {
@@ -170,6 +173,29 @@ fn post(f: impl FnOnce(&mut Ui) + Send + 'static) {
     }
 }
 
+/// Lists ask for the logos of their rows; downloads run on their own threads.
+fn start_logos(services: &Services) -> LogoLoader {
+    let loader = LogoLoader::start(
+        Arc::clone(&services.logo_cache),
+        Arc::new(tolocha_net::UreqFetcher::for_logos()),
+        tolocha_store::logos::MAX_LOGO_BYTES,
+        |url, file| {
+            post(move |ui| {
+                if tolocha_ui::logos::deliver(&url, file.as_deref()) {
+                    ui.logo_arrived(&url);
+                }
+            });
+        },
+    );
+    let queue = loader.clone();
+    tolocha_ui::logos::set_requester(move |url| {
+        if let Some(dropped) = queue.request(url) {
+            tolocha_ui::logos::abandon(&dropped);
+        }
+    });
+    loader
+}
+
 pub fn run(
     services: Services,
     settings: Settings,
@@ -182,6 +208,7 @@ pub fn run(
         log::warn!("translation not selected: {err:?}");
     }
 
+    let logos = start_logos(&services);
     let ui = Rc::new(RefCell::new(Ui {
         app: app.as_weak(),
         services,
@@ -196,6 +223,7 @@ pub fn run(
         scheduler: RefreshScheduler::new(Arc::new(SystemClock)),
         refreshing: std::collections::HashSet::new(),
         playback,
+        logos,
     }));
     UI.with(|cell| *cell.borrow_mut() = Some(Rc::clone(&ui)));
 
@@ -539,6 +567,7 @@ impl Ui {
                 });
             }
         }
+        self.update_logo_headers();
         self.refresh_personal();
         self.services.workers.run(move || {
             let index = Arc::new(SearchIndex::build(Arc::clone(&snapshot)));
@@ -555,6 +584,24 @@ impl Ui {
         }
         self.view = View::Browse;
         self.set_screen(Screen::Browse);
+    }
+
+    /// Logos are requested with the headers of the shown playlist (FR-022b).
+    fn update_logo_headers(&self) {
+        let headers = self.playlist_headers();
+        self.logos.set_headers(LogoHeaders {
+            user_agent: headers.user_agent,
+            referrer: headers.referrer,
+        });
+    }
+
+    fn logo_arrived(&self, url: &str) {
+        if let Some(state) = &self.browse {
+            state.models.channels.logo_arrived(url);
+        }
+        if let Some(results) = &self.results {
+            results.logo_arrived(url);
+        }
     }
 
     fn open_form(&mut self) {
