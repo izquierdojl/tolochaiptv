@@ -1,0 +1,59 @@
+# Informe de validación de la especificación 002
+
+Un bloque por dispositivo y versión, con el formato del
+[modelo de datos](./data-model.md#informe-de-validación-documento). No incluir direcciones de
+listas ni credenciales (FR-019). Cada medida que no alcance su objetivo enlaza una incidencia; las
+de memoria bloquean (FR-005b).
+
+## Plantilla
+
+### <Dispositivo> — versión <x.y.z> (<commit>)
+
+| Campo | Valor |
+|---|---|
+| Dispositivo | modelo, sistema y versión, RAM, `ro.product.cpu.abilist`, pantalla y frecuencia |
+| Fecha | |
+
+**Medidas** (quickstart, sección 2)
+
+| Medida | Objetivo | Resultado | ¿Bloquea? | Incidencia |
+|---|---|---|---|---|
+| Arranque hasta lista (mediana de 5) | < 1000 ms | | no | |
+| Fluidez con 50.000 canales | 60 fps | | no | |
+| Memoria en reposo (`max_rss_anon`) | < 180 MB | | **sí** | |
+| Memoria a 1080p, 30 min | < 250 MB, sin crecimiento | | **sí** | |
+| Cambio de canal (mediana / p95) | p95 < 1500 ms | | no | |
+
+**Batería de canales**
+
+| Canal | Descodificación (hardware/software) | Reproduce | Primer fotograma | Observaciones |
+|---|---|---|---|---|
+| B01 H.264 1080p50 TS | | | | |
+| B02 HEVC 1080p50 TS | | | | |
+| B03 HEVC 10 bits 1080p50 TS | | | | |
+| B04 H.264 720p25 HLS | | | | |
+| B05 H.264 1080p60 TS | | | | |
+
+**Guía rápida del MVP** (secciones 1–5 de `specs/001-iptv-player-mvp/quickstart.md`)
+
+| Sección | Resultado | Incidencia |
+|---|---|---|
+| 1 Puertas automáticas | | |
+| 2 Spikes | | |
+| 3 Ejecutar la aplicación | | |
+| 4 Escenarios Q1–Q19 | | |
+| 5 Matriz de paridad | | |
+
+**Matriz de paridad de entrada**
+
+| Escenario | Ratón/táctil | Teclado | Mando |
+|---|---|---|---|
+| Q1 … Q17, Q19 | ☐ | ☐ | ☐ |
+
+**Incidencias**: enlaces.
+
+---
+
+## Resultados
+
+_Aún sin resultados._

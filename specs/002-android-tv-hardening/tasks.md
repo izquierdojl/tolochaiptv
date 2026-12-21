@@ -32,9 +32,9 @@ agente prepara el código, los guiones y el informe, y las marca cuando hay resu
 
 **Purpose**: Dependencias y esqueleto del informe.
 
-- [ ] T001 Add Android-only dependencies `android-native-keyring-store` 2.0 and `android_logger` 0.15 under `[target.'cfg(target_os = "android")'.dependencies]` in `crates/tolocha-app/Cargo.toml`, and check `cargo deny check` still passes (licenses, no duplicate `jni` in `Cargo.lock`) (research R-21, R-25)
-- [ ] T002 [P] Create `specs/002-android-tv-hardening/validation.md` with the report skeleton per device and version (fields of data-model.md "Informe de validación": dispositivo, versión, batería, medidas, guía, paridad, incidencias)
-- [ ] T003 [P] Create `scripts/make-battery.sh` generating the test battery B01–B05, `bateria.m3u` and `huge_50k.m3u` with FFmpeg and `gen_fixture` as in quickstart.md section 1 (no third-party content, FR-019)
+- [X] T001 Add Android-only dependencies `android-native-keyring-store` 2.0 and `android_logger` 0.15 under `[target.'cfg(target_os = "android")'.dependencies]` in `crates/tolocha-app/Cargo.toml`, and check `cargo deny check` still passes (licenses, no duplicate `jni` in `Cargo.lock`) (research R-21, R-25)
+- [X] T002 [P] Create `specs/002-android-tv-hardening/validation.md` with the report skeleton per device and version (fields of data-model.md "Informe de validación": dispositivo, versión, batería, medidas, guía, paridad, incidencias)
+- [X] T003 [P] Create `scripts/make-battery.sh` generating the test battery B01–B05, `bateria.m3u` and `huge_50k.m3u` with FFmpeg and `gen_fixture` as in quickstart.md section 1 (no third-party content, FR-019)
 
 ---
 
@@ -44,12 +44,12 @@ agente prepara el código, los guiones y el informe, y las marca cuando hay resu
 
 **CRITICAL**: Ninguna medida en la caja puede empezar hasta completar esta fase.
 
-- [ ] T004 [P] Write failing unit tests for the `--mem` reader (parses `RssAnon` and `VmRSS` from sample `/proc/self/status` text, tracks the maximum, formats the `mem rss_anon_kb=… vm_rss_kb=… max_rss_anon_kb=…` line) in `crates/tolocha-app/src/diagnostics.rs` (`#[cfg(test)]`) (contracts/diagnostics.md)
-- [ ] T005 [P] Write failing unit tests for `--video-sync MODO` and `--mem` parsing and for splitting the Android `tolocha.args` text by spaces (unknown option logs a warning and is ignored) in `crates/tolocha-app/src/lib.rs` (`#[cfg(test)]`)
-- [ ] T006 Implement `--mem` (every 5 s, Linux and Android only; not offered on Windows) in `crates/tolocha-app/src/diagnostics.rs` and wire it into the existing `Args`/`parse_args` in `crates/tolocha-app/src/lib.rs` (depends on T004, T005)
-- [ ] T007 Add the `--video-sync MODO` option (`audio` default, `display-resample`) to `parse_args` and pass it to the player in `crates/tolocha-app/src/lib.rs` (depends on T005)
-- [ ] T008 Implement `intent_args()` in `crates/tolocha-app/src/platform/android.rs`: read the string extra `tolocha.args` from `getIntent()` with safe `jni` APIs reusing the `JavaVM` and activity already held by the module (no new `unsafe`, no `unwrap`/`expect`); return the split arguments
-- [ ] T009 Make `android_main` in `crates/tolocha-app/src/lib.rs` initialise `android_logger` (tag `TolochaIPTV`) and feed `intent_args()` to the same `parse_args` as desktop (depends on T001, T006, T008)
+- [X] T004 [P] Write failing unit tests for the `--mem` reader (parses `RssAnon` and `VmRSS` from sample `/proc/self/status` text, tracks the maximum, formats the `mem rss_anon_kb=… vm_rss_kb=… max_rss_anon_kb=…` line) in `crates/tolocha-app/src/diagnostics.rs` (`#[cfg(test)]`) (contracts/diagnostics.md)
+- [X] T005 [P] Write failing unit tests for `--video-sync MODO` and `--mem` parsing and for splitting the Android `tolocha.args` text by spaces (unknown option logs a warning and is ignored) in `crates/tolocha-app/src/lib.rs` (`#[cfg(test)]`)
+- [X] T006 Implement `--mem` (every 5 s, Linux and Android only; not offered on Windows) in `crates/tolocha-app/src/diagnostics.rs` and wire it into the existing `Args`/`parse_args` in `crates/tolocha-app/src/lib.rs` (depends on T004, T005)
+- [X] T007 Add the `--video-sync MODO` option (`audio` default, `display-resample`) to `parse_args` and pass it to the player in `crates/tolocha-app/src/lib.rs` (depends on T005)
+- [X] T008 Implement `intent_args()` in `crates/tolocha-app/src/platform/android.rs`: read the string extra `tolocha.args` from `getIntent()` with safe `jni` APIs reusing the `JavaVM` and activity already held by the module (no new `unsafe`, no `unwrap`/`expect`); return the split arguments
+- [X] T009 Make `android_main` in `crates/tolocha-app/src/lib.rs` initialise `android_logger` (tag `TolochaIPTV`) and feed `intent_args()` to the same `parse_args` as desktop (depends on T001, T006, T008)
 - [ ] T010 Verify on the x86_64 emulator that `adb shell am start -S -n io.github.izquierdojl.tolochaiptv/.TolochaActivity --es tolocha.args "--mem --fps"` prints `mem …` and `fps ui=…` lines in `adb logcat -s TolochaIPTV`, and that no line contains a URL with credentials (`RedactedUrl`) (depends on T009)
 
 **Checkpoint**: Las opciones de diagnóstico funcionan en Android; empiezan las historias.

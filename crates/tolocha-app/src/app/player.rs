@@ -35,7 +35,12 @@ pub type SurfaceFactory = Box<dyn FnOnce(Arc<dyn Fn() + Send + Sync>) -> Box<dyn
 pub struct Engine {
     pub engine: Box<dyn PlayerEngine>,
     pub surface: SurfaceFactory,
+    /// Reads the playback timing counters of mpv, for `--fps` (research.md R-27).
+    pub timing: Option<Timing>,
 }
+
+/// Where the playback timing counters come from.
+pub type Timing = Box<dyn Fn() -> diagnostics::SyncStats>;
 
 impl std::fmt::Debug for Engine {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -49,6 +54,8 @@ const BENCH_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(11);
 
 /// A diagnostic mode ends: its report goes to standard output and the app quits.
 fn print_report(report: &str) {
+    // Also in the log: on Android there is no stdout, `adb logcat` is where the report is read.
+    log::info!("bench {report}");
     if let Err(err) = writeln!(std::io::stdout(), "{report}") {
         log::error!("could not write the report: {err}");
     }
@@ -60,6 +67,7 @@ fn print_report(report: &str) {
 /// Playback state that outlives the player view.
 pub(super) struct Playback {
     engine: Option<Box<dyn PlayerEngine>>,
+    timing: Option<Timing>,
     session: Session,
     video: Option<VideoLayer>,
     session_timer: Timer,
@@ -85,8 +93,12 @@ pub(super) struct PlayerState {
 impl Playback {
     /// Starts forwarding the engine's events to the UI thread and hooks the video under `app`.
     pub(super) fn new(app: &AppWindow, engine: Option<Engine>) -> Self {
-        let (engine, video) = match engine {
-            Some(Engine { engine, surface }) => {
+        let (engine, video, timing) = match engine {
+            Some(Engine {
+                engine,
+                surface,
+                timing,
+            }) => {
                 let events = engine.events();
                 let spawned = std::thread::Builder::new()
                     .name("engine-events".into())
@@ -107,15 +119,16 @@ impl Playback {
                         None
                     }
                 };
-                (Some(engine), video)
+                (Some(engine), video, timing)
             }
             None => {
                 log::warn!("no playback engine on this platform");
-                (None, None)
+                (None, None, None)
             }
         };
         Self {
             engine,
+            timing,
             session: Session::new(Arc::new(SystemClock), DEFAULT_USER_AGENT),
             video,
             session_timer: Timer::default(),
@@ -326,12 +339,40 @@ impl Ui {
         Ok(())
     }
 
-    /// Counts the frames drawn and shows them each second (SC-006).
-    pub(super) fn show_fps(&mut self) {
+    /// `--mem`: logs the private and resident memory every few seconds (research.md R-26).
+    pub(super) fn watch_memory(&mut self) {
+        let mut watch = diagnostics::MemWatch::default();
+        self.mem_timer.start(
+            slint::TimerMode::Repeated,
+            diagnostics::MEM_PERIOD,
+            move || match diagnostics::memory() {
+                Some(memory) => log::info!("{}", watch.sample(memory)),
+                None => log::warn!("--mem: this system does not report its memory"),
+            },
+        );
+    }
+
+    /// Counts the frames drawn and shows them each second (SC-006); with the player timing
+    /// counters, `video_sync` names the mode in the `sync` line logged every few seconds.
+    pub(super) fn show_fps(&mut self, video_sync: &str) {
         let Some(video) = self.playback.video.clone() else {
             log::warn!("--fps needs the video renderer");
             return;
         };
+        if self.playback.timing.is_some() {
+            let mode = video_sync.to_owned();
+            self.sync_timer.start(
+                slint::TimerMode::Repeated,
+                diagnostics::SYNC_PERIOD,
+                move || {
+                    with_ui(|ui| {
+                        if let Some(timing) = &ui.playback.timing {
+                            log::info!("{}", diagnostics::sync_line(&timing(), &mode));
+                        }
+                    });
+                },
+            );
+        }
         let app = self.app.clone();
         self.fps_timer.start(
             slint::TimerMode::Repeated,

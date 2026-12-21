@@ -36,6 +36,8 @@ rfd.workspace = true
 sys-locale.workspace = true
 
 [target.'cfg(target_os = "android")'.dependencies]
+android-native-keyring-store = "2.0"
+android_logger = "0.15"
 jni = "0.22"
 slint = { workspace = true, features = ["backend-android-activity-06"] }
 sys-locale.workspace = true

@@ -84,6 +84,46 @@ fn memory_from(status: &str) -> Option<Memory> {
     })
 }
 
+/// `--mem` samples the memory this often.
+pub const MEM_PERIOD: Duration = Duration::from_secs(5);
+
+/// The memory samples of `--mem`: one line per sample, with the maximum private memory so far
+/// (the figure the constitution limits, research.md R-26).
+#[derive(Debug, Default)]
+pub struct MemWatch {
+    max_private_kib: u64,
+}
+
+impl MemWatch {
+    pub fn sample(&mut self, memory: Memory) -> String {
+        self.max_private_kib = self.max_private_kib.max(memory.private_kib);
+        format!(
+            "mem rss_anon_kb={} vm_rss_kb={} max_rss_anon_kb={}",
+            memory.private_kib, memory.rss_kib, self.max_private_kib
+        )
+    }
+}
+
+/// The playback timing counters that `--fps` reports with `--video-sync` (research.md R-27).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SyncStats {
+    pub drops: i64,
+    pub delayed: i64,
+    pub mistimed: i64,
+    pub vsync_jitter: f64,
+    pub display_fps: f64,
+}
+
+/// `--fps` reports the playback timing this often.
+pub const SYNC_PERIOD: Duration = Duration::from_secs(10);
+
+pub fn sync_line(stats: &SyncStats, mode: &str) -> String {
+    format!(
+        "sync drops={} delayed={} mistimed={} vsync_jitter={:.3} display_fps={:.2} mode={mode}",
+        stats.drops, stats.delayed, stats.mistimed, stats.vsync_jitter, stats.display_fps
+    )
+}
+
 /// Channel changes measured by `--bench-zap` (SC-004).
 pub const ZAPS: usize = 20;
 
@@ -188,5 +228,53 @@ mod tests {
             "{report}"
         );
         assert!(report.ends_with("1900,null]}"), "{report}");
+    }
+
+    #[test]
+    fn mem_watch_formats_one_line_and_keeps_the_maximum() {
+        let mut watch = MemWatch::default();
+        let first = Memory {
+            rss_kib: 301_880,
+            private_kib: 143_212,
+        };
+        assert_eq!(
+            watch.sample(first),
+            "mem rss_anon_kb=143212 vm_rss_kb=301880 max_rss_anon_kb=143212"
+        );
+        let peak = Memory {
+            rss_kib: 310_000,
+            private_kib: 150_004,
+        };
+        assert!(watch.sample(peak).ends_with("max_rss_anon_kb=150004"));
+        let lower = Memory {
+            rss_kib: 290_000,
+            private_kib: 120_000,
+        };
+        assert_eq!(
+            watch.sample(lower),
+            "mem rss_anon_kb=120000 vm_rss_kb=290000 max_rss_anon_kb=150004"
+        );
+    }
+
+    #[test]
+    fn mem_reads_the_status_of_a_process_without_rss_anon() {
+        // Old kernels do not report RssAnon: there is nothing to measure.
+        assert_eq!(memory_from("Name:\tx\nVmRSS:\t 2048 kB\n"), None);
+    }
+
+    #[test]
+    fn sync_line_has_the_fields_of_the_contract() {
+        let stats = SyncStats {
+            drops: 0,
+            delayed: 2,
+            mistimed: 14,
+            vsync_jitter: 0.012,
+            display_fps: 50.0,
+        };
+        assert_eq!(
+            sync_line(&stats, "display-resample"),
+            "sync drops=0 delayed=2 mistimed=14 vsync_jitter=0.012 display_fps=50.00 \
+             mode=display-resample"
+        );
     }
 }

@@ -105,6 +105,10 @@ pub struct Options {
     pub bench_startup: bool,
     /// Show the frames drawn per second.
     pub fps: bool,
+    /// Log the memory of the process every few seconds.
+    pub mem: bool,
+    /// The `video-sync` mode in use, named in the timing lines of `--fps`.
+    pub video_sync: String,
 }
 
 enum View {
@@ -164,6 +168,8 @@ struct Ui {
     bench: Option<ZapBench>,
     bench_timer: slint::Timer,
     fps_timer: slint::Timer,
+    sync_timer: slint::Timer,
+    mem_timer: slint::Timer,
 }
 
 thread_local! {
@@ -256,6 +262,8 @@ pub fn run(
         bench: None,
         bench_timer: slint::Timer::default(),
         fps_timer: slint::Timer::default(),
+        sync_timer: slint::Timer::default(),
+        mem_timer: slint::Timer::default(),
     }));
     UI.with(|cell| *cell.borrow_mut() = Some(Rc::clone(&ui)));
 
@@ -281,7 +289,10 @@ pub fn run(
         });
     }
     if options.fps {
-        with_ui(Ui::show_fps);
+        with_ui(|ui| ui.show_fps(&options.video_sync));
+    }
+    if options.mem {
+        with_ui(Ui::watch_memory);
     }
     let mut bench_error = None;
     if let Some(number) = options.bench_zap {

@@ -97,6 +97,26 @@ impl MpvEngine {
         Self::with_overrides(&[])
     }
 
+    /// Starts libmpv with another `video-sync` mode (`--video-sync`, research.md R-27).
+    pub fn with_video_sync(mode: &str) -> Result<Self, EngineError> {
+        Self::with_overrides(&[("video-sync", mode)])
+    }
+
+    /// Tells mpv the refresh rate of the display: with the render API it cannot know it, and
+    /// `video-sync=display-resample` needs it.
+    pub fn set_display_fps(&self, fps: f64) {
+        if let Err(err) = self.mpv.set_property("override-display-fps", fps) {
+            log::warn!("libmpv did not take the display rate {fps}: {err}");
+        }
+    }
+
+    /// Reads a numeric property of mpv from any thread (`None` while it has no value); for the
+    /// playback timing counters of `--fps`.
+    pub fn property_reader(&self) -> impl Fn(&str) -> Option<f64> + Send + Sync + 'static {
+        let mpv = self.mpv;
+        move |name| mpv.get_property::<f64>(name).ok()
+    }
+
     /// An engine without video or audio output, for tests and diagnostics: streams are opened
     /// and decoded, nothing is shown.
     pub fn headless() -> Result<Self, EngineError> {
