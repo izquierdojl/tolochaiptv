@@ -5594,6 +5594,7 @@ dependencies = [
 name = "tolocha-net"
 version = "0.1.0"
 dependencies = [
+ "rustls",
  "tolocha-core",
  "ureq",
 ]
@@ -5615,6 +5616,7 @@ dependencies = [
  "blake3",
  "criterion",
  "keyring-core",
+ "log",
  "postcard",
  "rusqlite",
  "serde_json",

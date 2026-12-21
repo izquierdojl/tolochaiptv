@@ -99,3 +99,41 @@ fn every_ui_string_is_translated() {
         assert!(missing.is_empty(), "{lang}: missing {missing:#?}");
     }
 }
+
+/// T025, FR-010: the messages about a refused certificate explain the problem, tell that the app
+/// does not go on, and never contain the address of the playlist.
+#[test]
+fn certificate_messages_explain_refuse_and_hide_the_address() {
+    let view = std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("ui/views/playlist_form.slint"),
+    )
+    .unwrap();
+    let lines: Vec<&str> = view
+        .lines()
+        .filter(|l| l.contains("FormErrorKind.cert-") && l.contains("return"))
+        .collect();
+    assert_eq!(
+        lines.len(),
+        4,
+        "one message per kind of problem: {lines:#?}"
+    );
+    for line in &lines {
+        assert!(line.contains("certificate-note()"), "no refusal in: {line}");
+        assert!(
+            !line.contains("{}") && !line.contains("url") && !line.contains("FormBridge."),
+            "the address could leak in: {line}"
+        );
+    }
+    // They differ from each other and from the network error.
+    let texts: HashSet<&str> = lines.iter().copied().collect();
+    assert_eq!(texts.len(), 4);
+    assert!(!lines.iter().any(|l| l.contains("could not be reached")));
+    let es = std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("i18n/es/LC_MESSAGES/tolocha-ui.po"),
+    )
+    .unwrap();
+    assert!(
+        es.contains("no permite continuar"),
+        "the Spanish text must say it"
+    );
+}

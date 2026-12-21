@@ -10,8 +10,8 @@ use std::time::Instant;
 
 use crate::identity::ChannelKey;
 use crate::model::{
-    Favorite, HistoryEntry, LoadOutcome, PlaylistId, PlaylistName, RefreshPolicy, Settings,
-    Timestamp,
+    CertificateProblem, Favorite, HistoryEntry, LoadOutcome, PlaylistId, PlaylistName,
+    RefreshPolicy, Settings, Timestamp,
 };
 use crate::redact::{RedactedUrl, SecretUrl};
 use crate::snapshot::PlaylistSnapshot;
@@ -55,6 +55,8 @@ pub enum FetchError {
     Timeout,
     #[error("HTTP status {0}")]
     HttpStatus(u16),
+    #[error("the certificate of the server is not valid ({0:?})")]
+    Certificate(CertificateProblem),
     #[error("read error")]
     Io,
     #[error("cancelled")]

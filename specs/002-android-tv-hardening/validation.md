@@ -56,4 +56,13 @@ de memoria bloquean (FR-005b).
 
 ## Resultados
 
-_Aún sin resultados._
+### Emulador Android x86_64 (AVD Medium_Phone_API_37.0) — rama `dev`, 2026-12-21
+
+No es la caja de referencia: sirve para comprobar el comportamiento, no las medidas de rendimiento.
+
+| Tarea | Comprobación | Resultado |
+|---|---|---|
+| T010 | Extra de intent `--mem --fps --verbose` | Las líneas `mem …` (cada 5 s) y `sync …` (cada 10 s) salen en `adb logcat -s TolochaIPTV`; `rss_anon` en reposo ≈ 55 MB. Ninguna línea con URLs ni credenciales |
+| T021 / SC-005 | Lista añadida con `http://usuario:clave@…`; búsqueda de la clave en todo el almacenamiento privado (`run-as … grep -rsl`, con control positivo) y en logcat de la app | Sin coincidencias. No existe `secrets.json`; las credenciales están en `shared_prefs/keyring-default.xml` cifradas (Keystore). Tras reiniciar, la lista se vuelve a descargar: el secreto se lee del Keystore |
+| T022 / SC-006 (parte emulador) | `secrets.json` con el formato de la 0.1.0 en el almacenamiento privado y arranque de la app | `secrets.json` desaparece, la entrada pasa al Keystore, sin rastro en claro; el registro dice solo "1 moved, 0 failed". **Falta**: actualizar sobre un APK 0.1.0 real (imposible desde el de CI, firmado con otra clave de depuración) y la prueba en escritorio |
+

@@ -503,6 +503,7 @@ fn fetch_error(err: FetchError) -> LoadError {
         FetchError::Unreachable => LoadError::Unreachable,
         FetchError::Timeout => LoadError::Timeout,
         FetchError::HttpStatus(code) => LoadError::HttpStatus(code),
+        FetchError::Certificate(problem) => LoadError::Certificate(problem),
         FetchError::Io => LoadError::Io,
         FetchError::Cancelled => LoadError::Cancelled,
     }

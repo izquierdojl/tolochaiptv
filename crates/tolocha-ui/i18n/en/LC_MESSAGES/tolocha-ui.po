@@ -97,6 +97,26 @@ msgid "The playlist could not be saved on this device."
 msgstr "The playlist could not be saved on this device."
 
 msgctxt "PlaylistFormView"
+msgid "The app does not allow continuing with an invalid certificate."
+msgstr "The app does not allow continuing with an invalid certificate."
+
+msgctxt "PlaylistFormView"
+msgid "The security certificate of the server has expired."
+msgstr "The security certificate of the server has expired."
+
+msgctxt "PlaylistFormView"
+msgid "The security certificate of the server was not issued by a trusted authority; it may be self-signed."
+msgstr "The security certificate of the server was not issued by a trusted authority; it may be self-signed."
+
+msgctxt "PlaylistFormView"
+msgid "The security certificate belongs to a different server."
+msgstr "The security certificate belongs to a different server."
+
+msgctxt "PlaylistFormView"
+msgid "The security certificate of the server is not valid."
+msgstr "The security certificate of the server is not valid."
+
+msgctxt "PlaylistFormView"
 msgid "Add playlist"
 msgstr "Add playlist"
 

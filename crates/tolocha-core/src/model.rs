@@ -167,6 +167,20 @@ impl RefreshPolicy {
     }
 }
 
+/// What is wrong with the certificate of an HTTPS server (FR-010). The app never offers to go on
+/// anyway: a certificate that the system does not recognise is always refused.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum CertificateProblem {
+    /// It expired, or it is not valid yet.
+    Expired,
+    /// Not issued by an authority the system trusts: also what a self-signed one looks like.
+    UnknownIssuer,
+    /// It was issued for another server name.
+    NameMismatch,
+    /// Any other reason to reject it.
+    Other,
+}
+
 /// Why loading a playlist failed. A failure never replaces the previous valid content.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
 pub enum LoadError {
@@ -176,6 +190,8 @@ pub enum LoadError {
     Timeout,
     #[error("the server answered with HTTP status {0}")]
     HttpStatus(u16),
+    #[error("the certificate of the server is not valid ({0:?})")]
+    Certificate(CertificateProblem),
     /// Not an M3U playlist. `looks_like_stream` is set for HLS master playlists.
     #[error("the content is not an M3U playlist")]
     NotM3u { looks_like_stream: bool },

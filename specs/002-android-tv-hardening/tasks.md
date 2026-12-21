@@ -50,7 +50,7 @@ agente prepara el código, los guiones y el informe, y las marca cuando hay resu
 - [X] T007 Add the `--video-sync MODO` option (`audio` default, `display-resample`) to `parse_args` and pass it to the player in `crates/tolocha-app/src/lib.rs` (depends on T005)
 - [X] T008 Implement `intent_args()` in `crates/tolocha-app/src/platform/android.rs`: read the string extra `tolocha.args` from `getIntent()` with safe `jni` APIs reusing the `JavaVM` and activity already held by the module (no new `unsafe`, no `unwrap`/`expect`); return the split arguments
 - [X] T009 Make `android_main` in `crates/tolocha-app/src/lib.rs` initialise `android_logger` (tag `TolochaIPTV`) and feed `intent_args()` to the same `parse_args` as desktop (depends on T001, T006, T008)
-- [ ] T010 Verify on the x86_64 emulator that `adb shell am start -S -n io.github.izquierdojl.tolochaiptv/.TolochaActivity --es tolocha.args "--mem --fps"` prints `mem …` and `fps ui=…` lines in `adb logcat -s TolochaIPTV`, and that no line contains a URL with credentials (`RedactedUrl`) (depends on T009)
+- [X] T010 Verify on the x86_64 emulator that `adb shell am start -S -n io.github.izquierdojl.tolochaiptv/.TolochaActivity --es tolocha.args "--mem --fps"` prints `mem …` and `fps ui=…` lines in `adb logcat -s TolochaIPTV`, and that no line contains a URL with credentials (`RedactedUrl`) (depends on T009)
 
 **Checkpoint**: Las opciones de diagnóstico funcionan en Android; empiezan las historias.
 
@@ -79,16 +79,16 @@ agente prepara el código, los guiones y el informe, y las marca cuando hay resu
 
 ### Tests for User Story 2 (escribir primero, deben fallar)
 
-- [ ] T015 [P] [US2] Add migration tests with a fake `keyring-core` credential store in `crates/tolocha-store/tests/secrets_migration.rs`: empty file, several entries, failure in the middle (file kept intact, nothing lost or duplicated, failure count logged without values), retry on next open succeeds, and idempotence; cite `data-model.md` `Credencial protegida.clave`/`valor`/`backend` and the states of the migration
-- [ ] T016 [P] [US2] Add tests for the transitional behaviour in `crates/tolocha-store/tests/secrets_migration.rs`: while the file remains, `get` queries the system first and then the file; `put` and `delete` act on the system and also remove the file entry (data-model.md, estado `Migrando`)
-- [ ] T017 [P] [US2] Add a test that a secret-store failure when saving a credential returns an error and never writes the secret in clear without warning (FR-008) in `crates/tolocha-core/tests/library_add.rs`
+- [X] T015 [P] [US2] Add migration tests with a fake `keyring-core` credential store in `crates/tolocha-store/tests/secrets_migration.rs`: empty file, several entries, failure in the middle (file kept intact, nothing lost or duplicated, failure count logged without values), retry on next open succeeds, and idempotence; cite `data-model.md` `Credencial protegida.clave`/`valor`/`backend` and the states of the migration
+- [X] T016 [P] [US2] Add tests for the transitional behaviour in `crates/tolocha-store/tests/secrets_migration.rs`: while the file remains, `get` queries the system first and then the file; `put` and `delete` act on the system and also remove the file entry (data-model.md, estado `Migrando`)
+- [X] T017 [P] [US2] Add a test that a secret-store failure when saving a credential returns an error and never writes the secret in clear without warning (FR-008) in `crates/tolocha-core/tests/library_add.rs`
 
 ### Implementation for User Story 2
 
-- [ ] T018 [US2] Implement `migrate_file_to_system()` (write, read back, compare, delete the file only when all entries match) and call it from `open_secret_store` when the system probe succeeds and `secrets.json` exists, in `crates/tolocha-store/src/secrets.rs`; the `SecretUrl` must never reach `Display` or logs (R-24) (depends on T015, T016)
-- [ ] T019 [US2] Implement the transitional `get`/`put`/`delete` lookup (system, then file) while the file remains, in `crates/tolocha-store/src/secrets.rs` (depends on T018)
-- [ ] T020 [US2] Make `keyring_store()` in `crates/tolocha-app/src/platform/android.rs` return `android_native_keyring_store::Store::new()` as the `CredentialStore` (no new `unsafe`) and keep the file fallback with the existing warning in `crates/tolocha-core/src/library.rs` when the probe fails (depends on T001)
-- [ ] T021 [US2] Verify in the emulator quickstart.md section 3 steps 1–3 (no clear credential in `run-as … ls -R`/`grep`, no `secrets.json`, `adb logcat -d | grep -c clave` = 0) and record it in `validation.md` (SC-005) (depends on T018, T020)
+- [X] T018 [US2] Implement `migrate_file_to_system()` (write, read back, compare, delete the file only when all entries match) and call it from `open_secret_store` when the system probe succeeds and `secrets.json` exists, in `crates/tolocha-store/src/secrets.rs`; the `SecretUrl` must never reach `Display` or logs (R-24) (depends on T015, T016)
+- [X] T019 [US2] Implement the transitional `get`/`put`/`delete` lookup (system, then file) while the file remains, in `crates/tolocha-store/src/secrets.rs` (depends on T018)
+- [X] T020 [US2] Make `keyring_store()` in `crates/tolocha-app/src/platform/android.rs` return `android_native_keyring_store::Store::new()` as the `CredentialStore` (no new `unsafe`) and keep the file fallback with the existing warning in `crates/tolocha-core/src/library.rs` when the probe fails (depends on T001)
+- [X] T021 [US2] Verify in the emulator quickstart.md section 3 steps 1–3 (no clear credential in `run-as … ls -R`/`grep`, no `secrets.json`, `adb logcat -d | grep -c clave` = 0) and record it in `validation.md` (SC-005) (depends on T018, T020)
 - [ ] T022 [US2] Verify the migration in the emulator with two local builds signed with the same debug key (0.1.0-like then new) and on desktop from a profile with `secrets.json` to one with an available keyring; record the results (SC-006) (depends on T018, T020; el usuario en la caja)
 
 **Checkpoint**: Credenciales protegidas y migración probada.
@@ -103,16 +103,16 @@ agente prepara el código, los guiones y el informe, y las marca cuando hay resu
 
 ### Tests for User Story 3 (escribir primero, deben fallar)
 
-- [ ] T023 [P] [US3] Add unit tests of `map_error` building `rustls::Error::InvalidCertificate(…)` (expired, not yet valid, unknown issuer, name mismatch, other) both direct and wrapped in `ureq::Error::Io`, and non-certificate TLS errors mapped to `Unreachable`, in `crates/tolocha-net/src/lib.rs` (`#[cfg(test)]`) or `crates/tolocha-net/tests/fetch.rs` (R-23)
-- [ ] T024 [P] [US3] Add tests that `FetchError::Certificate(_)` becomes the matching `LoadError` variant, is stored and read back by the snapshot/state mapping, and leaves the previous snapshot untouched, in `crates/tolocha-core/tests/refresh.rs` and `crates/tolocha-store/tests/playlists.rs`
-- [ ] T025 [P] [US3] Add a test that the playlist-form error messages for the certificate variants are distinct from the network ones, contain the "no permite continuar" sentence and never include the URL, in `crates/tolocha-ui/tests/playlist_form.rs`
+- [X] T023 [P] [US3] Add unit tests of `map_error` building `rustls::Error::InvalidCertificate(…)` (expired, not yet valid, unknown issuer, name mismatch, other) both direct and wrapped in `ureq::Error::Io`, and non-certificate TLS errors mapped to `Unreachable`, in `crates/tolocha-net/src/lib.rs` (`#[cfg(test)]`) or `crates/tolocha-net/tests/fetch.rs` (R-23)
+- [X] T024 [P] [US3] Add tests that `FetchError::Certificate(_)` becomes the matching `LoadError` variant, is stored and read back by the snapshot/state mapping, and leaves the previous snapshot untouched, in `crates/tolocha-core/tests/refresh.rs` and `crates/tolocha-store/tests/playlists.rs`
+- [X] T025 [P] [US3] Add a test that the playlist-form error messages for the certificate variants are distinct from the network ones, contain the "no permite continuar" sentence and never include the URL, in `crates/tolocha-ui/tests/playlist_form.rs`
 
 ### Implementation for User Story 3
 
-- [ ] T026 [P] [US3] Add `CertificateProblem {Expired, UnknownIssuer, NameMismatch, Other}` and `FetchError::Certificate(CertificateProblem)` in `crates/tolocha-core/src/ports.rs` (data-model.md `FetchError::Certificate`)
-- [ ] T027 [US3] Add the matching `LoadError::Certificate(CertificateProblem)` in `crates/tolocha-core/src/model.rs`, map it in `fetch_error` of `crates/tolocha-core/src/library.rs` and in the string codec (`certificate:expired`, …) of `crates/tolocha-store/src/store.rs`, keeping compatibility with stored states (depends on T026)
-- [ ] T028 [US3] Implement the `rustls::Error::InvalidCertificate` mapping and the "unsupported secure connection" `Unreachable` case in `map_error` in `crates/tolocha-net/src/lib.rs`; keep verification strict with no exceptions and `webpki-roots` on Android (R-22) (depends on T023, T026)
-- [ ] T029 [US3] Show the certificate messages (es/en) in `crates/tolocha-ui/src/present.rs` and `crates/tolocha-ui/src/controllers/playlist_form.rs` and add them to `crates/tolocha-ui/i18n/es/LC_MESSAGES/tolocha-ui.po` and `crates/tolocha-ui/i18n/en/LC_MESSAGES/tolocha-ui.po`; no option to continue anyway (depends on T025, T027)
+- [X] T026 [P] [US3] Add `CertificateProblem {Expired, UnknownIssuer, NameMismatch, Other}` and `FetchError::Certificate(CertificateProblem)` in `crates/tolocha-core/src/ports.rs` (data-model.md `FetchError::Certificate`)
+- [X] T027 [US3] Add the matching `LoadError::Certificate(CertificateProblem)` in `crates/tolocha-core/src/model.rs`, map it in `fetch_error` of `crates/tolocha-core/src/library.rs` and in the string codec (`certificate:expired`, …) of `crates/tolocha-store/src/store.rs`, keeping compatibility with stored states (depends on T026)
+- [X] T028 [US3] Implement the `rustls::Error::InvalidCertificate` mapping and the "unsupported secure connection" `Unreachable` case in `map_error` in `crates/tolocha-net/src/lib.rs`; keep verification strict with no exceptions and `webpki-roots` on Android (R-22) (depends on T023, T026)
+- [X] T029 [US3] Show the certificate messages (es/en) in `crates/tolocha-ui/src/present.rs` and `crates/tolocha-ui/src/controllers/playlist_form.rs` and add them to `crates/tolocha-ui/i18n/es/LC_MESSAGES/tolocha-ui.po` and `crates/tolocha-ui/i18n/en/LC_MESSAGES/tolocha-ui.po`; no option to continue anyway (depends on T025, T027)
 - [ ] T030 [US3] Verify on the emulator and on the box quickstart.md section 4 (valid certificate, HTTP to HTTPS redirect, expired / self-signed / wrong name) and record timing versus desktop (±20 %, SC-007) in `validation.md` (depends on T028, T029; el usuario en la caja)
 
 **Checkpoint**: HTTPS verificado y fallos de certificado explicados.

@@ -6,9 +6,11 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use tolocha_core::library::{AddError, Library, LoadProgress, NewPlaylist};
-use tolocha_core::model::{LoadError, LoadOutcome, PlaylistSource, RefreshPolicy, Timestamp};
+use tolocha_core::model::{
+    CertificateProblem, LoadError, LoadOutcome, PlaylistSource, RefreshPolicy, Timestamp,
+};
 use tolocha_core::ports::{
-    CancelToken, FetchError, SecretBackend, SecretStore, Store, StoredSource,
+    CancelToken, FetchError, SecretBackend, SecretError, SecretStore, Store, StoredSource,
 };
 use tolocha_core::redact::SecretUrl;
 use tolocha_core::testing::{FakeClock, FakeFetcher, FakeResponse, MemSecretStore, MemStore};
@@ -349,4 +351,77 @@ fn insecure_fallback_warns_only_once() {
     assert!(add(&e, url(raw)).unwrap().show_insecure_secret_warning);
     assert!(!add(&e, url(raw)).unwrap().show_insecure_secret_warning);
     assert!(e.store.settings().unwrap().insecure_secret_warning_shown);
+}
+
+/// T017, FR-008: when the secret store fails, the playlist is not saved with its credentials
+/// in the clear, and the user is told.
+#[test]
+fn a_secret_store_that_fails_rejects_the_playlist_and_keeps_nothing() {
+    let store = Arc::new(MemStore::default());
+    let secrets = Arc::new(MemSecretStore::failing(SecretBackend::System));
+    let fetcher = Arc::new(FakeFetcher::new());
+    let clock = Arc::new(FakeClock::new(Timestamp(1_000_000)));
+    let lib = Library::new(store.clone(), secrets.clone(), fetcher.clone(), clock);
+    let raw = "http://x.example/live/juan/s3cr3t/1.m3u";
+    fetcher.respond(raw, FakeResponse::body(LIST));
+
+    let result = lib.add(url(raw), &CancelToken::new(), &mut |_| {});
+
+    assert!(matches!(
+        result,
+        Err(AddError::Secret(SecretError::Unavailable))
+    ));
+    assert!(store.playlists().unwrap().is_empty(), "no playlist is left");
+}
+
+/// T024, FR-010: a refused certificate is its own failure, nothing is downloaded or saved, and
+/// the copy that was already there stays.
+#[test]
+fn a_refused_certificate_is_reported_and_keeps_what_was_saved() {
+    let e = env(SecretBackend::System);
+    e.fetcher.respond(
+        "https://bad.example/l.m3u",
+        FakeResponse::Error(FetchError::Certificate(CertificateProblem::UnknownIssuer)),
+    );
+    let refused = LoadError::Certificate(CertificateProblem::UnknownIssuer);
+    assert_eq!(
+        add(&e, url("https://bad.example/l.m3u")).unwrap_err(),
+        AddError::Load(refused.clone())
+    );
+    assert!(e.store.playlists().unwrap().is_empty());
+
+    // A playlist that was fine and whose server now shows a bad certificate.
+    e.fetcher
+        .respond("https://ok.example/l.m3u", FakeResponse::body(LIST));
+    let added = add(&e, url("https://ok.example/l.m3u")).unwrap();
+    e.fetcher.respond(
+        "https://ok.example/l.m3u",
+        FakeResponse::Error(FetchError::Certificate(CertificateProblem::Expired)),
+    );
+    let err = e
+        .lib
+        .load(added.id, &CancelToken::new(), &mut |_| {})
+        .unwrap_err();
+    assert_eq!(err, LoadError::Certificate(CertificateProblem::Expired));
+    let row = e.store.playlists().unwrap().remove(0);
+    assert!(matches!(
+        row.last_attempt,
+        Some(LoadOutcome::Failed {
+            reason: LoadError::Certificate(CertificateProblem::Expired),
+            ..
+        })
+    ));
+    assert_eq!(
+        e.lib.cached_snapshot(added.id).unwrap().as_deref(),
+        Some(&*added.snapshot)
+    );
+}
+
+/// A refused certificate is a broken source, not a passing network problem: the user is told
+/// when a background refresh runs into it.
+#[test]
+fn a_refused_certificate_is_announced() {
+    assert!(tolocha_core::refresh::announce_failure(
+        &LoadError::Certificate(CertificateProblem::NameMismatch)
+    ));
 }

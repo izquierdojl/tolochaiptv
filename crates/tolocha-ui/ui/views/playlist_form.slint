@@ -19,6 +19,10 @@ export enum FormErrorKind {
     empty,
     unreadable,
     storage,
+    cert-expired,
+    cert-unknown-issuer,
+    cert-name-mismatch,
+    cert-other,
 }
 
 // Focus targets, top to bottom.
@@ -75,6 +79,11 @@ export component PlaylistFormView inherits Rectangle {
         }
     }
 
+    // Every message about a refused certificate ends with this: the app has no way to go on.
+    function certificate-note() -> string {
+        return @tr("The app does not allow continuing with an invalid certificate.");
+    }
+
     function error-text(kind: FormErrorKind) -> string {
         if kind == FormErrorKind.missing-url { return @tr("Enter the address of the playlist."); }
         if kind == FormErrorKind.invalid-url { return @tr("The address must start with http:// or https://."); }
@@ -89,6 +98,10 @@ export component PlaylistFormView inherits Rectangle {
         if kind == FormErrorKind.empty { return @tr("The playlist has no channels."); }
         if kind == FormErrorKind.unreadable { return @tr("The file could not be read."); }
         if kind == FormErrorKind.storage { return @tr("The playlist could not be saved on this device."); }
+        if kind == FormErrorKind.cert-expired { return @tr("The security certificate of the server has expired.") + " " + certificate-note(); }
+        if kind == FormErrorKind.cert-unknown-issuer { return @tr("The security certificate of the server was not issued by a trusted authority; it may be self-signed.") + " " + certificate-note(); }
+        if kind == FormErrorKind.cert-name-mismatch { return @tr("The security certificate belongs to a different server.") + " " + certificate-note(); }
+        if kind == FormErrorKind.cert-other { return @tr("The security certificate of the server is not valid.") + " " + certificate-note(); }
         return "";
     }
 
