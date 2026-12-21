@@ -223,6 +223,13 @@ pub fn run(
     if let Err(err) = slint::set_xdg_app_id("io.github.izquierdojl.TolochaIPTV") {
         log::warn!("could not set the application id: {err}");
     }
+    #[cfg(target_os = "android")]
+    crate::platform::android::set_key_sink({
+        let app = app.as_weak();
+        move |event| {
+            let _ = app.upgrade_in_event_loop(move |app| app.window().dispatch_event(event));
+        }
+    });
     let playback = player::Playback::new(&app, engine);
     if let Err(err) = slint::select_bundled_translation(settings.language.code()) {
         log::warn!("translation not selected: {err:?}");

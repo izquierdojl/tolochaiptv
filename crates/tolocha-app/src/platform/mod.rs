@@ -11,6 +11,7 @@ pub(crate) mod android;
 pub mod file_picker_desktop;
 #[cfg(target_os = "linux")]
 mod linux;
+mod remote_keys;
 #[cfg(target_os = "windows")]
 mod windows;
 

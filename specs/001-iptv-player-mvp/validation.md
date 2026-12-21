@@ -51,7 +51,7 @@ emulador `Medium_Phone` (x86_64, Android 37, teclado y táctil) con NDK r30:
 - Sin probar: arm64-v8a y armeabi-v7a en dispositivo, mando de televisión, decodificación por
   hardware real (el emulador usa software), memoria y rendimiento en una caja Android TV.
 - Pendiente: almacén de claves del sistema, correspondencia de
-  teclas del mando (T037) y firmar una versión de lanzamiento (T117 solo adjunta el APK de
+  firmar una versión de lanzamiento (T117 solo adjunta el APK de
   depuración).
 
 ### Importar ficheros en Android (T055)
@@ -65,3 +65,16 @@ lista, la copia privada tiene los mismos bytes y la lista carga sus 4 canales.
   audio), así que se probó con la misma lista guardada como `.txt`; la app acepta cualquier tipo.
 - Sin probar: cancelar el selector, ficheros grandes (50.000 canales) y la actividad destruida
   mientras el selector está abierto.
+
+### Teclas del mando en Android (T037)
+
+Slint descarta las teclas Canal+/Canal−, Buscar, Info y los botones de menú del mando, y un evento
+que deja sin manejar no vuelve al código nativo. `TolochaActivity.dispatchKeyEvent` las captura
+y las pasa por JNI a Rust (`platform/android.rs`), que las convierte en eventos de teclado de
+Slint con la tabla de `platform/remote_keys.rs` (con tests): Canal+/− y Anterior/Siguiente cambian
+de canal, Buscar abre la búsqueda, Info muestra el panel y Menú contextual abre el menú.
+
+- En el emulador, con `adb shell input keyevent`, `CHANNEL_DOWN`, `CHANNEL_UP` y `MEDIA_NEXT`
+  cambian de canal durante la reproducción y `SEARCH` abre la búsqueda en la lista.
+- Mientras se reproduce, Buscar no hace nada (el reproductor ignora esa acción, como en escritorio).
+- Sin probar con un mando real ni con las teclas de color o de guía.

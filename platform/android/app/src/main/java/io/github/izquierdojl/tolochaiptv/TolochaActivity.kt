@@ -4,14 +4,18 @@ import android.app.NativeActivity
 import android.content.Intent
 import android.net.Uri
 import android.provider.OpenableColumns
+import android.view.KeyEvent
 import java.io.File
 import java.util.concurrent.LinkedBlockingQueue
 import kotlin.concurrent.thread
 
 /**
- * The app is native; this class only opens the document picker (FR-006, T055) because Android
- * does not let an app read arbitrary files. The picked document is copied to the private storage
- * of the app, and its copy is what the playlist keeps.
+ * The app is native; this class does two things the native side cannot:
+ *
+ *  - It opens the document picker (FR-006, T055), because Android does not let an app read
+ *    arbitrary files. The picked document is copied to the private storage of the app, and its
+ *    copy is what the playlist keeps.
+ *  - It translates the remote control keys that Slint drops (T037, research.md R-01).
  */
 class TolochaActivity : NativeActivity() {
     // The answer of the picker: "<stored path>\t<original name>", or "" if nothing was picked.
@@ -33,6 +37,19 @@ class TolochaActivity : NativeActivity() {
         }
         return answers.take().ifEmpty { null }
     }
+
+    /**
+     * Slint ignores the channel, search and info keys of a remote control, and an event it leaves
+     * unhandled does not return to the native side. They are passed to the native code, which
+     * turns them into the keys of the input contract (contracts/input-actions.md).
+     */
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.keyCode !in REMOTE_KEYS) return super.dispatchKeyEvent(event)
+        onRemoteKey(event.keyCode, event.action, event.repeatCount)
+        return true
+    }
+
+    private external fun onRemoteKey(keyCode: Int, action: Int, repeat: Int)
 
     @Deprecated("NativeActivity is not a ComponentActivity")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
@@ -65,5 +82,22 @@ class TolochaActivity : NativeActivity() {
 
     private companion object {
         const val PICK_PLAYLIST = 1
+
+        // The keys of tolocha-app/src/platform/remote_keys.rs.
+        val REMOTE_KEYS = setOf(
+            KeyEvent.KEYCODE_SEARCH,
+            KeyEvent.KEYCODE_MEDIA_NEXT,
+            KeyEvent.KEYCODE_MEDIA_PREVIOUS,
+            KeyEvent.KEYCODE_INFO,
+            KeyEvent.KEYCODE_CHANNEL_UP,
+            KeyEvent.KEYCODE_CHANNEL_DOWN,
+            KeyEvent.KEYCODE_MEDIA_TOP_MENU,
+            KeyEvent.KEYCODE_TV_MEDIA_CONTEXT_MENU,
+        )
+
+        init {
+            // NativeActivity loads the library by itself; this makes the JNI name resolve.
+            System.loadLibrary("tolocha_app")
+        }
     }
 }

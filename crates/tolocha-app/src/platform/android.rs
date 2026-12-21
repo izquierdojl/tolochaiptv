@@ -8,6 +8,7 @@ use jni::objects::{JObject, JString};
 use jni::{JavaVM, jni_sig, jni_str};
 use keyring_core::CredentialStore;
 use slint::android::AndroidApp;
+use slint::platform::WindowEvent;
 use tolocha_ui::file_picker::{FilePicker, PickedFile};
 
 use super::Dirs;
@@ -15,6 +16,40 @@ use super::Dirs;
 /// The `TolochaActivity` object, as the address of the global reference that android-activity
 /// holds until the process ends.
 static ACTIVITY: OnceLock<usize> = OnceLock::new();
+
+/// Where the remote control keys go: the window, from the event loop.
+static KEY_SINK: OnceLock<Box<dyn Fn(WindowEvent) + Send + Sync>> = OnceLock::new();
+
+/// Sets what receives the keys that `TolochaActivity` passes on (T037).
+pub fn set_key_sink(sink: impl Fn(WindowEvent) + Send + Sync + 'static) {
+    let _ = KEY_SINK.set(Box::new(sink));
+}
+
+/// `TolochaActivity.onRemoteKey`: a remote control key that Slint does not deliver. It runs on
+/// the UI thread of Java, not on the one of Slint, so the event is queued for it.
+#[allow(unsafe_code)]
+// SAFETY: JNI looks this symbol up by name; it takes only integers and the two pointers that
+// every native method gets, which are not used.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_io_github_izquierdojl_tolochaiptv_TolochaActivity_onRemoteKey(
+    _env: *mut std::ffi::c_void,
+    _activity: *mut std::ffi::c_void,
+    key_code: i32,
+    action: i32,
+    repeat: i32,
+) {
+    const ACTION_DOWN: i32 = 0;
+    const ACTION_UP: i32 = 1;
+    let (Some(text), Some(sink)) = (super::remote_keys::key_text(key_code), KEY_SINK.get()) else {
+        return;
+    };
+    match action {
+        ACTION_DOWN if repeat > 0 => sink(WindowEvent::KeyPressRepeated { text }),
+        ACTION_DOWN => sink(WindowEvent::KeyPressed { text }),
+        ACTION_UP => sink(WindowEvent::KeyReleased { text }),
+        _ => {}
+    }
+}
 
 /// Remembers the activity so the file picker can call it from any thread.
 pub fn init(app: &AndroidApp) {
