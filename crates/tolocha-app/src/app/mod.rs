@@ -101,6 +101,8 @@ pub struct Options {
     pub play: Option<u32>,
     /// Measure 20 channel changes from this channel number, print them and quit.
     pub bench_zap: Option<u32>,
+    /// Measure the start-up until the list is visible, print it and quit.
+    pub bench_startup: bool,
     /// Show the frames drawn per second.
     pub fps: bool,
 }
@@ -289,6 +291,14 @@ pub fn run(
     if let Some(error) = bench_error {
         UI.with(|cell| cell.borrow_mut().take());
         return Err(error);
+    }
+    if options.bench_startup {
+        let mut outcome = Ok(());
+        with_ui(|ui| outcome = ui.bench_startup());
+        if let Err(error) = outcome {
+            UI.with(|cell| cell.borrow_mut().take());
+            return Err(error.to_owned());
+        }
     }
     if options.open_form {
         with_ui(Ui::open_form);

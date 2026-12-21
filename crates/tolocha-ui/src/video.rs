@@ -19,6 +19,7 @@ pub struct VideoLayer {
     /// The renderer finished its setup (with or without video).
     settled: Rc<Cell<bool>>,
     frames: Rc<Cell<u32>>,
+    first_frame: Rc<RefCell<Option<Waiter>>>,
     waiters: Rc<RefCell<Vec<Waiter>>>,
 }
 
@@ -54,6 +55,11 @@ impl VideoLayer {
                 }
             });
         }
+    }
+
+    /// Runs `f` on the event loop once the window has drawn its first frame.
+    pub fn on_first_frame(&self, f: impl FnOnce() + 'static) {
+        *self.first_frame.borrow_mut() = Some(Box::new(f));
     }
 
     /// Frames the window drew since the last call, for the diagnostic fps counter (SC-006).
@@ -139,6 +145,9 @@ pub fn attach<C: ComponentHandle + 'static>(
             }
             slint::RenderingState::AfterRendering => {
                 notify.frames.set(notify.frames.get().saturating_add(1));
+                if let Some(f) = notify.first_frame.borrow_mut().take() {
+                    slint::Timer::single_shot(std::time::Duration::ZERO, f);
+                }
                 if ready {
                     surface.report_swap();
                 }

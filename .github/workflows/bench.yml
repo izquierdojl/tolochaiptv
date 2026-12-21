@@ -7,43 +7,76 @@ on:
 
 permissions:
   contents: read
-  pull-requests: write
+
+env:
+  CARGO_TERM_COLOR: never
+  # The commit to compare with: the base of the pull request, or what main was before the push.
+  BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
 
 jobs:
   criterion:
-    name: Criterion budgets and 10 % regression gate
+    name: Criterion 10 % regression gate
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: Swatinem/rust-cache@v2
-      - name: Run benchmarks
-        # A partial target/criterion restored by rust-cache makes Criterion print load errors
-        # into the bencher output; the baseline lives in bench-data instead.
+      # Base and head run one after the other on the same machine: results of other runs are
+      # not comparable, the hosted runners differ by more than the limit (research.md R-13).
+      - name: Benchmark the base
+        run: |
+          git worktree add ../base "$BASE_SHA"
+          (cd ../base && CARGO_TARGET_DIR="$GITHUB_WORKSPACE/target" \
+            cargo bench -p tolocha-core -p tolocha-store -- --output-format bencher) | tee base.txt
+      - name: Benchmark the head
         run: |
           rm -rf target/criterion
-          cargo bench -p tolocha-core -p tolocha-store -- --output-format bencher | tee bench.txt
-      # Regression gate (research.md R-13). The end-to-end startup/memory step is added by T109.
-      # Results of main are kept in the Actions cache (no gh-pages branch); pull requests
-      # compare against the latest of them.
-      - name: Restore results of main
-        uses: actions/cache/restore@v4
+          cargo bench -p tolocha-core -p tolocha-store -- --output-format bencher | tee head.txt
+      - name: Compare
+        run: python3 tools/bench_gate.py criterion base.txt head.txt
+
+  startup:
+    name: Start-up and idle memory (50k channels)
+    runs-on: ubuntu-latest
+    container: debian:trixie
+    steps:
+      - name: System dependencies
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            ca-certificates curl git build-essential pkg-config clang cmake python3 \
+            libmpv-dev libfontconfig1-dev libxkbcommon-dev libxkbcommon-x11-0 libdbus-1-dev \
+            libwayland-dev libegl-dev libgl-dev libgl1-mesa-dri libx11-xcb1 libxcursor1 \
+            libxi6 libxrandr2 fonts-dejavu-core xvfb xauth
+      - uses: actions/checkout@v4
         with:
-          path: bench-data
-          key: criterion-${{ runner.os }}-${{ github.sha }}
-          restore-keys: criterion-${{ runner.os }}-
-      - uses: benchmark-action/github-action-benchmark@v1
-        with:
-          tool: cargo
-          output-file-path: bench.txt
-          external-data-json-path: bench-data/benchmark-data.json
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-          save-data-file: ${{ github.event_name == 'push' }}
-          alert-threshold: "110%"
-          fail-on-alert: true
-          comment-on-alert: true
-      - name: Save results of main
-        if: github.event_name == 'push'
-        uses: actions/cache/save@v4
-        with:
-          path: bench-data
-          key: criterion-${{ runner.os }}-${{ github.sha }}
+          fetch-depth: 0
+      - name: Rust toolchain (from rust-toolchain.toml)
+        run: |
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain none
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+      - uses: Swatinem/rust-cache@v2
+      - name: Build the base
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          git worktree add ../base "$BASE_SHA"
+          (cd ../base && CARGO_TARGET_DIR="$GITHUB_WORKSPACE/target" \
+            cargo build --release -p tolocha-app)
+          cp target/release/tolochaiptv ../tolochaiptv-base
+      - name: Build the head and the 50k playlist
+        run: |
+          cargo build --release -p tolocha-app
+          mkdir ../lists
+          cargo run --release -p tolocha-core --example gen_fixture -- 50000 > ../lists/huge_50k.m3u
+      - name: Measure
+        run: |
+          python3 -m http.server 8765 --bind 127.0.0.1 --directory ../lists >/dev/null 2>&1 &
+          server=$!
+          sleep 2
+          status=0
+          xvfb-run -a python3 tools/bench_gate.py startup \
+            http://127.0.0.1:8765/huge_50k.m3u target/release/tolochaiptv ../tolochaiptv-base \
+            || status=$?
+          kill "$server"
+          exit "$status"

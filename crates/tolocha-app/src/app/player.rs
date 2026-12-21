@@ -20,7 +20,7 @@ use tolocha_ui::controllers::player::{
 use tolocha_ui::present::{self, NowPlaying};
 use tolocha_ui::video::VideoLayer;
 
-use crate::diagnostics::{ZapBench, ZapStep};
+use crate::diagnostics::{self, ZapBench, ZapStep};
 use tolocha_ui::{AppWindow, PlayerBridge, Screen};
 
 use super::{SystemClock, Ui, View, post, with_ui};
@@ -46,6 +46,16 @@ impl std::fmt::Debug for Engine {
 /// How long `--bench-zap` shows each channel, and how long it waits for one.
 const BENCH_DWELL: std::time::Duration = std::time::Duration::from_millis(500);
 const BENCH_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(11);
+
+/// A diagnostic mode ends: its report goes to standard output and the app quits.
+fn print_report(report: &str) {
+    if let Err(err) = writeln!(std::io::stdout(), "{report}") {
+        log::error!("could not write the report: {err}");
+    }
+    if let Err(err) = slint::quit_event_loop() {
+        log::error!("could not quit: {err}");
+    }
+}
 
 /// Playback state that outlives the player view.
 pub(super) struct Playback {
@@ -296,6 +306,26 @@ impl Ui {
     }
 
     /// Applies a player action and carries out what it asks for.
+    /// `--bench-startup`: times the first frame with the list, waits idle, reports and quits.
+    pub(super) fn bench_startup(&mut self) -> Result<(), &'static str> {
+        if !matches!(self.view, View::Browse) {
+            return Err("--bench-startup needs a playlist with a saved copy");
+        }
+        let video = self
+            .playback
+            .video
+            .as_ref()
+            .ok_or("--bench-startup needs the renderer")?;
+        video.on_first_frame(|| {
+            let visible = diagnostics::process_age().unwrap_or_default();
+            slint::Timer::single_shot(diagnostics::IDLE_WAIT, move || {
+                let report = diagnostics::startup_report(visible, diagnostics::memory());
+                print_report(&report);
+            });
+        });
+        Ok(())
+    }
+
     /// Counts the frames drawn and shows them each second (SC-006).
     pub(super) fn show_fps(&mut self) {
         let Some(video) = self.playback.video.clone() else {
@@ -346,12 +376,7 @@ impl Ui {
             }
             Some(ZapStep::Done(report)) => {
                 self.bench = None;
-                if let Err(err) = writeln!(std::io::stdout(), "{report}") {
-                    log::error!("could not write the report: {err}");
-                }
-                if let Err(err) = slint::quit_event_loop() {
-                    log::error!("could not quit: {err}");
-                }
+                print_report(&report);
             }
         }
     }

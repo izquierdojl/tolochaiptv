@@ -16,8 +16,8 @@ use std::sync::Arc;
 use tolocha_core::library::Library;
 use tolocha_core::ports::{Store, SystemLocale};
 
-const USAGE: &str =
-    "Usage: tolochaiptv [--data-dir DIR] [--verbose] [--fps] [--bench-zap [CHANNEL]]";
+const USAGE: &str = "Usage: tolochaiptv [--data-dir DIR] [--verbose] [--add URL] [--fps]
+       [--bench-startup] [--bench-zap [CHANNEL]]";
 
 #[derive(Debug, Default)]
 struct Args {
@@ -30,6 +30,7 @@ struct Args {
     add: Option<String>,
     play: Option<u32>,
     bench_zap: Option<u32>,
+    bench_startup: bool,
     fps: bool,
 }
 
@@ -43,6 +44,7 @@ fn parse_args(args: impl Iterator<Item = std::ffi::OsString>) -> Result<Args, St
             }
             Some("--verbose") => parsed.verbose = true,
             Some("--fps") => parsed.fps = true,
+            Some("--bench-startup") => parsed.bench_startup = true,
             Some("--bench-zap") => {
                 let number = args.next_if(|a| a.to_str().is_some_and(|a| !a.starts_with("--")));
                 parsed.bench_zap = Some(match number {
@@ -65,7 +67,7 @@ fn parse_args(args: impl Iterator<Item = std::ffi::OsString>) -> Result<Args, St
                 let screen = args.next().ok_or("--screen needs playlists or settings")?;
                 parsed.screen = Some(screen.to_string_lossy().into_owned());
             }
-            Some("--add") if cfg!(debug_assertions) => {
+            Some("--add") => {
                 let url = args.next().ok_or("--add needs a playlist URL")?;
                 parsed.add = Some(url.to_string_lossy().into_owned());
             }
@@ -128,7 +130,7 @@ fn start(dirs: &platform::Dirs, args: Args) -> Result<(), String> {
         Arc::new(app::SystemClock),
     );
     if let Some(url) = &args.add {
-        // Debug builds only: add a playlist before the window opens (validation scripts).
+        // Add a playlist before the window opens (validation and benchmark scripts).
         let source = tolocha_core::model::PlaylistSource::from_url(
             tolocha_core::redact::SecretUrl::new(url.as_str()),
         );
@@ -161,6 +163,7 @@ fn start(dirs: &platform::Dirs, args: Args) -> Result<(), String> {
             screen: args.screen,
             play: args.play,
             bench_zap: args.bench_zap,
+            bench_startup: args.bench_startup,
             fps: args.fps,
         },
         playback_engine(),
