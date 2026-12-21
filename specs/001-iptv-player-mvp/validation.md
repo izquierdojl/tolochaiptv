@@ -16,7 +16,7 @@ Build release en Linux x86_64 (Debian, Mesa 25.0.7), 50.000 canales, `--bench-st
 - Con un solo canal: 173 MB de RSS y unos 47 MB propios; unos 70 MB son `libLLVM` y `libgallium`.
 - El snapshot de 50.000 canales ocupa 24 MB vivos y el índice de búsqueda 6 MB.
 - La medida en 1080p es el máximo muestreado durante `--bench-zap` entre dos canales.
-- Sin medir en Android.
+- Sin medir en Android (ver más abajo).
 
 El paso de CI falla si el arranque supera 1 s, si la memoria propia en reposo supera 180 MB o si
 arranque o memoria empeoran más de un 10 %.
@@ -36,3 +36,20 @@ El workflow de release, lanzado a mano sobre `790cbce`, genera los cinco paquete
 - Sin probar: ejecutar el Flatpak (incluidos los códecs H.264/HEVC), reproducir en Windows y en
   Fedora, y el borrador de release, que solo se crea con un tag `v*`.
 - T117 sigue abierta: faltan el APK y el AAB de Android.
+
+## APK de depuración (T038, T039, 2026-12-21)
+
+`platform/android/scripts/build-libmpv.sh` compila libmpv y FFmpeg con los buildscripts de
+mpv-android (todo fijado) y `build-apk.sh` genera el APK con cargo-ndk y Gradle. Probado en el
+emulador `Medium_Phone` (x86_64, Android 37, teclado y táctil) con NDK r30:
+
+- Instala, arranca, muestra la bienvenida, importa una lista por URL (HTTP en claro) y agrupa los
+  canales.
+- Reproduce una emisión MPEG-TS de 720p con `mediacodec-copy`; primer fotograma a los 1,7 s.
+- Un `adb input tap` demasiado breve no activa las filas; una pulsación de 120 ms sí (un dedo
+  real pulsa más tiempo).
+- Sin probar: arm64-v8a y armeabi-v7a en dispositivo, mando de televisión, decodificación por
+  hardware real (el emulador usa software), memoria y rendimiento en una caja Android TV.
+- Pendiente: importar ficheros con SAF (T055), almacén de claves del sistema, correspondencia de
+  teclas del mando (T037) y firmar una versión de lanzamiento (T117 solo adjunta el APK de
+  depuración).

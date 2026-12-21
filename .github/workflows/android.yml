@@ -1,24 +1,30 @@
 name: Android
 
+# Builds the debug APK: libmpv and FFmpeg for three ABIs (cached), the Rust library with
+# cargo-ndk and the Gradle project. The release workflow calls it to attach the APK.
 on:
   push:
     branches: [main]
   pull_request:
+  workflow_call:
+
+env:
+  CARGO_TERM_COLOR: always
 
 jobs:
   build:
-    name: Android (cargo-ndk + Gradle)
+    name: Android APK (cargo-ndk + Gradle)
     runs-on: ubuntu-latest
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: "17"
+          java-version: "21"
       - uses: android-actions/setup-android@v3
         with:
-          # The legacy "tools" package no longer exists in current cmdline-tools.
-          packages: platform-tools
+          packages: platform-tools platforms;android-36 build-tools;36.0.0
       - uses: nttld/setup-ndk@v1
         id: ndk
         with:
@@ -27,23 +33,30 @@ jobs:
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-ndk
+      # Only the libraries are cached: they take most of the time and change with the script.
       - name: Cache libmpv
-        if: hashFiles('platform/android/scripts/build-libmpv.sh') != ''
+        id: libmpv
         uses: actions/cache@v4
         with:
-          path: platform/android/libmpv
-          key: libmpv-${{ hashFiles('platform/android/scripts/build-libmpv.sh') }}
-      - name: Build libmpv (mpv-android buildscripts, research.md R-14)
-        if: hashFiles('platform/android/scripts/build-libmpv.sh') != ''
+          path: platform/android/libmpv/jniLibs
+          key: libmpv-${{ hashFiles('platform/android/scripts/build-libmpv.sh') }}-r30
+      - name: Build libmpv and FFmpeg (mpv-android buildscripts, research.md R-14)
+        if: steps.libmpv.outputs.cache-hit != 'true'
         env:
           ANDROID_NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
-        run: platform/android/scripts/build-libmpv.sh
-      - name: Build Rust library for all ABIs
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends nasm gperf python3-venv autoconf \
+            automake libtool pkg-config ninja-build
+          platform/android/scripts/build-libmpv.sh
+      - name: Build the APK
         env:
           ANDROID_NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
-        run: >
-          cargo ndk -t arm64-v8a -t armeabi-v7a -t x86_64 --platform 26
-          build -p tolocha-core -p tolocha-store
-      - name: Gradle assembleDebug
-        if: hashFiles('platform/android/gradlew') != ''
-        run: platform/android/gradlew -p platform/android assembleDebug
+        run: |
+          platform/android/scripts/build-apk.sh
+          cp platform/android/app/build/outputs/apk/debug/app-debug.apk TolochaIPTV-debug.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apk
+          path: TolochaIPTV-debug.apk
+          if-no-files-found: error

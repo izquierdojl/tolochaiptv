@@ -6,7 +6,7 @@ ratón, teclado, pantalla táctil o mando a distancia.
 TolochaIPTV es solo un reproductor: **no incluye, sugiere ni distribuye canales ni listas**.
 
 > **En desarrollo.** Todavía no hay ninguna versión publicada. Funciona en Linux; la versión para
-> Android TV está pendiente.
+> Android: hay un APK de depuración en cada release (sin importar ficheros ni mando todavía).
 
 ## Qué hace
 

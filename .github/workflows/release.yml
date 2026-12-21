@@ -140,10 +140,14 @@ jobs:
           path: target/windows/*.msi
           if-no-files-found: error
 
+  android:
+    name: Android debug APK
+    uses: ./.github/workflows/android.yml
+
   draft:
     name: Draft release
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [appimage, flatpak, deb, rpm, windows]
+    needs: [appimage, flatpak, deb, rpm, windows, android]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -161,11 +165,13 @@ jobs:
           TolochaIPTV $TAG.
 
           **Source code (GPL-3.0-or-later).** The source of this version is attached to this
-          release. The AppImage, the Flatpak and the Windows installer include mpv and FFmpeg,
+          release. The AppImage, the Flatpak, the Windows installer and the Android APK include mpv and FFmpeg,
           under the GPL and LGPL; their license texts are inside, and their source is available
           from
           https://github.com/mpv-player/mpv, https://ffmpeg.org and Debian
           (https://sources.debian.org), and on request by opening an issue.
+
+          The Android APK is a debug build (signed with a debug key), for trying the app.
           NOTES
           gh release create "$TAG" packages/* --repo "$GITHUB_REPOSITORY" --draft \
             --verify-tag --title "TolochaIPTV $TAG" --notes-file notes.md
