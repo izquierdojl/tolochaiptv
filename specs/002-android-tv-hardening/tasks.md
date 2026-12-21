@@ -131,7 +131,7 @@ agente prepara el código, los guiones y el informe, y las marca cuando hay resu
 - [X] T034 [P] [US4] Update `.github/workflows/release.yml` to pass the secrets to the Android job, attach `TolochaIPTV-<versión>.apk`, and publish the certificate fingerprint (`apksigner verify --print-certs`) in the release notes (depends on T033)
 - [X] T035 [P] [US4] Create `docs/android.md`: 64-bit only (ARM 64-bit and x86_64) and how to check it with `adb shell getprop ro.product.cpu.abilist`, installation of the APK, going from debug to release (uninstall and reinstall, data lost), the 0.1.0 key note, TLS roots updated with each release (R-22), and a link from `docs/uso.md` (FR-013, SC-009)
 - [X] T036 [US4] Verify locally with a test keystore: `build-apk.sh --release` signed, `apksigner verify --print-certs`, install clean and then an update with a higher version keeps lists and settings; check that no log line contains passwords or the keystore (SC-008) (depends on T032)
-- [ ] T037 [US4] With the four secrets created by the user, run the release workflow and the PR workflow, confirm the signed APK and the green debug build, and review the job logs for key material (SC-008) (depends on T033, T034; el usuario crea los secretos)
+- [X] T037 [US4] With the four secrets created by the user, run the release workflow and the PR workflow, confirm the signed APK and the green debug build, and review the job logs for key material (SC-008) (depends on T033, T034; el usuario crea los secretos)
 
 **Checkpoint**: APK firmado publicable.
 
