@@ -404,3 +404,9 @@ Task: "Define PlayerEngine and FakeEngine in crates/tolocha-player/src/lib.rs"
 El MVP se cierra con la versión 0.1.0 (pre-release, 2026-12-21) implementada. Lo que exige
 hardware real o una clave de firma pasa a `specs/002-android-tv-hardening`: T012 (S-2), T013 (S-3),
 T120, la descarga HTTPS y el almacén de claves en Android, la firma de la versión (el AAB queda fuera). ARM de 32 bits se descarta.
+
+**Estado en la especificación 002** (2026-12-21): el almacén de claves de Android, la verificación de
+HTTPS (rechazo explícito de certificados no válidos) y la firma del APK de lanzamiento (parte de T014
+y T117) están hechos y verificados en el emulador. T012 (S-2) tiene ya el código para medirlo
+(`--video-sync`, `--display-fps`) y T013 (S-3) y T120 esperan las medidas en la caja y las cuatro
+plataformas; se siguen en `specs/002-android-tv-hardening/tasks.md`.

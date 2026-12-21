@@ -174,9 +174,9 @@ agente prepara el código, los guiones y el informe, y las marca cuando hay resu
 
 - [ ] T047 [P] Run `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace` and `cargo deny check`, and `cargo ndk … clippy` for `aarch64-linux-android` and `x86_64-linux-android`
 - [X] T048 [P] Update `CHANGELOG.md` (Unreleased: Android Keystore, secrets migration, certificate errors, `--mem`, `--video-sync`, logcat, release signing, 64-bit only) and `docs/uso.md` with the diagnostic options; note the diagnostic option names are stable within a minor version
-- [ ] T049 [P] Update `specs/001-iptv-player-mvp/tasks.md` marking T012, T013, T120 and the HTTPS, keystore and signed-package parts of T014 and T117 as carried over and completed by 002
+- [X] T049 [P] Update `specs/001-iptv-player-mvp/tasks.md` marking T012, T013, T120 and the HTTPS, keystore and signed-package parts of T014 and T117 as carried over and completed by 002
 - [ ] T050 Check the closing criteria of quickstart.md: reports for the box and the four platforms, memory below the constitution limits, signed APK published and verified, R-27 decided; open issues remain for non-blocking misses (depends on T014, T037, T042, T046)
-- [ ] T051 Check privacy (FR-018, FR-019): `validation.md` and logs contain no playlist URLs or credentials, and no telemetry or connections not started by the user were added
+- [X] T051 Check privacy (FR-018, FR-019): `validation.md` and logs contain no playlist URLs or credentials, and no telemetry or connections not started by the user were added
 
 ---
 
