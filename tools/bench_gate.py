@@ -38,8 +38,9 @@ def compare(name, base, head, unit):
 
 def criterion(base_path, head_path):
     base, head = criterion_results(base_path), criterion_results(head_path)
-    if not head:
-        sys.exit("no benchmark results in " + head_path)
+    for path, results in ((base_path, base), (head_path, head)):
+        if not results:
+            sys.exit("no benchmark results in " + path)
     ok = True
     for name, value in head.items():
         if name in base:

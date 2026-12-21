@@ -24,8 +24,11 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       # Base and head run one after the other on the same machine: results of other runs are
       # not comparable, the hosted runners differ by more than the limit (research.md R-13).
+      # A partial target/criterion restored by rust-cache makes Criterion print load errors
+      # into the bencher output, so it is removed before each run.
       - name: Benchmark the base
         run: |
+          rm -rf target/criterion
           git worktree add ../base "$BASE_SHA"
           (cd ../base && CARGO_TARGET_DIR="$GITHUB_WORKSPACE/target" \
             cargo bench -p tolocha-core -p tolocha-store -- --output-format bencher) | tee base.txt
