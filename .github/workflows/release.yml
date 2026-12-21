@@ -59,10 +59,91 @@ jobs:
           path: TolochaIPTV-x86_64.flatpak
           if-no-files-found: error
 
+  deb:
+    name: Debian package (x86_64)
+    runs-on: ubuntu-latest
+    container: debian:trixie
+    steps:
+      - name: System dependencies
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            ca-certificates curl git build-essential pkg-config clang cmake dpkg-dev \
+            libmpv-dev libfontconfig1-dev libxkbcommon-dev libdbus-1-dev \
+            libwayland-dev libegl-dev libgl-dev
+      - uses: actions/checkout@v4
+      - name: Rust toolchain (from rust-toolchain.toml)
+        run: |
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain none
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+      - uses: Swatinem/rust-cache@v2
+      - run: platform/linux/deb/build.sh
+      - name: Install it and start it
+        run: |
+          apt-get install -y --no-install-recommends ./target/deb/*.deb
+          tolochaiptv --help 2>&1 | grep Usage
+      - uses: actions/upload-artifact@v4
+        with:
+          name: deb
+          path: target/deb/*.deb
+          if-no-files-found: error
+
+  rpm:
+    name: RPM package (Fedora, x86_64)
+    runs-on: ubuntu-latest
+    container: fedora:43
+    steps:
+      - name: System dependencies
+        run: |
+          dnf install -y git tar gzip curl gcc gcc-c++ clang cmake pkgconf-pkg-config rpm-build \
+            mpv-devel fontconfig-devel libxkbcommon-devel dbus-devel wayland-devel \
+            libglvnd-devel
+      - uses: actions/checkout@v4
+      - name: Rust toolchain (from rust-toolchain.toml)
+        run: |
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain none
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+      - uses: Swatinem/rust-cache@v2
+      - run: platform/linux/rpm/build.sh
+      - name: Install it and start it
+        run: |
+          dnf install -y target/rpm/RPMS/*/*.rpm
+          tolochaiptv --help 2>&1 | grep Usage
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rpm
+          path: target/rpm/RPMS/*/*.rpm
+          if-no-files-found: error
+
+  windows:
+    name: Windows installer (MSI, x86_64)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+      - uses: ilammy/msvc-dev-cmd@v1
+      - run: ./platform/windows/build.ps1
+        shell: pwsh
+      - name: Install it and start it
+        shell: pwsh
+        run: |
+          $msi = (Get-Item target\windows\*.msi).FullName
+          $p = Start-Process msiexec -ArgumentList '/i', "`"$msi`"", '/qn' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "msiexec failed with $($p.ExitCode)" }
+          $exe = "$env:ProgramFiles\TolochaIPTV\tolochaiptv.exe"
+          $err = "$env:RUNNER_TEMP\usage.txt"
+          Start-Process $exe -ArgumentList '--help' -Wait -RedirectStandardError $err
+          if (-not (Select-String -Quiet 'Usage' $err)) { throw 'the installed program did not start' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: msi
+          path: target/windows/*.msi
+          if-no-files-found: error
+
   draft:
     name: Draft release
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [appimage, flatpak]
+    needs: [appimage, flatpak, deb, rpm, windows]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -80,8 +161,9 @@ jobs:
           TolochaIPTV $TAG.
 
           **Source code (GPL-3.0-or-later).** The source of this version is attached to this
-          release. The packages include mpv and FFmpeg, under the GPL and LGPL; their license
-          texts are inside the AppImage (usr/share/doc), their source is available from
+          release. The AppImage, the Flatpak and the Windows installer include mpv and FFmpeg,
+          under the GPL and LGPL; their license texts are inside, and their source is available
+          from
           https://github.com/mpv-player/mpv, https://ffmpeg.org and Debian
           (https://sources.debian.org), and on request by opening an issue.
           NOTES

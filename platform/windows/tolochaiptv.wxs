@@ -1,0 +1,38 @@
+<!-- MSI installer of TolochaIPTV (WiX 5). Built by .github/workflows/release.yml. -->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
+  <Package Name="TolochaIPTV" Manufacturer="izquierdojl" Version="$(Version)"
+           UpgradeCode="6d1f3a52-8c0b-4b8e-9a57-2f4c1d9e7b30" Scope="perMachine">
+    <MajorUpgrade DowngradeErrorMessage="A newer version of TolochaIPTV is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+
+    <Icon Id="app.ico" SourceFile="$(Root)\platform\windows\tolochaiptv.ico" />
+    <Property Id="ARPPRODUCTICON" Value="app.ico" />
+
+    <ui:WixUI Id="WixUI_InstallDir" InstallDirectory="INSTALLFOLDER" />
+    <WixVariable Id="WixUILicenseRtf" Value="$(Dist)\license.rtf" />
+
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="TolochaIPTV" />
+    </StandardDirectory>
+    <StandardDirectory Id="ProgramMenuFolder" />
+
+    <Feature Id="Main">
+      <Component Directory="INSTALLFOLDER">
+        <File Source="$(Dist)\tolochaiptv.exe">
+          <Shortcut Id="StartMenu" Directory="ProgramMenuFolder" Name="TolochaIPTV"
+                    Icon="app.ico" Advertise="yes" WorkingDirectory="INSTALLFOLDER" />
+        </File>
+      </Component>
+      <Component Directory="INSTALLFOLDER">
+        <File Source="$(Dist)\libmpv-2.dll" />
+      </Component>
+      <Component Directory="INSTALLFOLDER">
+        <File Source="$(Dist)\LICENSE.txt" />
+      </Component>
+      <Component Directory="INSTALLFOLDER">
+        <File Source="$(Dist)\LICENSE-libmpv.txt" />
+      </Component>
+    </Feature>
+  </Package>
+</Wix>

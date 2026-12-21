@@ -33,6 +33,10 @@ cargo run --release -p tolocha-app
 
 El programa compilado queda en `target/release/tolochaiptv`.
 
+Las recetas de los paquetes (AppImage, Flatpak, `.deb`, `.rpm` y `.msi`) están en
+[`platform/`](platform/). En Fedora, el `libmpv` de los repositorios oficiales no trae todos los
+códecs; para H.264 y HEVC hace falta FFmpeg de RPM Fusion.
+
 ## Uso
 
 Al abrirlo por primera vez, pulsa **Añadir lista** e indica la dirección o el archivo. El manejo

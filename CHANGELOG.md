@@ -20,6 +20,7 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 - Manejo completo con ratón, teclado, táctil y cruceta.
 - Credenciales en el almacén seguro del sistema y fuera de los registros.
 - Modos de diagnóstico `--fps`, `--bench-startup` y `--bench-zap`.
+- Recetas de AppImage, Flatpak, `.deb`, `.rpm` e instalador `.msi` para Windows.
 - Workspace de Cargo con los crates `tolocha-core`, `tolocha-store`, `tolocha-net`,
   `tolocha-player`, `tolocha-ui` y `tolocha-app`.
 - Configuración de CI: formato, clippy, cargo-deny, tests, cobertura, fuzzing y benchmarks.

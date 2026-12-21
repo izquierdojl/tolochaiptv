@@ -1,5 +1,7 @@
 //! TolochaIPTV application: platform entry points and dependency wiring.
 #![forbid(unsafe_code)]
+// No console window behind the app in Windows release builds.
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod app;
 mod diagnostics;
@@ -171,7 +173,6 @@ fn start(dirs: &platform::Dirs, args: Args) -> Result<(), String> {
 }
 
 /// The libmpv engine and its video surface; without it the app still browses (FR-021).
-#[cfg(not(target_os = "windows"))]
 fn playback_engine() -> Option<app::Engine> {
     use tolocha_player::mpv::MpvEngine;
     match MpvEngine::new() {
@@ -187,9 +188,4 @@ fn playback_engine() -> Option<app::Engine> {
             None
         }
     }
-}
-
-#[cfg(target_os = "windows")]
-fn playback_engine() -> Option<app::Engine> {
-    None
 }
