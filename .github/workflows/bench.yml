@@ -1,9 +1,14 @@
 name: Benchmarks
 
+# Heavy: only for what is about to reach main.
 on:
   pull_request:
-  push:
     branches: [main]
+
+# A newer push to the same branch or pull request makes the running one pointless.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read

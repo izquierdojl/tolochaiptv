@@ -2,11 +2,16 @@ name: Android
 
 # Builds the debug APK: libmpv and FFmpeg for arm64-v8a and x86_64 (cached), the Rust library with
 # cargo-ndk and the Gradle project. The release workflow calls it to attach the APK.
+# Heavy: only for what is about to reach main, and for the release.
 on:
-  push:
-    branches: [main]
   pull_request:
+    branches: [main]
   workflow_call:
+
+# A newer push to the same branch or pull request makes the running one pointless.
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
 
 env:
   CARGO_TERM_COLOR: always

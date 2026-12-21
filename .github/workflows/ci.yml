@@ -1,9 +1,16 @@
 name: CI
 
+# Day to day work goes to dev; main only receives dev through a pull request, which is where the
+# heavier workflows (benchmarks, fuzzing, Android) run.
 on:
   push:
-    branches: [main]
+    branches: [dev]
   pull_request:
+
+# A newer push to the same branch or pull request makes the running one pointless.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 env:
   CARGO_TERM_COLOR: always
