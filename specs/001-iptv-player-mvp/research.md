@@ -347,7 +347,7 @@ confirmar con un prototipo en la primera fase de implementación antes de constr
 - **S-2 (`display-resample`) y S-3 (`hwdec` y memoria en la caja de 2 GB)**: sin hacer. Necesitan una
   pantalla real y la caja Android TV; pasan a la especificación 002.
 - **ABIs**: Skia no publica binarios para ARM de 32 bits, así que el APK solo lleva `arm64-v8a` y
-  `x86_64`.
+  `x86_64`. Por decisión del usuario (2026-12-21) ARM de 32 bits se descarta.
 
 ## Decisiones que se apartan de la descripción técnica aportada
 

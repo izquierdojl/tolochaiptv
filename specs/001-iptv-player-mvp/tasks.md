@@ -293,7 +293,7 @@ errores claros, volver sin perder la posición y logos en caché.
 - [X] T114 Add diagnostic mode `--bench-startup` (time to channel list visible, RSS at idle; JSON output) in `crates/tolocha-app/src/diagnostics.rs`, add a step to `.github/workflows/bench.yml` that runs it 10× under `xvfb-run` with the 50k fixture on base and PR and fails if the median exceeds the budgets (1 s, 180 MB private) or 110 % of base, and profile private memory to stay < 180 MB idle / < 250 MB 1080p (SC-002, SC-007; constitution I)
 - [X] T115 [P] Create Flatpak manifest `platform/linux/flatpak/io.github.izquierdojl.TolochaIPTV.yml` (freedesktop 25.08, `codecs-extra`, mpv/libplacebo/libass modules, `--device=dri`), `.desktop` and metainfo (research.md R-15)
 - [X] T116 [P] Create AppImage recipe `platform/linux/appimage/build.sh` bundling libmpv/FFmpeg and excluding GL/EGL/VA/NVIDIA libraries
-- [X] T117 [P] Create release workflow `.github/workflows/release.yml` (AppImage, Flatpak bundle, APK/AAB for three ABIs, Windows zip best-effort, GPL source offer and license texts of mpv/FFmpeg). **Done** with: AppImage, Flatpak, deb, rpm, msi and a debug APK for `arm64-v8a` and `x86_64`. **Moved to specification 002**: AAB, release signing and `armeabi-v7a`
+- [X] T117 [P] Create release workflow `.github/workflows/release.yml` (AppImage, Flatpak bundle, APK/AAB for three ABIs, Windows zip best-effort, GPL source offer and license texts of mpv/FFmpeg). **Done** with: AppImage, Flatpak, deb, rpm, msi and a debug APK for `arm64-v8a` and `x86_64`. **Moved to specification 002**: release signing (the AAB is out of scope: only the APK is published on GitHub). `armeabi-v7a` (32-bit) is dropped by decision of the user
 - [X] T118 [P] Write user documentation `README.md` (Spanish; install, usage, keyboard/remote shortcuts, privacy, license GPLv3) and `docs/uso.md`
 - [X] T119 Update `CHANGELOG.md` with the 0.1.0 entry and set workspace version `0.1.0` in `Cargo.toml`
 - (trasladada a la especificación 002) T120 Run quickstart.md validation (sections 1–5) on Linux X11, Linux Wayland and the Android TV reference box; record results and the input parity matrix in `specs/001-iptv-player-mvp/validation.md`
@@ -403,4 +403,4 @@ Task: "Define PlayerEngine and FakeEngine in crates/tolocha-player/src/lib.rs"
 
 El MVP se cierra con la versión 0.1.0 (pre-release, 2026-12-21) implementada. Lo que exige
 hardware real o una clave de firma pasa a `specs/002-android-tv-hardening`: T012 (S-2), T013 (S-3),
-T120, la descarga HTTPS y el almacén de claves en Android, el AAB firmado y `armeabi-v7a`.
+T120, la descarga HTTPS y el almacén de claves en Android, la firma de la versión (el AAB queda fuera). ARM de 32 bits se descarta.

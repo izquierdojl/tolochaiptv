@@ -10,13 +10,27 @@
 del MVP 001, versión 0.1.0 ya publicada como pre-release). Objetivo: que la app Android sea
 fiable en una caja Android TV real y que lo ya publicado esté validado: medidas en la caja de 2 GB
 con mando, sincronización del vídeo con la pantalla, almacén de claves seguro en Android, listas
-por HTTPS, versión de lanzamiento firmada (y ARM de 32 bits si es viable) y validación de la guía
+por HTTPS, versión de lanzamiento firmada y validación de la guía
 rápida del MVP en Linux X11, Linux Wayland, Windows y la caja Android TV."
 
 Esta especificación recoge lo que el MVP (001) dejó trasladado: T012, T013 y T120, la parte de T014
-sobre HTTPS y almacén de claves, y la parte de T117 sobre el paquete firmado y las ABIs. Los
+sobre HTTPS y almacén de claves, y la parte de T117 sobre el paquete firmado. Los
 fallos o necesidades que aparezcan al probar la 0.1.0 se añadirán aquí o en especificaciones
 nuevas.
+
+## Clarifications
+
+### Session 2026-12-21
+
+- Q: ¿La caja de referencia es de 64 o de 32 bits, y se soporta ARM de 32 bits? → A: Android se
+  soporta solo en 64 bits (ARM de 64 bits y x86_64); ARM de 32 bits queda descartado, no aplazado.
+- Q: ¿Dónde se publica la aplicación de Android? → A: Solo como APK firmado en las releases de
+  GitHub; el AAB y Google Play quedan fuera de esta especificación.
+- Q: ¿Qué hace la aplicación ante un certificado HTTPS que el sistema no reconoce? → A: Lo rechaza
+  siempre y explica el motivo; no hay excepciones por lista ni ajuste global.
+- Q: Si la caja no alcanza un objetivo de rendimiento o memoria, ¿se detiene la versión? → A: Solo
+  bloquean los límites de memoria de la constitución; el resto de objetivos se registra con la
+  medida real y se abre una incidencia.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -98,8 +112,8 @@ HTTPS.
 1. **Given** una lista en un servidor HTTPS con certificado válido, **When** se añade en Android,
    **Then** se descarga y sus canales aparecen.
 2. **Given** un servidor con certificado caducado, autofirmado o de nombre incorrecto, **When** se
-   añade la lista, **Then** se muestra un mensaje que distingue el problema del certificado de un
-   fallo de red, y no se descarga nada.
+   añade la lista, **Then** se muestra un mensaje que explica el problema del certificado y lo
+   distingue de un fallo de red, no se descarga nada y no se ofrece continuar de todos modos.
 3. **Given** una lista que redirige de HTTP a HTTPS, **When** se añade, **Then** se sigue la
    redirección y se descarga igual.
 
@@ -108,9 +122,8 @@ HTTPS.
 ### User Story 4 - Versión de lanzamiento firmada para Android (Priority: P2)
 
 Quien mantiene el proyecto publica un paquete de Android firmado con su clave, instalable en
-cualquier dispositivo y actualizable sobre sí mismo en versiones futuras. La clave nunca está en
-el repositorio ni aparece en los registros de la integración continua. Si es viable, el paquete
-también sirve para dispositivos de 32 bits.
+cualquier dispositivo de 64 bits y actualizable sobre sí mismo en versiones futuras. La clave nunca
+está en el repositorio ni aparece en los registros de la integración continua.
 
 **Why this priority**: El APK de depuración de la 0.1.0 es válido para probar pero no para
 distribuir: está firmado con una clave de depuración y las actualizaciones futuras no podrían
@@ -129,9 +142,8 @@ firmado con la misma clave se instala encima conservando los datos.
 3. **Given** una ejecución sin acceso a la clave (por ejemplo, una contribución de un tercero),
    **When** se construye, **Then** se genera un paquete de depuración y la ejecución no falla ni
    revela nada de la clave.
-4. **Given** el estudio de viabilidad de 32 bits, **When** termina, **Then** queda registrada la
-   decisión (soportado o descartado) con su motivo, y si se soporta, el paquete funciona en un
-   dispositivo de 32 bits.
+4. **Given** un dispositivo de 32 bits, **When** se intenta instalar el paquete, **Then** la
+   documentación de instalación ya ha advertido de que Android requiere 64 bits.
 
 ---
 
@@ -191,9 +203,12 @@ segundo en pantallas a 50 y 60 Hz, con y sin la adaptación, y comparar los salt
   migración se interrumpa a medias (no se pierden credenciales ni se quedan duplicadas en claro).
 - El usuario borra los datos de la aplicación o desinstala: las credenciales del almacén seguro no
   deben sobrevivir como residuos accesibles.
-- Un servidor con certificado emitido por una autoridad privada (por ejemplo, de una red
-  doméstica): hoy no se acepta; debe quedar claro al usuario qué ocurre.
+- Un servidor con certificado autofirmado o emitido por una autoridad privada (por ejemplo, de una
+  red doméstica): no se acepta nunca; el mensaje debe explicar el motivo y que la aplicación no
+  ofrece excepciones.
 - Servidores que solo admiten versiones antiguas de HTTPS.
+- Un dispositivo Android de 32 bits (algunas cajas lo son aunque su procesador sea de 64 bits): no
+  puede instalar el paquete; la documentación lo advierte antes de instalar.
 - Un paquete firmado con una clave distinta de la de una instalación previa no puede instalarse
   encima; debe documentarse cómo pasar de depuración a lanzamiento (desinstalar y volver a
   instalar).
@@ -220,6 +235,9 @@ segundo en pantallas a 50 y 60 Hz, con y sin la adaptación, y comparar los salt
   pantalla negra.
 - **FR-005**: Los resultados de cada medida MUST quedar registrados con el modelo de la caja, la
   versión de Android y la versión de la aplicación.
+- **FR-005b**: Cuando una medida no alcance su objetivo, MUST registrarse el valor real y abrirse
+  una incidencia. Solo incumplir los límites de memoria de la constitución impide dar por terminada
+  esta especificación y publicar una versión que declare Android TV validado.
 
 **Credenciales y redes en Android**
 
@@ -233,8 +251,9 @@ segundo en pantallas a 50 y 60 Hz, con y sin la adaptación, y comparar los salt
   usuario y MUST NOT guardar credenciales en claro sin avisar.
 - **FR-009**: En Android, la descarga de listas por HTTPS MUST funcionar con certificados válidos
   de autoridades públicas y seguir redirecciones de HTTP a HTTPS.
-- **FR-010**: Ante un certificado inválido, la aplicación MUST mostrar un mensaje que lo
-  distinga de un fallo de red y MUST NOT descargar la lista.
+- **FR-010**: Ante un certificado inválido, autofirmado o de una autoridad no reconocida por el
+  sistema, la aplicación MUST mostrar un mensaje que explique el motivo y lo distinga de un fallo
+  de red, MUST NOT descargar la lista y MUST NOT ofrecer excepciones por lista ni ajuste global.
 
 **Distribución**
 
@@ -244,9 +263,8 @@ segundo en pantallas a 50 y 60 Hz, con y sin la adaptación, y comparar los salt
 - **FR-012**: La clave de firma y sus contraseñas MUST NOT estar en el repositorio ni aparecer en
   los registros de la integración continua; sin acceso a ellas, la construcción MUST generar un
   paquete de depuración y terminar con éxito.
-- **FR-013**: Se MUST decidir y documentar si se soporta ARM de 32 bits en Android y, si se
-  soporta, el paquete MUST funcionar en un dispositivo de 32 bits con las mismas pruebas de la
-  historia 1 que le correspondan.
+- **FR-013**: La documentación de instalación MUST indicar que Android se soporta solo en
+  dispositivos de 64 bits (ARM de 64 bits y x86_64) y cómo comprobar la arquitectura de la caja.
 
 **Validación multiplataforma**
 
@@ -291,12 +309,14 @@ segundo en pantallas a 50 y 60 Hz, con y sin la adaptación, y comparar los salt
   reproduce 30 minutos sin saltos perceptibles, y los que la caja no decodifica por hardware
   quedan listados con su comportamiento (reproducen por otra vía o muestran un mensaje).
 - **SC-002**: En la caja, la memoria propia de la aplicación se mantiene por debajo de 180 MB en
-  reposo y de 250 MB reproduciendo 1080p, como exige la constitución, o se registra la
-  desviación con su causa.
+  reposo y de 250 MB reproduciendo 1080p, como exige la constitución. Este es el único criterio
+  de rendimiento que bloquea la publicación de una versión que declare Android TV validado.
 - **SC-003**: En la caja, el cambio de canal muestra imagen en menos de 1,5 s en el 95 % de los
-  cambios con la red estable, y la lista de grupos de 50.000 canales aparece en menos de 1 s.
+  cambios con la red estable, y la lista de grupos de 50.000 canales aparece en menos de 1 s; si
+  no, se registra la medida real y se abre una incidencia (no bloquea).
 - **SC-004**: En la caja, el desplazamiento con el mando por una lista de 50.000 canales se
-  mantiene a 60 fotogramas por segundo, o se registra la medida real.
+  mantiene a 60 fotogramas por segundo; si no, se registra la medida real y se abre una
+  incidencia (no bloquea).
 - **SC-005**: Tras guardar una lista con credenciales en Android, el 0 % de las credenciales
   aparece en claro en el almacenamiento de la aplicación y en los registros.
 - **SC-006**: El 100 % de las listas con credenciales creadas con la versión 0.1.0 siguen
@@ -307,8 +327,8 @@ segundo en pantallas a 50 y 60 Hz, con y sin la adaptación, y comparar los salt
 - **SC-008**: Un paquete de lanzamiento firmado se instala en un dispositivo limpio y se
   actualiza sobre sí mismo conservando datos, y el 0 % de los registros de la integración
   continua contiene material de la clave.
-- **SC-009**: Existe una decisión documentada sobre ARM de 32 bits (soportado o descartado, con
-  motivo) antes de cerrar esta especificación.
+- **SC-009**: La documentación de instalación indica el requisito de 64 bits y cómo comprobarlo,
+  y el 0 % de los paquetes publicados promete soporte para 32 bits.
 - **SC-010**: Las secciones 1 a 5 de la guía rápida tienen resultado anotado en las cuatro
   plataformas (Linux X11, Linux Wayland, Windows y caja Android TV) y la tabla de paridad de
   entrada tiene el 100 % de las celdas comprobadas.
@@ -328,6 +348,8 @@ segundo en pantallas a 50 y 60 Hz, con y sin la adaptación, y comparar los salt
   SC-006 y SC-007 de la especificación 001) y la constitución; no se redefinen aquí.
 - Los fallos que se encuentren en la validación se corrigen en esta especificación si bloquean un
   criterio de éxito, o se abren como especificaciones nuevas si son funcionalidad nueva.
-- Los dispositivos de 32 bits se consideran fuera de alcance si el estudio concluye que no es
-  viable a un coste razonable.
+- Los dispositivos de 32 bits están fuera de alcance por decisión del usuario (2026-12-21); la
+  caja de referencia es de 64 bits.
 - El sistema de entrega es el actual (GitHub Releases) y se mantiene el flujo `dev` → `main`.
+- Solo se publica el APK firmado en GitHub; el paquete AAB, la ficha y la revisión de Google Play
+  están fuera de alcance y, si se decide, serían una especificación propia.

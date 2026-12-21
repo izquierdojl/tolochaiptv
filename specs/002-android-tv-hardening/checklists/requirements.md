@@ -36,5 +36,6 @@
   pantallas de 50 y 60 Hz, Windows, Wayland) y de la clave de firma.
 - Los objetivos numéricos se heredan de la especificación 001 y de la constitución 1.2.0, no se
   redefinen.
-- Sin marcas de aclaración: la viabilidad de ARM de 32 bits y la política de certificados
-  privados se resuelven en la planificación y están recogidas como supuestos y casos límite.
+- Sin marcas de aclaración: ARM de 32 bits se descartó en la sesión de clarificación del
+  2026-12-21; la política de certificados privados se resuelve en la planificación y está recogida
+  como caso límite.
