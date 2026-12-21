@@ -1,0 +1,139 @@
+//! No credential reaches the logs, the interface texts or the data directory outside the
+//! secret store (SC-011, FR-045, FR-046).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
+mod common;
+
+use std::path::Path;
+use std::sync::{Mutex, PoisonError};
+
+use common::{PLAYLIST, Run, temp_dir};
+use tolocha_core::library::NewPlaylist;
+use tolocha_core::model::PlaylistSource;
+use tolocha_core::ports::{CancelToken, FetchError, Store};
+use tolocha_core::redact::SecretUrl;
+use tolocha_core::testing::FakeResponse;
+use tolocha_ui::controllers::playlist_form::PlaylistForm;
+
+const USER: &str = "us3rname";
+const PASS: &str = "p4ssw0rd";
+const TOKEN: &str = "t0k3nvalue";
+
+static LOG: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+struct Capture;
+
+impl log::Log for Capture {
+    fn enabled(&self, _: &log::Metadata<'_>) -> bool {
+        true
+    }
+    fn log(&self, record: &log::Record<'_>) {
+        LOG.lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(record.args().to_string());
+    }
+    fn flush(&self) {}
+}
+
+fn url(path: &str) -> String {
+    format!("http://{USER}:{PASS}@tv.example/{path}?username={USER}&password={PASS}&token={TOKEN}")
+}
+
+#[track_caller]
+fn assert_clean(what: &str, text: &str) {
+    for secret in [USER, PASS, TOKEN] {
+        assert!(!text.contains(secret), "{what} shows a credential: {text}");
+    }
+}
+
+/// Every file of the data directory except the secret store itself.
+fn assert_files_clean(dir: &Path) {
+    for entry in std::fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        let name = path.file_name().unwrap().to_string_lossy().into_owned();
+        if path.is_dir() {
+            assert_files_clean(&path);
+        } else if !name.starts_with("secrets") {
+            let bytes = std::fs::read(&path).unwrap();
+            assert_clean(&name, &String::from_utf8_lossy(&bytes));
+        }
+    }
+}
+
+/// libmpv gets the full URL; whatever it makes the app log must not carry it.
+#[cfg(not(target_os = "windows"))]
+fn play_an_unreachable_stream() {
+    use std::time::Duration;
+    use tolocha_player::mpv::MpvEngine;
+    use tolocha_player::{EngineEvent, PlayRequest, PlayerEngine};
+
+    let mut engine = MpvEngine::headless().unwrap();
+    let events = engine.events();
+    engine
+        .play(PlayRequest {
+            url: SecretUrl::new(format!("http://{USER}:{PASS}@127.0.0.1:9/{TOKEN}.ts")),
+            protocol: tolocha_core::model::StreamProtocol::Http,
+            user_agent: None,
+            referrer: None,
+        })
+        .unwrap();
+    loop {
+        let event = events.recv_timeout(Duration::from_secs(10)).unwrap();
+        assert_clean("player event", &format!("{event:?}"));
+        if matches!(event, EngineEvent::Failed(_)) {
+            break;
+        }
+    }
+}
+
+#[test]
+fn credentials_appear_nowhere() {
+    log::set_logger(&Capture).unwrap();
+    log::set_max_level(log::LevelFilter::Trace);
+
+    let dir = temp_dir();
+    let run = Run::open(&dir, 1_000);
+    let list = url("list.m3u");
+    run.fetcher.respond(&list, FakeResponse::body(PLAYLIST));
+    let source = PlaylistSource::from_url(SecretUrl::new(list.as_str()));
+    let added = run
+        .library
+        .add(NewPlaylist::new(source), &CancelToken::new(), &mut |_| {})
+        .unwrap();
+
+    // The playlist row, what the manager and the form build from it.
+    let rows = run.store.playlists().unwrap();
+    assert_clean("playlist row", &format!("{rows:?}"));
+    let form = PlaylistForm::edit(&rows[0], Vec::new());
+    assert_clean("edit form", form.url());
+
+    // Failures: a refresh and a second add.
+    run.fetcher
+        .respond(&list, FakeResponse::Error(FetchError::HttpStatus(403)));
+    let failed = run
+        .library
+        .load(added.id, &CancelToken::new(), &mut |_| {})
+        .unwrap_err();
+    assert_clean("load error", &format!("{failed} {failed:?}"));
+    let other = url("missing.m3u");
+    run.fetcher
+        .respond(&other, FakeResponse::Error(FetchError::Unreachable));
+    let source = PlaylistSource::from_url(SecretUrl::new(other.as_str()));
+    let err = run
+        .library
+        .add(NewPlaylist::new(source), &CancelToken::new(), &mut |_| {})
+        .unwrap_err();
+    assert_clean("add error", &format!("{err} {err:?}"));
+    for request in run.fetcher.requests() {
+        assert_clean("request", &format!("{request:?}"));
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    play_an_unreachable_stream();
+
+    let log = LOG.lock().unwrap_or_else(PoisonError::into_inner);
+    for line in log.iter() {
+        assert_clean("log", line);
+    }
+    assert_files_clean(&dir);
+}

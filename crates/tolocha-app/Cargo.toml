@@ -24,6 +24,7 @@ tolocha-ui.workspace = true
 
 [dev-dependencies]
 tolocha-core = { workspace = true, features = ["testing"] }
+# For the scenarios in tests/, which drive the services without a window.
 
 [target.'cfg(any(target_os = "linux", target_os = "windows"))'.dependencies]
 rfd.workspace = true
