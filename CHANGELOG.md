@@ -7,7 +7,7 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 
 ## [Unreleased]
 
-## [0.1.0] - sin publicar
+## [0.1.0] - 2026-12-21
 
 ### Added
 
@@ -18,9 +18,13 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 - Logotipos de canal con caché en disco.
 - Ajustes de idioma (español e inglés), canal al arrancar y grupos ocultos.
 - Manejo completo con ratón, teclado, táctil y cruceta.
-- Credenciales en el almacén seguro del sistema y fuera de los registros.
+- APK de depuración para Android (ARM de 64 bits y x86_64): importa listas por URL o con el selector
+  de documentos, reproduce con decodificación por hardware cuando el dispositivo la ofrece y
+  entiende las teclas de canal, buscar e información del mando. No funciona en sistemas de 32 bits.
+- Credenciales en el almacén seguro del sistema (en Android, todavía en un fichero privado de la
+  app) y fuera de los registros.
 - Modos de diagnóstico `--fps`, `--bench-startup` y `--bench-zap`.
-- Recetas de AppImage, Flatpak, `.deb`, `.rpm` e instalador `.msi` para Windows.
+- Paquetes AppImage, Flatpak, `.deb`, `.rpm` e instalador `.msi` para Windows.
 - Workspace de Cargo con los crates `tolocha-core`, `tolocha-store`, `tolocha-net`,
   `tolocha-player`, `tolocha-ui` y `tolocha-app`.
 - Configuración de CI: formato, clippy, cargo-deny, tests, cobertura, fuzzing y benchmarks.
