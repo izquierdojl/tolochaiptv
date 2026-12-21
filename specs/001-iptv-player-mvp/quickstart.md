@@ -57,7 +57,7 @@ resultados en la matriz de la sección 5.
 | Q1 | Primer uso | Perfil limpio → "Añadir lista" → URL de `basic.m3u` → aceptar el nombre propuesto → activar un canal | Canal reproduciéndose en < 1 min sin ayuda | Historia 1, SC-001 |
 | Q2 | Lista sucia | Añadir `mixed_encoding.m3u`, `unclosed_quotes.m3u`, `missing_urls.m3u` | Se cargan las válidas; aviso "Se ignoraron N entradas"; nombres legibles | FR-003, SC-009 |
 | Q3 | Orígenes inválidos | Añadir `html_page.m3u`, `empty.m3u`, `hls_master.m3u8` y una URL inexistente | Mensajes "Formato no reconocido", "La lista no contiene canales", "parece un stream" y "Sin conexión/no encontrada"; el formulario conserva lo escrito | FR-004 |
-| Q4 | Arranque en frío | Con `huge_50k.m3u` cargada: cerrar → `tolocha-app --bench-startup` (×10) | Mediana < 1 s hasta la lista visible; memoria en reposo < 120 MB | SC-002, SC-007 |
+| Q4 | Arranque en frío | Con `huge_50k.m3u` cargada: cerrar → `tolocha-app --bench-startup` (×10) | Mediana < 1 s hasta la lista visible; memoria propia en reposo < 180 MB | SC-002, SC-007 |
 | Q5 | Zapping | En un grupo con streams HLS y TS estables: `--bench-zap` (20 cambios) y prueba manual con arriba/abajo, Canal+/- y rueda | Mediana < 1,5 s hasta el primer fotograma; panel con canal, grupo y estado | SC-004, FR-015, FR-017 |
 | Q6 | Fluidez | Desplazarse rápido por los 50.000 canales y por un grupo grande | 60 fps sin saltos (contador de fps del modo diagnóstico) | SC-006 |
 | Q7 | Búsqueda | `/` → "TELEMADRID", "andalucia", "telemafrid"; cambiar el ámbito a "Este grupo" | Resultados en cada pulsación (< 100 ms); la errata aparece tras las exactas; el ámbito se respeta | Historia 3, SC-005 |

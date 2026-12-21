@@ -5,6 +5,8 @@
 # Run from anywhere on a Debian system with the build dependencies of README.md, plus curl and
 # file. The AppImage runs on systems with a C library at least as new as the build machine's.
 set -euo pipefail
+# ldconfig lives here and is not in the PATH of every user.
+PATH="$PATH:/usr/sbin:/sbin"
 
 root="$(cd "$(dirname "$0")/../../.." && pwd)"
 out="${OUT_DIR:-$root/target/appimage}"
@@ -46,8 +48,10 @@ deploy=(
 "${deploy[@]}"
 
 # License texts of everything bundled (GPL: mpv, FFmpeg and the rest).
+# Read once: piping into an awk that stops early would end the script with SIGPIPE.
+libraries="$(ldconfig -p)"
 for lib in "$appdir"/usr/lib/*.so*; do
-  system="$(ldconfig -p | awk -v name="${lib##*/}" '$1 == name { print $NF; exit }')"
+  system="$(awk -v name="${lib##*/}" '$1 == name { print $NF; exit }' <<<"$libraries")"
   [ -n "$system" ] || continue
   package="$(dpkg -S "$(readlink -f "$system")" 2>/dev/null | head -n1 | cut -d: -f1)"
   if [ -n "$package" ] && [ -f "/usr/share/doc/$package/copyright" ]; then

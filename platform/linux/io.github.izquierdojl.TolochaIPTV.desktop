@@ -9,3 +9,4 @@ Exec=tolochaiptv
 Icon=io.github.izquierdojl.TolochaIPTV
 Terminal=false
 Categories=AudioVideo;Video;Player;TV;
+StartupWMClass=io.github.izquierdojl.TolochaIPTV

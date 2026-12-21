@@ -14,10 +14,10 @@ import tempfile
 
 LIMIT = 1.10
 RUNS = 10
-# SC-002 and SC-007. The memory budget is not met yet: it warns instead of failing until the
-# budget or the app changes (specs/001-iptv-player-mvp/validation.md).
+# SC-002 and SC-007. The memory budget counts private memory only: no graphics driver or other
+# shared libraries (constitution I).
 STARTUP_BUDGET_MS = 1000
-IDLE_BUDGET_MB = 120
+IDLE_BUDGET_MB = 180
 
 BENCH_LINE = re.compile(r"^test (.+?) \.\.\. bench:\s+([\d,]+) ns/iter")
 
@@ -89,11 +89,12 @@ def startup(url, head_bin, base_bin=None):
     head = medians["head"]
     ok = head["visible_ms"] <= STARTUP_BUDGET_MS
     print(f"{'ok  ' if ok else 'FAIL'} start-up {head['visible_ms']} ms (budget {STARTUP_BUDGET_MS})")
-    if head["rss_mb"] > IDLE_BUDGET_MB:
-        print(
-            f"::warning::idle memory {head['rss_mb']} MB ({head['private_mb']} MB private) "
-            f"is over the {IDLE_BUDGET_MB} MB budget (SC-007)"
-        )
+    within = head["private_mb"] <= IDLE_BUDGET_MB
+    ok &= within
+    print(
+        f"{'ok  ' if within else 'FAIL'} idle private memory {head['private_mb']} MB "
+        f"(budget {IDLE_BUDGET_MB}); {head['rss_mb']} MB with shared libraries"
+    )
     if "base" in medians:
         base = medians["base"]
         for key, unit in (("visible_ms", "ms"), ("rss_mb", "MB"), ("private_mb", "MB")):

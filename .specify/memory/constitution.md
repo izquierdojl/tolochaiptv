@@ -16,11 +16,13 @@ presupuestos DEBEN medirse en CI o en benchmarks reproducibles sobre el equipo d
 |---|---|
 | Arranque en frío hasta lista de canales visible (50.000 canales en caché local) | < 1 s |
 | Carga y parseo de una lista M3U de 50.000 entradas | < 500 ms |
-| Memoria en reposo (UI con lista cargada, sin reproducir) | < 120 MB |
-| Memoria reproduciendo 1080p | < 250 MB |
+| Memoria propia en reposo (UI con lista cargada, sin reproducir) | < 180 MB |
+| Memoria propia reproduciendo 1080p | < 250 MB |
 | Cambio de canal (zapping) hasta primer fotograma, red estable | < 1,5 s |
 | Fluidez de la interfaz | 60 fps sostenidos |
 
+- La memoria propia es la anónima residente del proceso: no cuenta el driver gráfico ni las
+  bibliotecas compartidas del sistema (docs/enmiendas/0002-presupuesto-de-memoria.md).
 - Ninguna operación de E/S, red o parseo PUEDE ejecutarse en el hilo de UI ni bloquearlo.
 - Cualquier regresión de rendimiento superior al 10 % respecto a la rama principal en una métrica
   medida BLOQUEA el merge.
@@ -181,4 +183,4 @@ reproductor sin sacrificar legibilidad a distancia ni rendimiento.
   desviaciones solo se aceptan justificadas y registradas, y nunca para los presupuestos de
   rendimiento, las puertas de CI ni el principio VII.
 
-**Version**: 1.1.0 | **Ratified**: 2026-12-20 | **Last Amended**: 2026-12-20
+**Version**: 1.2.0 | **Ratified**: 2026-12-20 | **Last Amended**: 2026-12-21

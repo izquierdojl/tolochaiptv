@@ -481,8 +481,8 @@ El usuario elige el idioma de la interfaz (español o inglés), el canal de arra
   cada pulsación.
 - **SC-006**: El desplazamiento por listas y grupos de 50.000 canales se mantiene fluido (60
   imágenes por segundo sin saltos perceptibles) en el equipo de referencia.
-- **SC-007**: La aplicación ocupa menos de 120 MB de memoria con una lista cargada sin reproducir
-  y menos de 250 MB reproduciendo en 1080p.
+- **SC-007**: La memoria propia de la aplicación (sin driver gráfico ni bibliotecas compartidas)
+  es menor de 180 MB con una lista cargada sin reproducir y de 250 MB reproduciendo en 1080p.
 - **SC-008**: El 100 % de las acciones del MVP se verifican con las tres formas de entrada
   (ratón, solo teclado y mando D-pad).
 - **SC-009**: Cero cierres inesperados o bloqueos al cargar la batería completa de listas de

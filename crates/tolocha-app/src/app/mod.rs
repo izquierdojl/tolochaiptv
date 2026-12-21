@@ -219,6 +219,10 @@ pub fn run(
     engine: Option<Engine>,
 ) -> Result<(), String> {
     let app = AppWindow::new().map_err(|e| e.to_string())?;
+    // Matches the .desktop file, so the desktop shows its name and icon for the window.
+    if let Err(err) = slint::set_xdg_app_id("io.github.izquierdojl.TolochaIPTV") {
+        log::warn!("could not set the application id: {err}");
+    }
     let playback = player::Playback::new(&app, engine);
     if let Err(err) = slint::select_bundled_translation(settings.language.code()) {
         log::warn!("translation not selected: {err:?}");

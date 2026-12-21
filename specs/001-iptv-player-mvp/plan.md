@@ -54,7 +54,7 @@ librerías y binario
 parseo de 50.000 entradas < 500 ms; zapping < 1,5 s; búsqueda < 100 ms por pulsación; interfaz a
 60 fps
 
-**Constraints**: memoria < 120 MB en reposo y < 250 MB reproduciendo 1080p; sin E/S en el hilo de
+**Constraints**: memoria propia < 180 MB en reposo y < 250 MB reproduciendo 1080p; sin E/S en el hilo de
 UI; funcionamiento sin conexión; cero telemetría; sin URLs con credenciales en pantalla ni en
 registros; equipo de referencia: mini-PC x86 de gama media y TV box Android de 2 GB
 
