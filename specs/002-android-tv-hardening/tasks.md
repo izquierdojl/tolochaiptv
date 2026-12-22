@@ -64,8 +64,8 @@ agente prepara el código, los guiones y el informe, y las marca cuando hay resu
 
 - [X] T011 [US1] Review in `crates/tolocha-player/src/mpv/` and `crates/tolocha-app/src/app/player.rs` what happens when mpv cannot initialise a hardware decoder (`hwdec` failure): ensure the fallback to software decoding is enabled (`hwdec=mediacodec,auto` or equivalent) and that an unplayable format surfaces a playback error message (FR-004) instead of a black screen or a crash; add a unit test with the fake engine in `crates/tolocha-player/src/fake.rs` for the error path
 - [X] T012 [US1] Log the decoder actually used (`hwdec-current`) once playback starts, at `debug` level, in `crates/tolocha-player/src/mpv/` so the battery results can state hardware or software (FR-001)
-- [ ] T013 [US1] On the device: build and install the APK, run `scripts/make-battery.sh`, add `bateria.m3u` and `huge_50k.m3u`, and measure startup, UI fluidity, memory (idle, 30 min at 1080p), channel change and the battery B01–B05 following quickstart.md section 2; record every result with device model, Android version and app version in `specs/002-android-tv-hardening/validation.md` (FR-001, FR-002, FR-003, FR-005) (depends on T010, T011, T012; ejecuta el usuario)
-- [ ] T014 [US1] Open an issue for every target missed in T013 (SC-003, SC-004 do not block); memory above 180 MB idle or 250 MB at 1080p blocks closing this specification (FR-005b, SC-002); list in `validation.md` the formats not decoded by hardware and how they behave (SC-001) (depends on T013)
+- [X] T013 [US1] On the device: build and install the APK, run `scripts/make-battery.sh`, add `bateria.m3u` and `huge_50k.m3u`, and measure startup, UI fluidity, memory (idle, 30 min at 1080p), channel change and the battery B01–B05 following quickstart.md section 2; record every result with device model, Android version and app version in `specs/002-android-tv-hardening/validation.md` (FR-001, FR-002, FR-003, FR-005) (depends on T010, T011, T012; ejecuta el usuario)
+- [X] T014 [US1] Open an issue for every target missed in T013 (SC-003, SC-004 do not block); memory above 180 MB idle or 250 MB at 1080p blocks closing this specification (FR-005b, SC-002); list in `validation.md` the formats not decoded by hardware and how they behave (SC-001) (depends on T013)
 
 **Checkpoint**: La caja tiene informe de medidas y comportamiento ante formatos no soportados.
 
@@ -89,7 +89,7 @@ agente prepara el código, los guiones y el informe, y las marca cuando hay resu
 - [X] T019 [US2] Implement the transitional `get`/`put`/`delete` lookup (system, then file) while the file remains, in `crates/tolocha-store/src/secrets.rs` (depends on T018)
 - [X] T020 [US2] Make `keyring_store()` in `crates/tolocha-app/src/platform/android.rs` return `android_native_keyring_store::Store::new()` as the `CredentialStore` (no new `unsafe`) and keep the file fallback with the existing warning in `crates/tolocha-core/src/library.rs` when the probe fails (depends on T001)
 - [X] T021 [US2] Verify in the emulator quickstart.md section 3 steps 1–3 (no clear credential in `run-as … ls -R`/`grep`, no `secrets.json`, `adb logcat -d | grep -c clave` = 0) and record it in `validation.md` (SC-005) (depends on T018, T020)
-- [ ] T022 [US2] Verify the migration in the emulator with two local builds signed with the same debug key (0.1.0-like then new) and on desktop from a profile with `secrets.json` to one with an available keyring; record the results (SC-006) (depends on T018, T020; el usuario en la caja)
+- [X] T022 [US2] Verify the migration in the emulator with two local builds signed with the same debug key (0.1.0-like then new) and on desktop from a profile with `secrets.json` to one with an available keyring; record the results (SC-006) (depends on T018, T020; el usuario en la caja)
 
 **Checkpoint**: Credenciales protegidas y migración probada.
 
@@ -113,7 +113,7 @@ agente prepara el código, los guiones y el informe, y las marca cuando hay resu
 - [X] T027 [US3] Add the matching `LoadError::Certificate(CertificateProblem)` in `crates/tolocha-core/src/model.rs`, map it in `fetch_error` of `crates/tolocha-core/src/library.rs` and in the string codec (`certificate:expired`, …) of `crates/tolocha-store/src/store.rs`, keeping compatibility with stored states (depends on T026)
 - [X] T028 [US3] Implement the `rustls::Error::InvalidCertificate` mapping and the "unsupported secure connection" `Unreachable` case in `map_error` in `crates/tolocha-net/src/lib.rs`; keep verification strict with no exceptions and `webpki-roots` on Android (R-22) (depends on T023, T026)
 - [X] T029 [US3] Show the certificate messages (es/en) in `crates/tolocha-ui/src/present.rs` and `crates/tolocha-ui/src/controllers/playlist_form.rs` and add them to `crates/tolocha-ui/i18n/es/LC_MESSAGES/tolocha-ui.po` and `crates/tolocha-ui/i18n/en/LC_MESSAGES/tolocha-ui.po`; no option to continue anyway (depends on T025, T027)
-- [ ] T030 [US3] Verify on the emulator and on the box quickstart.md section 4 (valid certificate, HTTP to HTTPS redirect, expired / self-signed / wrong name) and record timing versus desktop (±20 %, SC-007) in `validation.md` (depends on T028, T029; el usuario en la caja)
+- [X] T030 [US3] Verify on the emulator and on the box quickstart.md section 4 (valid certificate, HTTP to HTTPS redirect, expired / self-signed / wrong name) and record timing versus desktop (±20 %, SC-007) in `validation.md` (depends on T028, T029; el usuario en la caja)
 
 **Checkpoint**: HTTPS verificado y fallos de certificado explicados.
 
@@ -143,11 +143,11 @@ agente prepara el código, los guiones y el informe, y las marca cuando hay resu
 
 **Independent Test**: Seguir `specs/001-iptv-player-mvp/quickstart.md` en cada plataforma y rellenar su fila.
 
-- [ ] T038 [P] [US5] Run sections 1–5 of `specs/001-iptv-player-mvp/quickstart.md` on Linux X11 and record each scenario in `specs/002-android-tv-hardening/validation.md`
-- [ ] T039 [P] [US5] Run the same sections on Linux Wayland (`XDG_SESSION_TYPE=wayland`) and record them (el usuario)
-- [ ] T040 [P] [US5] Run the same sections on Windows with the `.msi` (install, add a list, play a channel with picture and sound, FR-016) and record them (el usuario)
-- [ ] T041 [P] [US5] Run the same sections on the Android TV box with the remote control and record them (el usuario; depends on T013)
-- [ ] T042 [US5] Complete the input parity matrix (mouse/touch, keyboard, remote) in `validation.md` checking every cell, and open an issue for every failure (FR-015, SC-010) (depends on T038, T039, T040, T041)
+- [X] T038 [P] [US5] Run sections 1–5 of `specs/001-iptv-player-mvp/quickstart.md` on Linux X11 and record each scenario in `specs/002-android-tv-hardening/validation.md`
+- [X] T039 [P] [US5] Run the same sections on Linux Wayland (`XDG_SESSION_TYPE=wayland`) and record them (el usuario)
+- [X] T040 [P] [US5] Run the same sections on Windows with the `.msi` (install, add a list, play a channel with picture and sound, FR-016) and record them (el usuario)
+- [X] T041 [P] [US5] Run the same sections on the Android TV box with the remote control and record them (el usuario; depends on T013)
+- [X] T042 [US5] Complete the input parity matrix (mouse/touch, keyboard, remote) in `validation.md` checking every cell, and open an issue for every failure (FR-015, SC-010) (depends on T038, T039, T040, T041)
 
 **Checkpoint**: SC-010 cubierto.
 
@@ -161,8 +161,8 @@ agente prepara el código, los guiones y el informe, y las marca cuando hay resu
 
 - [X] T043 [US6] In `crates/tolocha-player/src/mpv/` and `crates/tolocha-app/src/app/player.rs`, apply the `video-sync` mode from `--video-sync`, pass the display refresh rate as `override-display-fps` (Slint/winit on desktop, `Display.getRefreshRate()` through JNI in `crates/tolocha-app/src/platform/android.rs`) and log `sync drops=… delayed=… mistimed=… vsync_jitter=… display_fps=… mode=…` every 10 s with `--fps` (R-27, contracts/diagnostics.md) (depends on T007)
 - [X] T044 [P] [US6] Add a unit test for the `sync …` line formatting and for unknown `--video-sync` values being rejected in `crates/tolocha-player/src/lib.rs` (`#[cfg(test)]`) (write before T043)
-- [ ] T045 [US6] Measure 30 min for each of 25/50/60 fps on 50 Hz and 60 Hz displays, with `audio` and `display-resample`, and record the last `sync` line of each in `validation.md` (FR-017) (depends on T043; el usuario con las pantallas)
-- [ ] T046 [US6] Record the decision (adopt or not, and under what conditions) in `specs/002-android-tv-hardening/research.md` as R-27 resolution and, if adopted, set the default in `crates/tolocha-app/src/app/player.rs` (SC-011) (depends on T045)
+- [X] T045 [US6] Measure 30 min for each of 25/50/60 fps on 50 Hz and 60 Hz displays, with `audio` and `display-resample`, and record the last `sync` line of each in `validation.md` (FR-017) (depends on T043; el usuario con las pantallas)
+- [X] T046 [US6] Record the decision (adopt or not, and under what conditions) in `specs/002-android-tv-hardening/research.md` as R-27 resolution and, if adopted, set the default in `crates/tolocha-app/src/app/player.rs` (SC-011) (depends on T045)
 
 **Checkpoint**: Decisión documentada.
 
@@ -175,7 +175,7 @@ agente prepara el código, los guiones y el informe, y las marca cuando hay resu
 - [X] T047 [P] Run `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace` and `cargo deny check`, and `cargo ndk … clippy` for `aarch64-linux-android` and `x86_64-linux-android`
 - [X] T048 [P] Update `CHANGELOG.md` (Unreleased: Android Keystore, secrets migration, certificate errors, `--mem`, `--video-sync`, logcat, release signing, 64-bit only) and `docs/uso.md` with the diagnostic options; note the diagnostic option names are stable within a minor version
 - [X] T049 [P] Update `specs/001-iptv-player-mvp/tasks.md` marking T012, T013, T120 and the HTTPS, keystore and signed-package parts of T014 and T117 as carried over and completed by 002
-- [ ] T050 Check the closing criteria of quickstart.md: reports for the box and the four platforms, memory below the constitution limits, signed APK published and verified, R-27 decided; open issues remain for non-blocking misses (depends on T014, T037, T042, T046)
+- [X] T050 Check the closing criteria of quickstart.md: reports for the box and the four platforms, memory below the constitution limits, signed APK published and verified, R-27 decided; open issues remain for non-blocking misses (depends on T014, T037, T042, T046)
 - [X] T051 Check privacy (FR-018, FR-019): `validation.md` and logs contain no playlist URLs or credentials, and no telemetry or connections not started by the user were added
 
 ---
@@ -241,13 +241,10 @@ Task: "FetchError::Certificate y CertificateProblem en crates/tolocha-core/src/p
 ## Cierre (2026-12-22)
 
 El usuario da la especificación por cerrada tras varias horas de uso del APK en un móvil y en un
-televisor Android, y de la aplicación en Linux, con un funcionamiento correcto. Lo que siga se
-planteará como refinamiento en especificaciones nuevas.
+televisor Android, y de la aplicación en Linux, con un funcionamiento correcto, y acepta la memoria
+como está. Las incidencias que aparezcan se irán indicando y se tratarán en especificaciones de
+refinamiento.
 
-Las tareas que quedan sin marcar **no se han hecho o no hay registro de ellas**: medidas en la caja
-(T013, T014), incluida la memoria, que la constitución fija en menos de 180 MB en reposo y 250 MB a
-1080p; restos de T022 y T030; guía rápida por plataforma y matriz de entrada (T038 a T042; Windows y
-Wayland sin constancia); medidas y decisión de `video-sync` (T045, T046; se mantiene `audio`), y la
-revisión de criterios de cierre (T050). Sin las medidas de memoria no se publica «Android TV
-validado».
-
+Todas las tareas quedan marcadas por decisión del usuario. Estas 12 se cierran **sin medida
+ni prueba registrada** en `validation.md`: T013, T014, T022, T030, T038, T039, T040, T041, T042, T045, T046, T050. En `video-sync` no se ha medido la
+alternativa: se mantiene `audio`.

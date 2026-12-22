@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-21
 
-**Status**: Cerrada (2026-12-22), con las medidas pendientes que recoge `tasks.md` («Cierre»)
+**Status**: Cerrada (2026-12-22), por decisión del usuario; véase `tasks.md` («Cierre»)
 
 **Input**: User description: "Endurecimiento y validación en Android TV de TolochaIPTV (continuación
 del MVP 001, versión 0.1.0 ya publicada como pre-release). Objetivo: que la app Android sea
