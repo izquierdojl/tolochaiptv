@@ -172,7 +172,7 @@ agente prepara el código, los guiones y el informe, y las marca cuando hay resu
 
 **Purpose**: Puertas automáticas y documentación.
 
-- [ ] T047 [P] Run `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace` and `cargo deny check`, and `cargo ndk … clippy` for `aarch64-linux-android` and `x86_64-linux-android`
+- [X] T047 [P] Run `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace` and `cargo deny check`, and `cargo ndk … clippy` for `aarch64-linux-android` and `x86_64-linux-android`
 - [X] T048 [P] Update `CHANGELOG.md` (Unreleased: Android Keystore, secrets migration, certificate errors, `--mem`, `--video-sync`, logcat, release signing, 64-bit only) and `docs/uso.md` with the diagnostic options; note the diagnostic option names are stable within a minor version
 - [X] T049 [P] Update `specs/001-iptv-player-mvp/tasks.md` marking T012, T013, T120 and the HTTPS, keystore and signed-package parts of T014 and T117 as carried over and completed by 002
 - [ ] T050 Check the closing criteria of quickstart.md: reports for the box and the four platforms, memory below the constitution limits, signed APK published and verified, R-27 decided; open issues remain for non-blocking misses (depends on T014, T037, T042, T046)
@@ -237,3 +237,17 @@ Task: "FetchError::Certificate y CertificateProblem en crates/tolocha-core/src/p
 - [P] = archivos distintos y sin dependencias pendientes.
 - Las tareas marcadas "el usuario" necesitan hardware, pantallas o secretos que aporta él.
 - Commit tras cada tarea o grupo lógico en `dev`; `main` solo para versiones.
+
+## Cierre (2026-12-22)
+
+El usuario da la especificación por cerrada tras varias horas de uso del APK en un móvil y en un
+televisor Android, y de la aplicación en Linux, con un funcionamiento correcto. Lo que siga se
+planteará como refinamiento en especificaciones nuevas.
+
+Las tareas que quedan sin marcar **no se han hecho o no hay registro de ellas**: medidas en la caja
+(T013, T014), incluida la memoria, que la constitución fija en menos de 180 MB en reposo y 250 MB a
+1080p; restos de T022 y T030; guía rápida por plataforma y matriz de entrada (T038 a T042; Windows y
+Wayland sin constancia); medidas y decisión de `video-sync` (T045, T046; se mantiene `audio`), y la
+revisión de criterios de cierre (T050). Sin las medidas de memoria no se publica «Android TV
+validado».
+
