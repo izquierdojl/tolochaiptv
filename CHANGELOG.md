@@ -40,6 +40,7 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 
 ### Fixed
 
+- El botón «Añadir lista» de la gestión de listas abre el formulario aunque ya haya listas.
 - `fuzz.yml` tenía `workflow_dispatch` dentro del bloque `concurrency` y GitHub lo rechazaba en cada
   push.
 
