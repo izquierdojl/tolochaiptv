@@ -444,7 +444,7 @@ fn connect(app: &AppWindow) {
     browse.on_clear_history(|| with_ui(Ui::ask_clear_history));
 
     let lists = app.global::<PlaylistsBridge>();
-    lists.on_add(|| with_ui(|ui| ui.playlists_do(|v| v.apply(Action::Activate))));
+    lists.on_add(|| with_ui(|ui| ui.playlists_do(PlaylistsView::select_add)));
     lists.on_row_clicked(|i| {
         with_ui(|ui| ui.playlists_do(|v| v.select_row(usize::try_from(i).unwrap_or(0))));
     });
