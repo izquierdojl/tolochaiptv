@@ -62,12 +62,15 @@ Pendiente: verlo en Android y en Windows, donde solo se han comprobado los tipos
 
 ## Comprobaciones automáticas (T063)
 
-`fmt`, `clippy`, 398 pruebas (incluido el motor real) y `clippy` para Android arm64: correctos. Pendiente:
-`cargo deny` y la cobertura (herramientas no instaladas), mpv 0.42.0 y compilar en Windows (lo hace la CI).
+`fmt`, `clippy`, 398 pruebas (incluido el motor real) y `clippy` para Android arm64: correctos. En
+la CI de la 0.3.0 pasaron además `cargo deny`, la cobertura, los benchmarks y Windows. Sin probar: mpv 0.42.0.
 
 ## Pasos del quickstart
 
-`—` sin hacer. T: teclado; R: solo ratón; M: solo mando (flechas, Enter, Esc en Linux).
+El usuario probó la aplicación el 2026-12-22 y la dio por buena, sin registrar los pasos uno a uno; por eso
+la tabla queda sin rellenar (véase «Cierre» en `tasks.md`).
+
+`—` sin registrar. T: teclado; R: solo ratón; M: solo mando (flechas, Enter, Esc en Linux).
 
 | Paso | Linux T | Linux R | Linux M | Android |
 |---|---|---|---|---|

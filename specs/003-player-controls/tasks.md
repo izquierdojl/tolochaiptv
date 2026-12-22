@@ -300,3 +300,21 @@ implementado y validado, y solo cuando el usuario lo decida.
 - Commits en inglés según Conventional Commits, sin línea de coautoría; se agrupan y se sube a `dev`
   solo cuando el usuario lo pida.
 - Marcar cada tarea al terminarla.
+
+---
+
+## Cierre (2026-12-22)
+
+El usuario da la especificación por cerrada tras probar la aplicación, incluida la información del equipo
+(FR-035). La 0.3.0 está publicada; FR-035 queda en `dev` para la versión siguiente.
+
+Se cierran sin completar, y por eso siguen sin marcar:
+
+- **T051**: subtítulos DVB (no hay fuente de prueba) y fuentes de los subtítulos de texto en Android.
+- **T063**: solo falta probar el motor con mpv 0.42.0. `cargo deny`, la cobertura y Windows pasaron en la CI
+  de la PR de la 0.3.0.
+- **T064**: el usuario probó la aplicación a su satisfacción, sin anotar cada paso ni medir SC-003 ni la
+  memoria con la lista lateral abierta.
+- **T065**: no consta un resultado en Android o en la caja de TV.
+
+Lo que falle en ellas se tratará como un error nuevo.

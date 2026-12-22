@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-22
 
-**Status**: Draft
+**Status**: Cerrada (2026-12-22), por decisión del usuario; véase `tasks.md` («Cierre»)
 
 **Input**: User description: "Vamos a refinar un poco la UI y la funcionalidad de la visualización con
 lo siguiente: una tecla para pantalla completa (en mpv es «f», ahora ocupada por favoritos; para
