@@ -677,3 +677,63 @@ msgstr "This channel has no subtitles"
 msgctxt "TrackMenu"
 msgid "Not available now"
 msgstr "Not available now"
+
+msgctxt "PanelRow"
+msgid "Information"
+msgstr "Information"
+
+msgctxt "InfoOverlay"
+msgid "Resolution"
+msgstr "Resolution"
+
+msgctxt "InfoOverlay"
+msgid "Frames per second"
+msgstr "Frames per second"
+
+msgctxt "InfoOverlay"
+msgid "Video format"
+msgstr "Video format"
+
+msgctxt "InfoOverlay"
+msgid "Decoding"
+msgstr "Decoding"
+
+msgctxt "InfoOverlay"
+msgid "Audio format"
+msgstr "Audio format"
+
+msgctxt "InfoOverlay"
+msgid "Audio channels"
+msgstr "Audio channels"
+
+msgctxt "InfoOverlay"
+msgid "Audio language"
+msgstr "Audio language"
+
+msgctxt "InfoOverlay"
+msgid "Reception speed"
+msgstr "Reception speed"
+
+msgctxt "InfoOverlay"
+msgid "Behind live"
+msgstr "Behind live"
+
+msgctxt "InfoOverlay"
+msgid "Buffered ahead"
+msgstr "Buffered ahead"
+
+msgctxt "InfoOverlay"
+msgid "Dropped frames"
+msgstr "Dropped frames"
+
+msgctxt "InfoOverlay"
+msgid "Hardware"
+msgstr "Hardware"
+
+msgctxt "InfoOverlay"
+msgid "Software"
+msgstr "Software"
+
+msgctxt "InfoOverlay"
+msgid "Not available"
+msgstr "Not available"

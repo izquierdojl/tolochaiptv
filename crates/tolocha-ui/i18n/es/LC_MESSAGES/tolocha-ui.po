@@ -679,3 +679,63 @@ msgstr "Este canal no tiene subtítulos"
 msgctxt "TrackMenu"
 msgid "Not available now"
 msgstr "No disponible ahora"
+
+msgctxt "PanelRow"
+msgid "Information"
+msgstr "Información"
+
+msgctxt "InfoOverlay"
+msgid "Resolution"
+msgstr "Resolución"
+
+msgctxt "InfoOverlay"
+msgid "Frames per second"
+msgstr "Fotogramas por segundo"
+
+msgctxt "InfoOverlay"
+msgid "Video format"
+msgstr "Formato de vídeo"
+
+msgctxt "InfoOverlay"
+msgid "Decoding"
+msgstr "Decodificación"
+
+msgctxt "InfoOverlay"
+msgid "Audio format"
+msgstr "Formato de audio"
+
+msgctxt "InfoOverlay"
+msgid "Audio channels"
+msgstr "Canales de sonido"
+
+msgctxt "InfoOverlay"
+msgid "Audio language"
+msgstr "Idioma del audio"
+
+msgctxt "InfoOverlay"
+msgid "Reception speed"
+msgstr "Velocidad de recepción"
+
+msgctxt "InfoOverlay"
+msgid "Behind live"
+msgstr "Detrás del directo"
+
+msgctxt "InfoOverlay"
+msgid "Buffered ahead"
+msgstr "Búfer por delante"
+
+msgctxt "InfoOverlay"
+msgid "Dropped frames"
+msgstr "Fotogramas perdidos"
+
+msgctxt "InfoOverlay"
+msgid "Hardware"
+msgstr "Por hardware"
+
+msgctxt "InfoOverlay"
+msgid "Software"
+msgstr "Por software"
+
+msgctxt "InfoOverlay"
+msgid "Not available"
+msgstr "No disponible"

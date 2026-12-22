@@ -76,6 +76,27 @@ pub enum EngineError {
     Internal,
 }
 
+/// What the engine knows about the stream being played; what it does not know stays empty.
+/// Never carries the address (FR-021).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PlaybackStats {
+    pub width: Option<u32>,
+    pub height: Option<u32>,
+    /// Frames per second, in thousandths.
+    pub fps_milli: Option<u32>,
+    pub video_codec: Option<String>,
+    /// Decoded by the hardware.
+    pub hardware: Option<bool>,
+    pub audio_codec: Option<String>,
+    pub audio_channels: Option<u32>,
+    pub audio_language: Option<String>,
+    /// Reception speed.
+    pub bytes_per_second: Option<u64>,
+    /// Buffered and not yet seen.
+    pub ahead_ms: Option<u64>,
+    pub dropped_frames: u64,
+}
+
 /// Events published by the engine.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum EngineEvent {
@@ -105,6 +126,8 @@ pub enum EngineEvent {
     BufferFull,
     /// The tracks of the channel, when they are known and whenever they or the selection change.
     Tracks(Vec<Track>),
+    /// Twice a second while asked for.
+    Stats(PlaybackStats),
 }
 
 /// What the app must do with the engine.
@@ -353,6 +376,11 @@ impl Session {
         }
     }
 
+    /// The delay behind live.
+    pub fn behind(&self) -> Duration {
+        self.timeshift.behind()
+    }
+
     /// What is chosen on the current channel.
     pub fn choice(&self) -> Option<&TrackChoice> {
         self.current
@@ -488,6 +516,7 @@ impl Session {
             | EngineEvent::Opening
             | EngineEvent::Buffering { .. }
             | EngineEvent::VideoParams { .. }
+            | EngineEvent::Stats(_)
             | EngineEvent::FrameReady => (Vec::new(), None),
         }
     }

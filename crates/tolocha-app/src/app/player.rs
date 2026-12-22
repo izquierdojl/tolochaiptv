@@ -367,6 +367,11 @@ impl Ui {
             let tracks = tracks.clone();
             self.player_do(|p| p.set_tracks(tracks));
         }
+        if let EngineEvent::Stats(stats) = &event {
+            let (stats, behind) = (stats.clone(), self.playback.session.behind());
+            self.player_do(|p| p.set_stats_data(stats, behind));
+            return;
+        }
         // Twice a second and nothing on screen depends on it.
         let buffer_only = matches!(event, EngineEvent::Buffer(_));
         let (commands, fact) = self.playback.session.on_event(event);
@@ -594,6 +599,12 @@ impl Ui {
             }
             PlayerEffect::SelectAudio(id) => self.choose_track(TrackKind::Audio, Some(id)),
             PlayerEffect::SelectSubtitles(id) => self.choose_track(TrackKind::Subtitle, id),
+            PlayerEffect::SetStats(enabled) => {
+                if let Some(engine) = self.playback.engine.as_mut() {
+                    engine.set_stats(enabled);
+                }
+                self.present_player();
+            }
             PlayerEffect::SetMuted(muted) => {
                 self.playback.muted = muted;
                 if let Some(engine) = self.playback.engine.as_mut() {
@@ -753,6 +764,9 @@ impl Ui {
         self.playback.overlay_timer.stop();
         self.playback.digit_timer.stop();
         self.playback.notice_timer.stop();
+        if let Some(engine) = self.playback.engine.as_mut() {
+            engine.set_stats(false);
+        }
         self.playback.set_video(false);
         // The window goes back to what it was before the channel.
         if !was_fullscreen && let Some(app) = self.window() {

@@ -472,3 +472,43 @@ fn tracks_are_listed_chosen_and_do_not_leak_to_the_next_channel() {
     let list = tracks_where(&rx, |l| !l.is_empty());
     assert_eq!(selected(&list, TrackKind::Audio), Some(1), "no leak");
 }
+
+#[test]
+fn statistics_are_published_only_while_asked_for() {
+    let mut engine = MpvEngine::headless().expect("libmpv starts");
+    let rx = engine.events();
+    engine.play(request(&wav_server(None))).unwrap();
+    until(&rx, |e| matches!(e, EngineEvent::FirstFrame { .. }));
+    let quiet = within(&rx, Duration::from_millis(1200), |_| false);
+    assert!(!quiet.iter().any(|e| matches!(e, EngineEvent::Stats(_))));
+
+    engine.set_stats(true);
+    let seen = within(&rx, Duration::from_millis(2300), |_| false);
+    let stats: Vec<_> = seen
+        .iter()
+        .filter_map(|e| match e {
+            EngineEvent::Stats(stats) => Some(stats),
+            _ => None,
+        })
+        .collect();
+    assert!((2..=6).contains(&stats.len()), "every 500 ms: {stats:?}");
+    let last = stats[stats.len() - 1];
+    assert_eq!(
+        (last.width, last.height, last.fps_milli),
+        (None, None, None)
+    );
+    assert_eq!(last.hardware, None);
+    assert_eq!(last.audio_channels, Some(1));
+    assert!(
+        last.audio_codec.is_some() && last.ahead_ms.is_some(),
+        "{last:?}"
+    );
+
+    engine.set_stats(false);
+    let after = within(&rx, Duration::from_millis(1500), |_| false);
+    let late = after
+        .iter()
+        .filter(|e| matches!(e, EngineEvent::Stats(_)))
+        .count();
+    assert!(late <= 1, "stopped: {after:?}");
+}

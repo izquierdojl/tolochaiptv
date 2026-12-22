@@ -13,7 +13,7 @@ use crate::controllers::confirm::{Confirm, ConfirmKind};
 use crate::controllers::context_menu::{ContextMenu, MenuItem};
 use crate::controllers::notifications::Notice;
 use crate::controllers::player::{
-    ErrorButton, Layer, MenuEntry, MenuMessage, Player, PlayerNotice, Status,
+    ErrorButton, InfoField, Layer, MenuEntry, MenuMessage, Player, PlayerNotice, Status,
 };
 use crate::controllers::playlist_form::{Field, FormError, FormState, PlaylistForm, SourceKind};
 use crate::controllers::playlists::{PlaylistsFocus, PlaylistsView, RowStatus};
@@ -373,6 +373,7 @@ pub fn player(app: &AppWindow, player: &Player, now: &NowPlaying) {
     bridge.set_muted_shown(player.muted_shown());
     bridge.set_paused(player.paused());
     track_menu(&bridge, player);
+    info(&bridge, player);
     let (notice, seconds) = match player.notice() {
         None | Some(PlayerNotice::Muted) => (crate::NoticeKind::None, 0),
         Some(PlayerNotice::Behind(s)) => (crate::NoticeKind::Behind, s),
@@ -471,6 +472,35 @@ pub fn track_label(track: &Track) -> String {
         .join(" · ")
 }
 
+fn info(bridge: &PlayerBridge<'_>, player: &Player) {
+    use InfoField as F;
+    bridge.set_info_visible(player.info_visible());
+    if !player.info_visible() {
+        return;
+    }
+    let rows: Vec<crate::InfoRow> = player
+        .info_rows()
+        .into_iter()
+        .map(|(field, value)| crate::InfoRow {
+            field: match field {
+                F::Resolution => crate::InfoField::Resolution,
+                F::FrameRate => crate::InfoField::FrameRate,
+                F::VideoFormat => crate::InfoField::VideoFormat,
+                F::Decoding => crate::InfoField::Decoding,
+                F::AudioFormat => crate::InfoField::AudioFormat,
+                F::AudioChannels => crate::InfoField::AudioChannels,
+                F::AudioLanguage => crate::InfoField::AudioLanguage,
+                F::ReceiveRate => crate::InfoField::ReceiveRate,
+                F::Behind => crate::InfoField::Behind,
+                F::Buffered => crate::InfoField::Buffered,
+                F::Dropped => crate::InfoField::Dropped,
+            },
+            value: value.unwrap_or_default().into(),
+        })
+        .collect();
+    bridge.set_info_rows(ModelRc::new(VecModel::from(rows)));
+}
+
 fn panel_row(
     buttons: &[crate::controllers::player::PanelButton],
 ) -> slint::ModelRc<crate::PanelButton> {
@@ -486,6 +516,7 @@ fn panel_row(
         B::Audio => crate::PanelButton::Audio,
         B::Subtitles => crate::PanelButton::Subtitles,
         B::Mute => crate::PanelButton::Mute,
+        B::Info => crate::PanelButton::Info,
         B::Fullscreen => crate::PanelButton::Fullscreen,
         B::Favorite => crate::PanelButton::Favorite,
         B::Keypad => crate::PanelButton::Keypad,

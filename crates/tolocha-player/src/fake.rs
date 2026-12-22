@@ -15,6 +15,7 @@ pub enum Call {
     SeekBy(i64),
     SelectAudio(Option<i64>),
     SelectSubtitles(Option<i64>),
+    SetStats(bool),
 }
 
 #[derive(Debug, Default)]
@@ -110,6 +111,10 @@ impl PlayerEngine for FakeEngine {
 
     fn select_subtitles(&mut self, id: Option<i64>) {
         self.lock().calls.push(Call::SelectSubtitles(id));
+    }
+
+    fn set_stats(&mut self, enabled: bool) {
+        self.lock().calls.push(Call::SetStats(enabled));
     }
 
     fn events(&self) -> Receiver<EngineEvent> {

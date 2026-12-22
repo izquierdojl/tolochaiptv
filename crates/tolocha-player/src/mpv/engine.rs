@@ -12,7 +12,7 @@ use tolocha_core::tracks::{Track, TrackKind};
 
 use super::ffi::{self, MpvEvent};
 use super::surface::MpvVideoSurface;
-use crate::{EngineError, EngineEvent, PlayRequest, PlayerEngine};
+use crate::{EngineError, EngineEvent, PlayRequest, PlaybackStats, PlayerEngine};
 
 // A list, not a requirement: when none of them can decode a stream (a codec or a profile the
 // device does not do in hardware), mpv falls back on software decoding by itself (mpv manual,
@@ -72,6 +72,8 @@ pub(super) struct Shared {
     pub(super) awaiting_frame: AtomicBool,
     /// A surface renders the video; without one, `FirstFrame` is emitted on `PLAYBACK_RESTART`.
     pub(super) surface_attached: AtomicBool,
+    /// Statistics are wanted.
+    stats: AtomicBool,
 }
 
 impl Shared {
@@ -267,6 +269,10 @@ impl PlayerEngine for MpvEngine {
         }
     }
 
+    fn set_stats(&mut self, enabled: bool) {
+        self.shared.stats.store(enabled, Ordering::SeqCst);
+    }
+
     fn stop(&mut self) {
         self.shared.awaiting_frame.store(false, Ordering::SeqCst);
         if let Err(err) = self.mpv.command("stop", &[]) {
@@ -332,6 +338,7 @@ impl Tracker {
                 self.published = Instant::now();
                 self.publish_buffer(client);
                 self.publish_tracks(client);
+                self.publish_stats(client);
             }
         }
     }
@@ -443,6 +450,13 @@ impl Tracker {
         }
     }
 
+    /// Read here so that the interface thread never waits for mpv (R-37).
+    fn publish_stats(&self, client: &Mpv) {
+        if self.shared.stats.load(Ordering::SeqCst) && self.current() && self.first_frame_done {
+            self.shared.emit(EngineEvent::Stats(stats(client)));
+        }
+    }
+
     /// Publishes the tracks when they or the selection change.
     fn publish_tracks(&mut self, client: &Mpv) {
         if !self.current() || !self.first_frame_done {
@@ -475,6 +489,51 @@ impl Tracker {
             });
             self.shared.emit(EngineEvent::Playing);
         }
+    }
+}
+
+fn stats(client: &Mpv) -> PlaybackStats {
+    let int = |name: &str| {
+        client
+            .get_property::<i64>(name)
+            .ok()
+            .and_then(|v| u64::try_from(v).ok())
+    };
+    let small = |name: &str| int(name).and_then(|v| u32::try_from(v).ok());
+    let real = |name: &str| {
+        client
+            .get_property::<f64>(name)
+            .ok()
+            .filter(|v| v.is_finite() && *v > 0.0)
+    };
+    let text = |name: &str| {
+        client
+            .get_property::<String>(name)
+            .ok()
+            .filter(|v| !v.is_empty())
+    };
+    let video = text("video-format");
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let thousandths = |v: f64| (v * 1000.0).round() as u64;
+    PlaybackStats {
+        width: video.as_ref().and_then(|_| small("width")),
+        height: video.as_ref().and_then(|_| small("height")),
+        fps_milli: video
+            .as_ref()
+            .and_then(|_| real("container-fps").or_else(|| real("estimated-vf-fps")))
+            .and_then(|fps| u32::try_from(thousandths(fps)).ok()),
+        hardware: video
+            .as_ref()
+            .and_then(|_| text("hwdec-current"))
+            .map(|h| h != "no"),
+        video_codec: video,
+        audio_codec: text("audio-codec-name"),
+        audio_channels: small("audio-params/channel-count"),
+        audio_language: text("current-tracks/audio/lang"),
+        bytes_per_second: int("cache-speed"),
+        ahead_ms: real("demuxer-cache-duration").map(thousandths),
+        dropped_frames: int("frame-drop-count").unwrap_or(0)
+            + int("decoder-frame-drop-count").unwrap_or(0),
     }
 }
 

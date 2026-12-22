@@ -5,6 +5,8 @@ import { FocusButton } from "../components/focus_button.slint";
 import { PointerBridge } from "../components/pointer.slint";
 import { SidePanel } from "../components/side_panel.slint";
 import { TrackMenu } from "../components/track_menu.slint";
+import { InfoOverlay } from "../components/info_overlay.slint";
+import { InfoRow } from "../components/info_types.slint";
 import { TrackEntry, TrackMenuKind, TrackMessage } from "../components/track_types.slint";
 
 export enum PlayerStatus { loading, playing, reconnecting, failed }
@@ -12,7 +14,7 @@ export enum FailKind { timeout, network, http, decode, unsupported, internal }
 // The buttons of the panel (contracts/input-actions.md, "Panel").
 export enum NoticeKind { none, behind, limit, unavailable, resumed }
 
-export enum PanelButton { back, previous, seek-back, pause, seek-forward, next, channels, audio, subtitles, mute, favorite, keypad, fullscreen }
+export enum PanelButton { back, previous, seek-back, pause, seek-forward, next, channels, audio, subtitles, mute, favorite, keypad, info, fullscreen }
 
 export global PlayerBridge {
     in property <string> channel-name;
@@ -56,6 +58,9 @@ export global PlayerBridge {
     in property <TrackMessage> menu-message: TrackMessage.none;
     callback menu-clicked(entry: int);
     callback close-menu();
+    // The information about the stream.
+    in property <bool> info-visible;
+    in property <[InfoRow]> info-rows;
     callback clicked();
     callback double-clicked();
     callback wheel(down: bool);
@@ -91,6 +96,7 @@ component PanelRow inherits Rectangle {
         if button == PanelButton.previous { return @tr("Previous channel"); }
         if button == PanelButton.next { return @tr("Next channel"); }
         if button == PanelButton.channels { return @tr("Channels"); }
+        if button == PanelButton.info { return @tr("Information"); }
         if button == PanelButton.audio { return @tr("Audio"); }
         if button == PanelButton.subtitles { return @tr("Subtitles"); }
         if button == PanelButton.seek-back { return "⏪ 5 s"; }
@@ -357,6 +363,14 @@ export component PlayerView inherits Rectangle {
             color: Theme.foreground;
             font-size: Theme.font-channel;
         }
+    }
+
+    if PlayerBridge.info-visible: InfoOverlay {
+        x: PlayerBridge.side-list ? parent.width - self.width - 2 * Theme.spacing : 2 * Theme.spacing;
+        y: 2 * Theme.spacing + Theme.touch-min;
+        width: min(parent.width - 4 * Theme.spacing, Theme.tv ? 640px : 340px);
+        title: PlayerBridge.channel-name;
+        rows: PlayerBridge.info-rows;
     }
 
     if PlayerBridge.menu != TrackMenuKind.none: TrackMenu {

@@ -2,11 +2,11 @@
 
 use std::time::Duration;
 
-use tolocha_core::playback::{FailReason, PauseOutcome, Seek, SeekOutcome};
+use tolocha_core::playback::{FailReason, PauseOutcome, PlaybackStats, Seek, SeekOutcome};
 use tolocha_core::tracks::{Track, TrackKind};
 use tolocha_ui::controllers::player::{
-    ErrorButton, Layer, MenuEntry, MenuMessage, PanelButton, Player, PlayerEffect, PlayerNotice,
-    Status,
+    ErrorButton, InfoField, Layer, MenuEntry, MenuMessage, PanelButton, Player, PlayerEffect,
+    PlayerNotice, Status,
 };
 use tolocha_ui::input::{Action, Direction, InputContext};
 
@@ -653,4 +653,93 @@ fn a_menu_replaces_the_side_list() {
     assert!(matches!(p.layer(), Layer::TrackMenu { .. }));
     assert_eq!(p.apply(Action::ToggleSideList), PlayerEffect::OpenSideList);
     assert_eq!(p.layer(), Layer::SideList);
+}
+
+// --- Stream information (specification 003, US6) ---
+
+#[test]
+fn info_is_independent_of_the_layers_and_of_back() {
+    let mut p = playing();
+    assert!(!p.info_visible());
+    assert_eq!(p.apply(Action::ToggleInfo), PlayerEffect::SetStats(true));
+    assert_eq!(p.layer(), Layer::None);
+    assert_eq!(
+        p.apply(Action::Back),
+        PlayerEffect::Back(1),
+        "not closed by Back"
+    );
+    p.apply(Action::ToggleSideList);
+    assert!(p.info_visible());
+    p.apply(Action::ToggleSideList);
+    p.apply(Action::ChannelNext);
+    assert!(p.info_visible(), "kept on channel change");
+    assert_eq!(
+        press(&mut p, PanelButton::Info),
+        PlayerEffect::SetStats(false)
+    );
+    assert!(!p.info_visible());
+}
+
+#[test]
+fn every_datum_has_a_row_and_missing_ones_stay_empty() {
+    let mut p = playing();
+    p.apply(Action::ToggleInfo);
+    let empty = p.info_rows();
+    let fields: Vec<_> = empty.iter().map(|r| r.0).collect();
+    assert_eq!(
+        fields,
+        [
+            InfoField::Resolution,
+            InfoField::FrameRate,
+            InfoField::VideoFormat,
+            InfoField::Decoding,
+            InfoField::AudioFormat,
+            InfoField::AudioChannels,
+            InfoField::AudioLanguage,
+            InfoField::ReceiveRate,
+            InfoField::Behind,
+            InfoField::Buffered,
+            InfoField::Dropped,
+        ]
+    );
+    assert!(empty.iter().all(|r| r.1.is_none()), "{empty:?}");
+
+    p.set_stats_data(
+        PlaybackStats {
+            width: Some(1920),
+            height: Some(1080),
+            fps_milli: Some(29_970),
+            video_codec: Some("h264".into()),
+            hardware: Some(true),
+            audio_codec: Some("aac".into()),
+            audio_channels: Some(2),
+            audio_language: Some("spa".into()),
+            bytes_per_second: Some(978_000),
+            ahead_ms: Some(12_400),
+            dropped_frames: 3,
+        },
+        Duration::from_secs(5),
+    );
+    let values: Vec<_> = p.info_rows().into_iter().map(|r| r.1.unwrap()).collect();
+    assert_eq!(
+        values,
+        [
+            "1920×1080",
+            "29.97",
+            "h264",
+            "hardware",
+            "aac",
+            "2",
+            "spa",
+            "7.8 Mbit/s",
+            "5 s",
+            "12 s",
+            "3",
+        ]
+    );
+    p.apply(Action::ChannelNext);
+    assert!(
+        p.info_rows().iter().all(|r| r.1.is_none()),
+        "of the old channel"
+    );
 }

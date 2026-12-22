@@ -199,15 +199,15 @@ almacén).
 
 ### Tests for User Story 6 (escribir primero, deben fallar)
 
-- [ ] T052 [P] [US6] Add tests in `crates/tolocha-player/tests/mpv_engine.rs`: `Stats` only while `set_stats(true)`, every 500 ms, with unavailable fields empty
-- [ ] T053 [P] [US6] Add tests in `crates/tolocha-ui/tests/player.rs`: `data-model.md` `Player.info_visible` is independent of `Player.layer`, not closed by Back, kept on channel change; every `data-model.md` `PlaybackStats` field has a row, missing ones show "No disponible", and no text contains the channel URL or credentials (FR-021, SC-008)
+- [X] T052 [P] [US6] Add tests in `crates/tolocha-player/tests/mpv_engine.rs`: `Stats` only while `set_stats(true)`, every 500 ms, with unavailable fields empty
+- [X] T053 [P] [US6] Add tests in `crates/tolocha-ui/tests/player.rs`: `data-model.md` `Player.info_visible` is independent of `Player.layer`, not closed by Back, kept on channel change; every `data-model.md` `PlaybackStats` field has a row, missing ones show "No disponible", and no text contains the channel URL or credentials (FR-021, SC-008)
 
 ### Implementation for User Story 6
 
-- [ ] T054 [US6] Add `PlaybackStats` and the `Stats` event to `crates/tolocha-core/src/playback.rs`, and `set_stats` to `crates/tolocha-player/src/lib.rs` and `crates/tolocha-player/src/fake.rs` (depends on T053)
-- [ ] T055 [US6] Collect the statistics on the mpv event thread in `crates/tolocha-player/src/mpv/engine.rs`, using `cache-speed` as reception rate (R-37) (depends on T052, T054)
-- [ ] T056 [US6] Implement the toggle in `crates/tolocha-ui/src/controllers/player.rs`, the overlay and row 2 button in `crates/tolocha-ui/ui/views/player.slint` and `crates/tolocha-ui/ui/app.slint`, and the formatting (channel name, seconds behind and ahead) in `crates/tolocha-ui/src/present.rs` (FR-020) (depends on T054)
-- [ ] T057 [US6] Call `set_stats` and pass `Stats` to the view in `crates/tolocha-app/src/app/player.rs` (depends on T055, T056)
+- [X] T054 [US6] Add `PlaybackStats` and the `Stats` event to `crates/tolocha-core/src/playback.rs`, and `set_stats` to `crates/tolocha-player/src/lib.rs` and `crates/tolocha-player/src/fake.rs` (depends on T053)
+- [X] T055 [US6] Collect the statistics on the mpv event thread in `crates/tolocha-player/src/mpv/engine.rs`, using `cache-speed` as reception rate (R-37) (depends on T052, T054)
+- [X] T056 [US6] Implement the toggle in `crates/tolocha-ui/src/controllers/player.rs`, the overlay and row 2 button in `crates/tolocha-ui/ui/views/player.slint` and `crates/tolocha-ui/ui/app.slint`, and the formatting (channel name, seconds behind and ahead) in `crates/tolocha-ui/src/present.rs` (FR-020) (depends on T054)
+- [X] T057 [US6] Call `set_stats` and pass `Stats` to the view in `crates/tolocha-app/src/app/player.rs` (depends on T055, T056)
 
 **Checkpoint**: Las seis historias funcionan.
 

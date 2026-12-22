@@ -4,7 +4,9 @@
 
 use std::time::Duration;
 
-use tolocha_core::playback::{FailReason, PauseOutcome, PlaybackState, Seek, SeekOutcome};
+use tolocha_core::playback::{
+    FailReason, PauseOutcome, PlaybackState, PlaybackStats, Seek, SeekOutcome,
+};
 
 use tolocha_core::tracks::{Track, TrackKind};
 
@@ -54,6 +56,7 @@ pub enum PanelButton {
     Mute,
     Favorite,
     Keypad,
+    Info,
     /// Desktop only.
     Fullscreen,
 }
@@ -105,6 +108,23 @@ pub enum MenuEntry {
     },
 }
 
+/// The data of the information overlay, in the order shown (FR-020).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InfoField {
+    Resolution,
+    FrameRate,
+    VideoFormat,
+    /// "hardware" or "software".
+    Decoding,
+    AudioFormat,
+    AudioChannels,
+    AudioLanguage,
+    ReceiveRate,
+    Behind,
+    Buffered,
+    Dropped,
+}
+
 /// What a track menu has to say besides its entries (FR-016, FR-019).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MenuMessage {
@@ -151,6 +171,8 @@ pub enum PlayerEffect {
     TogglePause,
     SelectAudio(i64),
     SelectSubtitles(Option<i64>),
+    /// The information was shown or hidden.
+    SetStats(bool),
     OpenSideList,
     CloseSideList,
     /// The side list has the focus: this action is for it.
@@ -180,6 +202,9 @@ pub struct Player {
     paused: bool,
     /// The tracks of the channel on screen.
     tracks: Vec<Track>,
+    info_visible: bool,
+    /// The statistics of the channel on screen and its delay behind live.
+    stats: Option<(PlaybackStats, Duration)>,
 }
 
 impl Player {
@@ -200,6 +225,8 @@ impl Player {
             fullscreen_button: true,
             paused: false,
             tracks: Vec::new(),
+            info_visible: false,
+            stats: None,
         };
         player.set_zap(zap, channel);
         player
@@ -257,6 +284,7 @@ impl Player {
                     B::Mute,
                     B::Favorite,
                     B::Keypad,
+                    B::Info,
                 ];
                 if self.fullscreen_button {
                     row.push(B::Fullscreen);
@@ -349,6 +377,7 @@ impl Player {
         match action {
             Action::ToggleSideList => self.toggle_side_list(),
             Action::ToggleMute => self.toggle_mute(),
+            Action::ToggleInfo => self.toggle_info(),
             Action::OpenAudioMenu => self.toggle_menu(TrackKind::Audio),
             Action::OpenSubtitleMenu => self.toggle_menu(TrackKind::Subtitle),
             Action::SeekBack => PlayerEffect::Seek(Seek::Back),
@@ -399,6 +428,73 @@ impl Player {
         }
         self.layer = Layer::None;
         PlayerEffect::CloseSideList
+    }
+
+    pub fn info_visible(&self) -> bool {
+        self.info_visible
+    }
+
+    fn toggle_info(&mut self) -> PlayerEffect {
+        self.info_visible = !self.info_visible;
+        self.stats = None;
+        PlayerEffect::SetStats(self.info_visible)
+    }
+
+    pub fn set_stats_data(&mut self, stats: PlaybackStats, behind: Duration) -> PlayerEffect {
+        if !self.info_visible {
+            return PlayerEffect::None;
+        }
+        self.stats = Some((stats, behind));
+        PlayerEffect::Changed
+    }
+
+    /// Every datum, `None` when the stream does not give it.
+    pub fn info_rows(&self) -> [(InfoField, Option<String>); 11] {
+        use InfoField as F;
+        let stats = self.stats.as_ref().map(|s| &s.0);
+        let behind = self.stats.as_ref().map(|s| format!("{} s", seconds(s.1)));
+        let get = |read: &dyn Fn(&PlaybackStats) -> Option<String>| stats.and_then(read);
+        [
+            (
+                F::Resolution,
+                get(&|s| Some(format!("{}×{}", s.width?, s.height?))),
+            ),
+            (
+                F::FrameRate,
+                get(&|s| {
+                    let fps = format!("{:.2}", f64::from(s.fps_milli?) / 1000.0);
+                    Some(fps.trim_end_matches('0').trim_end_matches('.').to_owned())
+                }),
+            ),
+            (F::VideoFormat, get(&|s| s.video_codec.clone())),
+            (
+                F::Decoding,
+                get(&|s| {
+                    let kind = if s.hardware? { "hardware" } else { "software" };
+                    Some(kind.to_owned())
+                }),
+            ),
+            (F::AudioFormat, get(&|s| s.audio_codec.clone())),
+            (
+                F::AudioChannels,
+                get(&|s| Some(s.audio_channels?.to_string())),
+            ),
+            (F::AudioLanguage, get(&|s| s.audio_language.clone())),
+            (
+                F::ReceiveRate,
+                get(&|s| {
+                    #[allow(clippy::cast_precision_loss)]
+                    let mbits = s.bytes_per_second? as f64 * 8.0 / 1_000_000.0;
+                    Some(format!("{mbits:.1} Mbit/s"))
+                }),
+            ),
+            (F::Behind, behind),
+            (
+                F::Buffered,
+                get(&|s| Some(format!("{} s", s.ahead_ms? / 1000))),
+            ),
+            (F::Dropped, get(&|s| Some(s.dropped_frames.to_string()))),
+        ]
     }
 
     pub fn tracks(&self) -> &[Track] {
@@ -686,6 +782,7 @@ impl Player {
             PanelButton::Mute => self.toggle_mute(),
             PanelButton::Audio => self.toggle_menu(TrackKind::Audio),
             PanelButton::Subtitles => self.toggle_menu(TrackKind::Subtitle),
+            PanelButton::Info => self.toggle_info(),
             PanelButton::Fullscreen => PlayerEffect::ToggleFullscreen,
             PanelButton::Keypad => {
                 self.layer = Layer::Keypad(0);
@@ -769,6 +866,7 @@ impl Player {
         self.status = Status::Loading;
         self.paused = false;
         self.tracks.clear();
+        self.stats = None;
         if matches!(self.layer, Layer::TrackMenu { .. }) {
             self.layer = Layer::None;
         }
