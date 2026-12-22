@@ -132,11 +132,25 @@ girar el dispositivo:
 
 El reproductor ocupa siempre toda la pantalla; solo cambia el tamaño del panel superpuesto.
 
+## Sobre el vídeo
+
+Todo lo que se superpone usa el fondo `overlay` y deja ver la imagen.
+
+| Elemento | Forma |
+|---|---|
+| Panel | Dos filas centradas; si no caben, cada una se desplaza para mantener visible el botón con foco |
+| Lista lateral | A la izquierda, a toda altura: 38 % del ancho (máximo 420 px, 720 px en TV) y 66 % en compacta; el canal en pantalla lleva «▶» y el color `playing` |
+| Menú de audio o subtítulos | Tarjeta centrada; «●» marca la pista activa |
+| Información | Tarjeta arriba a la izquierda (a la derecha con la lista abierta), sin nada enfocable |
+| Avisos | Píldora centrada arriba durante 2 s (distancia al directo, límite, reanudación) |
+| Pausa y silencio | «⏸ En pausa» sobre el vídeo; «🔇 Silencio» arriba a la derecha |
+
 ## Emblema
 
 `assets/branding/emblem.svg`: la insignia redondeada con degradado de pino, el sol ocre y la
-sierra de TolochaRadio, con un **pinar** en primer término y un **símbolo de reproducción** ocre
-en lugar de la antena. Se usa como icono de la aplicación (incluido el banner de Android TV),
+sierra de TolochaRadio, con un **pinar** en primer término y una **parabólica** en la cumbre que emite
+**ondas** ocres: televisión, no solo reproducción. El sol es a la vez un **globo** con meridianos, que
+evoca internet. `assets/branding/generate.sh` crea los iconos de Android, Windows y el banner. Se usa como icono de la aplicación (incluido el banner de Android TV),
 en la pantalla de bienvenida y como marcador del vacío. El nombre se escribe
 **Tolocha**<span style="color:#d3a568">**IPTV**</span>: "Tolocha" en `foreground` e "IPTV" en
 `brand`, igual que en TolochaRadio.
