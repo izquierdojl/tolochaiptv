@@ -2,10 +2,10 @@
 
 ## Ramas
 
-- **`dev`**: rama de integración. El trabajo diario se sube aquí. Cada subida ejecuta solo la CI
-  ligera (formato, clippy y tests).
+- **`dev`**: rama de integración. El trabajo diario se sube aquí. Las subidas no ejecutan ningún
+  workflow: las comprobaciones se pasan en local.
 - **`main`**: lo publicado. Solo recibe `dev` cuando se decide sacar una versión, mediante una
-  pull request. Esa PR ejecuta además los benchmarks, el fuzzing y la compilación del APK.
+  pull request. Es ahí donde se ejecutan la CI, los benchmarks, el fuzzing y la compilación del APK.
 - **Etiqueta `vX.Y.Z`** sobre `main`: genera los paquetes (AppImage, Flatpak, `.deb`, `.rpm`,
   `.msi` y APK firmado) y un borrador de release.
 
@@ -28,13 +28,22 @@ antes de abrir la PR hacia `main`.
 ## Sacar una versión
 
 1. En `dev`: pasar `[Unreleased]` del changelog a la versión nueva y subir `version` en `Cargo.toml`.
-2. Abrir una PR de `dev` a `main` y esperar a que pasen todos los workflows.
-3. Fusionarla, poner la etiqueta `vX.Y.Z` en `main` y subirla.
-4. Revisar el borrador de release y publicarlo (como pre-release mientras se prueba).
+2. Pasar en local las comprobaciones, que no gastan minutos de GitHub Actions:
+   `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` y
+   `cargo test --workspace`.
+3. Abrir una PR de `dev` a `main`, o marcar como lista la que esté en borrador, y esperar a que
+   pasen todos los workflows. Si algo falla, devolverla a borrador, decidir las correcciones,
+   subirlas y marcarla de nuevo como lista.
+4. Fusionarla, poner la etiqueta `vX.Y.Z` en `main` y subirla.
+5. Revisar el borrador de release y publicarlo (como pre-release mientras se prueba).
 
 ## Qué dispara la integración continua
 
-Los cambios que solo tocan documentación (`**/*.md`, `docs/`, `specs/`, `.specify/`, `.claude/` y
-`LICENSE`) no lanzan ningún workflow al subir a `dev` ni en los pull requests: no hay nada que
-compilar ni probar y se ahorran minutos de GitHub Actions. Si un commit mezcla documentación y
-código, sí se ejecuta. Las versiones (etiqueta `v*`) y el fuzz semanal no se ven afectados.
+- Subir a `dev`: nada.
+- Pull request en borrador: nada (los trabajos aparecen como omitidos).
+- Pull request lista para revisión: todos los workflows, y de nuevo con cada subida mientras siga
+  lista. No se lanzan si la PR entera solo toca documentación (`**/*.md`, `docs/`, `specs/`,
+  `.specify/`, `.claude/` y `LICENSE`).
+- Las versiones (etiqueta `v*`) y el fuzz semanal no dependen de lo anterior.
+
+Los fallos propios de Windows, la cobertura y `cargo-deny` solo se ven en la pull request.

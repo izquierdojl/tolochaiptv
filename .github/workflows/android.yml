@@ -9,6 +9,7 @@ name: Android
 on:
   pull_request:
     branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
     paths-ignore:
       - "**/*.md"
       - "docs/**"
@@ -42,6 +43,8 @@ env:
 jobs:
   build:
     name: Android APK (cargo-ndk + Gradle)
+    # A draft pull request runs nothing; marking it ready for review starts the run.
+    if: github.event.pull_request.draft != true
     runs-on: ubuntu-latest
     timeout-minutes: 120
     outputs:

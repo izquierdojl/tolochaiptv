@@ -1,18 +1,10 @@
 name: CI
 
-# Day to day work goes to dev; main only receives dev through a pull request, which is where the
-# heavier workflows (benchmarks, fuzzing, Android) run.
+# Day to day work goes to dev and runs nothing there (checks are run locally). main only receives
+# dev through a pull request, which is where every workflow runs, once it is not a draft.
 on:
-  push:
-    branches: [dev]
-    paths-ignore:
-      - "**/*.md"
-      - "docs/**"
-      - "specs/**"
-      - ".specify/**"
-      - ".claude/**"
-      - "LICENSE"
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths-ignore:
       - "**/*.md"
       - "docs/**"
@@ -33,6 +25,8 @@ env:
 jobs:
   linux:
     name: Linux (fmt, clippy, tests, coverage)
+    # A draft pull request runs nothing; marking it ready for review starts the run.
+    if: github.event.pull_request.draft != true
     runs-on: ubuntu-latest
     # Debian trixie ships mpv 0.40; research.md R-04 requires libmpv >= 0.38.
     container: debian:trixie
@@ -61,6 +55,8 @@ jobs:
 
   deny:
     name: cargo-deny (licenses, advisories)
+    # A draft pull request runs nothing; marking it ready for review starts the run.
+    if: github.event.pull_request.draft != true
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -68,6 +64,8 @@ jobs:
 
   windows:
     name: Windows (secondary, non-blocking)
+    # A draft pull request runs nothing; marking it ready for review starts the run.
+    if: github.event.pull_request.draft != true
     runs-on: windows-latest
     continue-on-error: true
     steps:
