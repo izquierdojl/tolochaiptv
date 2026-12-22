@@ -21,7 +21,10 @@ export component InfoOverlay inherits Rectangle {
         if field == InfoField.receive-rate { return @tr("Reception speed"); }
         if field == InfoField.behind { return @tr("Behind live"); }
         if field == InfoField.buffered { return @tr("Buffered ahead"); }
-        return @tr("Dropped frames");
+        if field == InfoField.dropped { return @tr("Dropped frames"); }
+        if field == InfoField.screen { return @tr("Screen"); }
+        if field == InfoField.processor { return @tr("System processor"); }
+        return @tr("System memory");
     }
 
     function shown(row: InfoRow) -> string {

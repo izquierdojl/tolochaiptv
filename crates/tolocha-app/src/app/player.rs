@@ -20,7 +20,7 @@ use tolocha_core::tracks::{TrackChoice, TrackKind};
 use tolocha_player::{PlayerEngine, VideoSurface};
 use tolocha_ui::controllers::browse::{BrowseEffect, GroupRef};
 use tolocha_ui::controllers::player::{
-    DIGIT_TIMEOUT, OVERLAY_TIMEOUT, Player, PlayerEffect, Status,
+    DIGIT_TIMEOUT, OVERLAY_TIMEOUT, Player, PlayerEffect, Status, SystemStats,
 };
 use tolocha_ui::input::{Action, InputContext};
 use tolocha_ui::present::{self, NowPlaying};
@@ -28,6 +28,7 @@ use tolocha_ui::video::VideoLayer;
 
 use crate::diagnostics::{self, ZapBench, ZapStep};
 use crate::platform::ScreenAwake;
+use crate::platform::system::SystemWatch;
 use tolocha_ui::{AppWindow, PlayerBridge, Screen};
 
 use super::{SystemClock, Ui, View, post, with_ui};
@@ -87,6 +88,8 @@ pub(super) struct Playback {
     /// Kept for the whole run and never stored (FR-014).
     muted: bool,
     awake: ScreenAwake,
+    /// Runs while the information is visible.
+    system: Option<SystemWatch>,
 }
 
 impl Playback {
@@ -157,7 +160,17 @@ impl Playback {
             notice_timer: Timer::default(),
             muted: false,
             awake: ScreenAwake::default(),
+            system: None,
         }
+    }
+
+    /// The data of the information, read only while it is visible.
+    fn set_stats(&mut self, enabled: bool) {
+        if let Some(engine) = self.engine.as_mut() {
+            engine.set_stats(enabled);
+        }
+        self.system =
+            enabled.then(|| SystemWatch::start(|stats| post(move |ui| ui.on_system_stats(stats))));
     }
 
     /// After anything that may start, pause or stop the session (FR-033).
@@ -352,6 +365,15 @@ impl Ui {
             }
         }
         self.playback.update_awake();
+    }
+
+    fn on_system_stats(&mut self, mut stats: SystemStats) {
+        if stats.screen.is_none() {
+            stats.screen = self
+                .window()
+                .and_then(|app| crate::platform::window_screen(app.window()));
+        }
+        self.player_do(|p| p.set_system_data(stats));
     }
 
     pub(super) fn on_engine_event(&mut self, event: EngineEvent) {
@@ -613,9 +635,7 @@ impl Ui {
             PlayerEffect::SelectAudio(id) => self.choose_track(TrackKind::Audio, Some(id)),
             PlayerEffect::SelectSubtitles(id) => self.choose_track(TrackKind::Subtitle, id),
             PlayerEffect::SetStats(enabled) => {
-                if let Some(engine) = self.playback.engine.as_mut() {
-                    engine.set_stats(enabled);
-                }
+                self.playback.set_stats(enabled);
                 self.present_player();
             }
             PlayerEffect::SetMuted(muted) => {
@@ -777,9 +797,7 @@ impl Ui {
         self.playback.overlay_timer.stop();
         self.playback.digit_timer.stop();
         self.playback.notice_timer.stop();
-        if let Some(engine) = self.playback.engine.as_mut() {
-            engine.set_stats(false);
-        }
+        self.playback.set_stats(false);
         self.playback.set_video(false);
         // The window goes back to what it was before the channel.
         if !was_fullscreen && let Some(app) = self.window() {

@@ -41,6 +41,7 @@ Con teclado, después solo con ratón y después solo con el mando (en Linux, fl
 | 6 | `S` en los canales con y sin subtítulos | Se activan, se desactivan y se recuerdan; o avisa de que no hay |
 | 7 | `--mem`, lista de 50.000, canal de 8 Mbit/s, 2 min, `C` abierta | `max_rss_anon_kb` por debajo de 250.000 (R-30) |
 | 8 | `I` y comparar con `ffprobe` | Los datos coinciden, se actualizan y no hay direcciones |
+| 8b | `I` y comparar pantalla, procesador y memoria con el monitor del sistema | Coinciden aproximadamente; en Android el procesador no está disponible |
 | 9 | `--bench-zap` antes y después del cambio | Sin empeorar más de un 10 % y por debajo de 1,5 s |
 | 10 | Cortar el emisor en pausa y reanudar | Se ve lo que quedaba y después «Reconectando…» |
 | 11 | Salvapantallas a 1 min; ver un canal 5 min y después salir | No se activa al reproducir y sí después (en pausa también) |

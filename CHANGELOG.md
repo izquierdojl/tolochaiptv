@@ -7,6 +7,11 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 
 ## [Unreleased]
 
+### Added
+
+- La información (`I`) muestra también la resolución y la frecuencia de la pantalla, y el uso de procesador
+  y de memoria del sistema. En Android el procesador no está disponible, porque el sistema no lo permite.
+
 ## [0.3.0] - 2026-12-22
 
 Primera versión estable.

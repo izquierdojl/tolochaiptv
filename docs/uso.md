@@ -92,7 +92,8 @@ se recuerda para ese canal, también después de cerrar la aplicación. El telet
 ## Información
 
 `I` muestra resolución, fotogramas por segundo, formatos, sonido, velocidad de recepción, búfer y
-fotogramas perdidos. Lo que la transmisión no indica aparece como «No disponible».
+fotogramas perdidos. También la resolución y la frecuencia de la pantalla, y el uso de procesador y de
+memoria del equipo (el procesador, no en Android). Lo que la transmisión o el sistema no indican aparece como «No disponible».
 
 ## Ajustes
 

@@ -10,9 +10,11 @@ use keyring_core::CredentialStore;
 use slint::android::AndroidApp;
 use slint::android::android_activity::WindowManagerFlags;
 use slint::platform::WindowEvent;
+use tolocha_ui::controllers::player::ScreenMode;
 use tolocha_ui::file_picker::{FilePicker, PickedFile};
 
 use super::Dirs;
+pub use super::system::proc::{processor_times, system_memory};
 
 /// The `TolochaActivity` object, as the address of the global reference that android-activity
 /// holds until the process ends.
@@ -187,6 +189,76 @@ pub fn display_refresh_rate() -> Option<f64> {
         Ok(rate) => rate.map(f64::from).filter(|r| *r > 0.0),
         Err(err) => {
             log::warn!("could not read the display rate: {err}");
+            None
+        }
+    }
+}
+
+/// The mode of the default display, in its own pixels: the UI of a TV is often drawn smaller.
+pub fn screen_mode() -> Option<ScreenMode> {
+    let read = with_activity(|env, activity| {
+        let windows = env
+            .call_method(
+                activity,
+                jni_str!("getWindowManager"),
+                jni_sig!(() -> android.view.WindowManager),
+                &[],
+            )?
+            .l()?;
+        let display = env
+            .call_method(
+                &windows,
+                jni_str!("getDefaultDisplay"),
+                jni_sig!(() -> android.view.Display),
+                &[],
+            )?
+            .l()?;
+        let mode = env
+            .call_method(
+                &display,
+                jni_str!("getMode"),
+                jni_sig!(() -> android.view.Display::Mode),
+                &[],
+            )?
+            .l()?;
+        let width = env
+            .call_method(
+                &mode,
+                jni_str!("getPhysicalWidth"),
+                jni_sig!(() -> int),
+                &[],
+            )?
+            .i()?;
+        let height = env
+            .call_method(
+                &mode,
+                jni_str!("getPhysicalHeight"),
+                jni_sig!(() -> int),
+                &[],
+            )?
+            .i()?;
+        let rate = env
+            .call_method(
+                &mode,
+                jni_str!("getRefreshRate"),
+                jni_sig!(() -> float),
+                &[],
+            )?
+            .f()?;
+        Ok((width, height, rate))
+    });
+    match read {
+        Ok(mode) => mode.and_then(|(width, height, rate)| {
+            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+            let millihertz = (rate * 1000.0).round() as u32;
+            Some(ScreenMode {
+                width: u32::try_from(width).ok()?,
+                height: u32::try_from(height).ok()?,
+                refresh_millihertz: Some(millihertz).filter(|r| *r > 0),
+            })
+        }),
+        Err(err) => {
+            log::warn!("could not read the display mode: {err}");
             None
         }
     }

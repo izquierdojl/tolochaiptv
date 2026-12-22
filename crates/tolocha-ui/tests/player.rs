@@ -6,7 +6,7 @@ use tolocha_core::playback::{FailReason, PauseOutcome, PlaybackStats, Seek, Seek
 use tolocha_core::tracks::{Track, TrackKind};
 use tolocha_ui::controllers::player::{
     ErrorButton, InfoField, Layer, MenuEntry, MenuMessage, PanelButton, Player, PlayerEffect,
-    PlayerNotice, Status,
+    PlayerNotice, ScreenMode, Status, SystemMemory, SystemStats,
 };
 use tolocha_ui::input::{Action, Direction, InputContext};
 
@@ -700,6 +700,9 @@ fn every_datum_has_a_row_and_missing_ones_stay_empty() {
             InfoField::Behind,
             InfoField::Buffered,
             InfoField::Dropped,
+            InfoField::Screen,
+            InfoField::Processor,
+            InfoField::Memory,
         ]
     );
     assert!(empty.iter().all(|r| r.1.is_none()), "{empty:?}");
@@ -720,6 +723,18 @@ fn every_datum_has_a_row_and_missing_ones_stay_empty() {
         },
         Duration::from_secs(5),
     );
+    p.set_system_data(SystemStats {
+        screen: Some(ScreenMode {
+            width: 3840,
+            height: 2160,
+            refresh_millihertz: Some(59_940),
+        }),
+        processor_percent: Some(12),
+        memory: Some(SystemMemory {
+            used: 6 << 30,
+            total: 31 << 29,
+        }),
+    });
     let values: Vec<_> = p.info_rows().into_iter().map(|r| r.1.unwrap()).collect();
     assert_eq!(
         values,
@@ -735,11 +750,18 @@ fn every_datum_has_a_row_and_missing_ones_stay_empty() {
             "5 s",
             "12 s",
             "3",
+            "3840×2160 · 59.94 Hz",
+            "12 %",
+            "6.0 / 15.5 GiB",
         ]
     );
     p.apply(Action::ChannelNext);
     assert!(
-        p.info_rows().iter().all(|r| r.1.is_none()),
+        p.info_rows()[..11].iter().all(|r| r.1.is_none()),
         "of the old channel"
+    );
+    assert!(
+        p.info_rows()[11..].iter().all(|r| r.1.is_some()),
+        "the device is the same"
     );
 }

@@ -36,6 +36,8 @@ transmisión. «Panel» es el panel inferior superpuesto que ya existe (001, FR-
   abajo cambian de fila.
 - Q (ajuste del usuario durante la implementación): evitar el salvapantallas mientras se reproduce y
   ocultar el ratón tras unos segundos sobre el vídeo. → A: FR-033 y FR-034.
+- Q (ajuste del usuario tras publicar la 0.3.0): mostrar también la resolución y la frecuencia vertical de la
+  pantalla y el uso de procesador y de memoria del sistema. → A: FR-035.
 
 ## Teclas durante la reproducción
 
@@ -321,6 +323,10 @@ datos.
   segundo, los formatos de vídeo y de audio, los canales de sonido y el idioma del audio, si la
   decodificación es por hardware, el caudal, los segundos disponibles en el búfer y los fotogramas
   perdidos, y actualizarse al menos una vez por segundo.
+- **FR-035**: La información DEBE incluir además datos del equipo: la resolución y la frecuencia vertical de
+  la pantalla donde está la ventana, el uso de procesador del sistema y la memoria del sistema usada y
+  total. No dependen del canal, se leen solo con la información visible y, si el sistema no los da,
+  aparecen como no disponibles.
 - **FR-021**: La información NO PUEDE mostrar la dirección del canal ni credenciales (001, FR-045).
 
 **Lista lateral**

@@ -494,6 +494,9 @@ fn info(bridge: &PlayerBridge<'_>, player: &Player) {
                 F::Behind => crate::InfoField::Behind,
                 F::Buffered => crate::InfoField::Buffered,
                 F::Dropped => crate::InfoField::Dropped,
+                F::Screen => crate::InfoField::Screen,
+                F::Processor => crate::InfoField::Processor,
+                F::Memory => crate::InfoField::Memory,
             },
             value: value.unwrap_or_default().into(),
         })

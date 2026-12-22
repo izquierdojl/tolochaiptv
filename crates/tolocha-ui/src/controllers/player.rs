@@ -123,6 +123,39 @@ pub enum InfoField {
     Behind,
     Buffered,
     Dropped,
+    /// Of the device, not of the stream (FR-035).
+    Screen,
+    Processor,
+    Memory,
+}
+
+/// The state of the device shown with the information of the stream (FR-035).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct SystemStats {
+    pub screen: Option<ScreenMode>,
+    /// Use of all the processors together, 0 to 100.
+    pub processor_percent: Option<u8>,
+    pub memory: Option<SystemMemory>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ScreenMode {
+    pub width: u32,
+    pub height: u32,
+    pub refresh_millihertz: Option<u32>,
+}
+
+/// In bytes. What the system can free at once does not count as used.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SystemMemory {
+    pub used: u64,
+    pub total: u64,
+}
+
+/// Thousandths with up to two decimals: 59.94, 60.
+fn thousandths(value: u32) -> String {
+    let text = format!("{:.2}", f64::from(value) / 1000.0);
+    text.trim_end_matches('0').trim_end_matches('.').to_owned()
 }
 
 /// What a track menu has to say besides its entries (FR-016, FR-019).
@@ -205,6 +238,7 @@ pub struct Player {
     info_visible: bool,
     /// The statistics of the channel on screen and its delay behind live.
     stats: Option<(PlaybackStats, Duration)>,
+    system: SystemStats,
 }
 
 impl Player {
@@ -227,6 +261,7 @@ impl Player {
             tracks: Vec::new(),
             info_visible: false,
             stats: None,
+            system: SystemStats::default(),
         };
         player.set_zap(zap, channel);
         player
@@ -437,7 +472,16 @@ impl Player {
     fn toggle_info(&mut self) -> PlayerEffect {
         self.info_visible = !self.info_visible;
         self.stats = None;
+        self.system = SystemStats::default();
         PlayerEffect::SetStats(self.info_visible)
+    }
+
+    pub fn set_system_data(&mut self, system: SystemStats) -> PlayerEffect {
+        if !self.info_visible {
+            return PlayerEffect::None;
+        }
+        self.system = system;
+        PlayerEffect::Changed
     }
 
     pub fn set_stats_data(&mut self, stats: PlaybackStats, behind: Duration) -> PlayerEffect {
@@ -448,8 +492,8 @@ impl Player {
         PlayerEffect::Changed
     }
 
-    /// Every datum, `None` when the stream does not give it.
-    pub fn info_rows(&self) -> [(InfoField, Option<String>); 11] {
+    /// Every datum, `None` when the stream or the system does not give it.
+    pub fn info_rows(&self) -> [(InfoField, Option<String>); 14] {
         use InfoField as F;
         let stats = self.stats.as_ref().map(|s| &s.0);
         let behind = self.stats.as_ref().map(|s| format!("{} s", seconds(s.1)));
@@ -459,13 +503,7 @@ impl Player {
                 F::Resolution,
                 get(&|s| Some(format!("{}×{}", s.width?, s.height?))),
             ),
-            (
-                F::FrameRate,
-                get(&|s| {
-                    let fps = format!("{:.2}", f64::from(s.fps_milli?) / 1000.0);
-                    Some(fps.trim_end_matches('0').trim_end_matches('.').to_owned())
-                }),
-            ),
+            (F::FrameRate, get(&|s| s.fps_milli.map(thousandths))),
             (F::VideoFormat, get(&|s| s.video_codec.clone())),
             (
                 F::Decoding,
@@ -494,6 +532,28 @@ impl Player {
                 get(&|s| Some(format!("{} s", s.ahead_ms? / 1000))),
             ),
             (F::Dropped, get(&|s| Some(s.dropped_frames.to_string()))),
+            (
+                F::Screen,
+                self.system.screen.map(|s| {
+                    let rate = s
+                        .refresh_millihertz
+                        .map(|r| format!(" · {} Hz", thousandths(r)))
+                        .unwrap_or_default();
+                    format!("{}×{}{rate}", s.width, s.height)
+                }),
+            ),
+            (
+                F::Processor,
+                self.system.processor_percent.map(|p| format!("{p} %")),
+            ),
+            (
+                F::Memory,
+                self.system.memory.map(|m| {
+                    #[allow(clippy::cast_precision_loss)]
+                    let gib = |bytes: u64| bytes as f64 / f64::from(1 << 30);
+                    format!("{:.1} / {:.1} GiB", gib(m.used), gib(m.total))
+                }),
+            ),
         ]
     }
 

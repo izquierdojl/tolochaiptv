@@ -735,5 +735,17 @@ msgid "Software"
 msgstr "Software"
 
 msgctxt "InfoOverlay"
+msgid "Screen"
+msgstr "Screen"
+
+msgctxt "InfoOverlay"
+msgid "System processor"
+msgstr "System processor"
+
+msgctxt "InfoOverlay"
+msgid "System memory"
+msgstr "System memory"
+
+msgctxt "InfoOverlay"
 msgid "Not available"
 msgstr "Not available"

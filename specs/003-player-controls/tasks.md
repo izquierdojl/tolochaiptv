@@ -220,6 +220,7 @@ almacén).
 - [X] T068 Hide the idle pointer over the video in `crates/tolocha-ui/ui/app.slint`, `crates/tolocha-ui/ui/views/player.slint` and `crates/tolocha-ui/src/pointer.rs` (R-42) (depends on T066)
 - [X] T069 Update `CHANGELOG.md` and `docs/uso.md`
 - [X] T070 Redraw `assets/branding/emblem.svg` with a satellite dish, waves and a globe instead of the play symbol, regenerate the icons with `assets/branding/generate.sh` and update `docs/identidad-visual.md`
+- [X] T071 [US6] Add the screen, processor and memory of the system to the information: tests and rows in `crates/tolocha-ui/`, reading in `crates/tolocha-app/src/platform/system.rs` (Linux, Android, Windows), and docs (FR-035)
 
 ---
 

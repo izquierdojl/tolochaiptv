@@ -38,7 +38,8 @@ log = "0.4"
 postcard = { version = "1.2", default-features = false, features = ["use-std"] }
 proptest = "1.12"
 rfd = { version = "0.18", default-features = false, features = ["xdg-portal"] }
-slint = "1.19"
+# Tied to a minor version by `unstable-winit-030` (specs/003-player-controls/research.md R-37).
+slint = "~1.19"
 slint-build = "1.19"
 sys-locale = "0.3"
 rusqlite = { version = "0.44", features = ["bundled"] }
