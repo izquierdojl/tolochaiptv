@@ -1,13 +1,13 @@
 //! [`MpvEngine`]: plays streams with libmpv and publishes [`EngineEvent`]s.
 
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use libmpv2::events::{Event, PropertyData};
 use libmpv2::{Format, Mpv, mpv_end_file_reason, mpv_error};
 
+use super::ffi::{self, MpvEvent};
 use super::surface::MpvVideoSurface;
 use crate::{EngineError, EngineEvent, PlayRequest, PlayerEngine};
 
@@ -53,9 +53,9 @@ const CACHE_BUFFERING: u64 = 2;
 #[derive(Debug, Default)]
 pub(super) struct Shared {
     subscribers: Mutex<Vec<Sender<EngineEvent>>>,
-    /// `loadfile` commands issued; the event thread counts `START_FILE`s and ignores events of
-    /// replaced files until both match.
-    requested: AtomicU64,
+    /// Playlist entry id of the last file asked for. The event thread ignores the events of
+    /// older files; an entry of a nested playlist has a newer id and counts.
+    requested: AtomicI64,
     /// When the current `loadfile` was issued (SC-004).
     loaded_at: Mutex<Option<Instant>>,
     /// `PLAYBACK_RESTART` arrived: the surface emits `FirstFrame` after its next render.
@@ -192,18 +192,13 @@ impl PlayerEngine for MpvEngine {
             .loaded_at
             .lock()
             .unwrap_or_else(PoisonError::into_inner) = Some(Instant::now());
-        self.shared.requested.fetch_add(1, Ordering::SeqCst);
-        // `loadfile <url> <flags> <index> <options>` (mpv >= 0.38).
-        let result = self.mpv.command(
-            "loadfile",
-            &[request.url.expose(), "replace", "-1", &options],
-        );
-        result.map_err(|err| {
-            self.shared.requested.fetch_sub(1, Ordering::SeqCst);
+        let entry = ffi::loadfile(self.mpv, request.url.expose(), &options).map_err(|err| {
             // The error never contains the URL; log it as given by libmpv.
             log::warn!("loadfile of {} failed: {err}", request.url.redacted());
             EngineError::Internal
-        })
+        })?;
+        self.shared.requested.store(entry, Ordering::SeqCst);
+        Ok(())
     }
 
     fn stop(&mut self) {
@@ -232,8 +227,8 @@ fn escape(value: &str) -> String {
 /// Turns mpv events of the current file into [`EngineEvent`]s, on the event thread.
 struct Tracker {
     shared: Arc<Shared>,
-    /// `START_FILE`s seen.
-    started: u64,
+    /// Playlist entry id of the last `START_FILE`.
+    entry: i64,
     first_frame_done: bool,
     buffering: bool,
 }
@@ -242,35 +237,28 @@ impl Tracker {
     fn new(shared: Arc<Shared>) -> Self {
         Self {
             shared,
-            started: 0,
+            entry: 0,
             first_frame_done: false,
             buffering: false,
         }
     }
 
     fn current(&self) -> bool {
-        self.started == self.shared.requested.load(Ordering::SeqCst)
+        self.entry >= self.shared.requested.load(Ordering::SeqCst)
     }
 
     fn run(mut self, client: &Mpv) {
         loop {
-            match client.wait_event(-1.0) {
-                None => {}
-                Some(Ok(Event::Shutdown)) => return,
-                Some(Ok(event)) => self.on_event(client, &event),
-                // Without asynchronous requests, only END_FILE carries an error.
-                Some(Err(err)) if self.current() => {
-                    log::warn!("stream ended with an error: {err}");
-                    self.shared.emit(EngineEvent::Failed(map_error(&err)));
-                }
-                Some(Err(_)) => {}
+            match ffi::wait_event(client) {
+                MpvEvent::Shutdown => return,
+                event => self.on_event(client, event),
             }
         }
     }
 
-    fn on_event(&mut self, client: &Mpv, event: &Event<'_>) {
-        if let Event::StartFile = event {
-            self.started += 1;
+    fn on_event(&mut self, client: &Mpv, event: MpvEvent) {
+        if let MpvEvent::StartFile { entry } = event {
+            self.entry = entry;
             if self.current() {
                 self.first_frame_done = false;
                 self.buffering = false;
@@ -282,15 +270,20 @@ impl Tracker {
             return;
         }
         match event {
-            Event::PlaybackRestart => self.restarted(client),
-            Event::EndFile(reason) => {
+            MpvEvent::PlaybackRestart => self.restarted(client),
+            MpvEvent::EndFile { error, .. } if error < 0 => {
+                let err = libmpv2::Error::Raw(error);
+                log::warn!("stream ended with an error: {err}");
+                self.shared.emit(EngineEvent::Failed(map_error(&err)));
+            }
+            MpvEvent::EndFile { reason, .. } => {
                 // EOF on a live stream: the connection was lost (FR-020). Stop, quit and
                 // redirect are not failures.
-                if *reason == mpv_end_file_reason::Eof {
+                if reason == mpv_end_file_reason::Eof {
                     self.shared.emit(EngineEvent::StreamLost);
                 }
             }
-            Event::VideoReconfig => {
+            MpvEvent::VideoReconfig => {
                 let width = client.get_property::<i64>("width");
                 let height = client.get_property::<i64>("height");
                 if let (Ok(width), Ok(height)) = (width, height) {
@@ -307,12 +300,11 @@ impl Tracker {
                     });
                 }
             }
-            Event::PropertyChange {
-                reply_userdata: PAUSED_FOR_CACHE,
-                change: PropertyData::Flag(paused),
-                ..
+            MpvEvent::Flag {
+                userdata: PAUSED_FOR_CACHE,
+                value: paused,
             } => {
-                if *paused && !self.buffering {
+                if paused && !self.buffering {
                     self.buffering = true;
                     let percent = client
                         .get_property::<i64>("cache-buffering-state")
@@ -320,18 +312,17 @@ impl Tracker {
                     self.shared.emit(EngineEvent::Buffering {
                         percent: u8::try_from(percent.clamp(0, 100)).unwrap_or(0),
                     });
-                } else if !*paused && self.buffering {
+                } else if !paused && self.buffering {
                     self.buffering = false;
                     self.shared.emit(EngineEvent::Playing);
                 }
             }
-            Event::PropertyChange {
-                reply_userdata: CACHE_BUFFERING,
-                change: PropertyData::Int64(percent),
-                ..
+            MpvEvent::Int {
+                userdata: CACHE_BUFFERING,
+                value: percent,
             } if self.buffering => {
                 self.shared.emit(EngineEvent::Buffering {
-                    percent: u8::try_from((*percent).clamp(0, 100)).unwrap_or(0),
+                    percent: u8::try_from(percent.clamp(0, 100)).unwrap_or(0),
                 });
             }
             _ => {}

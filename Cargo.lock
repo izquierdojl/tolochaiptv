@@ -5605,6 +5605,7 @@ version = "0.2.0"
 dependencies = [
  "glow",
  "libmpv2",
+ "libmpv2-sys",
  "log",
  "tolocha-core",
 ]

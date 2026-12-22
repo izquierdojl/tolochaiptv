@@ -7,6 +7,12 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 
 ## [Unreleased]
 
+### Fixed
+
+- Un canal ya no se queda en «Cargando…» ni se corta a los 10 segundos, ni deja así a los
+  siguientes, tras cambiar de canal muy rápido, salir del reproductor nada más abrirlo o abrir
+  una URL que devuelve otra lista M3U.
+
 ## [0.2.0] - 2026-12-22
 
 ### Added

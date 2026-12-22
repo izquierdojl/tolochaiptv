@@ -1,0 +1,130 @@
+//! The two libmpv calls whose result the `libmpv2` crate discards: the playlist entry id that
+//! `loadfile` returns and the one that `START_FILE` carries. The engine tells the files apart by
+//! it.
+
+use std::ffi::{CStr, CString, c_char};
+
+use libmpv2::{EndFileReason, Mpv};
+use libmpv2_sys as sys;
+
+/// The events the engine uses.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum MpvEvent {
+    StartFile {
+        entry: i64,
+    },
+    PlaybackRestart,
+    EndFile {
+        reason: EndFileReason,
+        /// A negative `mpv_error` when the file failed.
+        error: i32,
+    },
+    VideoReconfig,
+    Flag {
+        userdata: u64,
+        value: bool,
+    },
+    Int {
+        userdata: u64,
+        value: i64,
+    },
+    Shutdown,
+}
+
+/// Replaces what is playing with `url` and returns the playlist entry id of the new file.
+/// Ids only grow during the life of the mpv core.
+pub(super) fn loadfile(mpv: &Mpv, url: &str, options: &str) -> Result<i64, libmpv2::Error> {
+    // `loadfile <url> <flags> <index> <options>` (mpv >= 0.38).
+    let args = ["loadfile", url, "replace", "-1", options]
+        .into_iter()
+        .map(CString::new)
+        .collect::<Result<Vec<_>, _>>()?;
+    let mut pointers: Vec<*const c_char> = args.iter().map(|a| a.as_ptr()).collect();
+    pointers.push(std::ptr::null());
+    let mut result = sys::mpv_node {
+        u: sys::mpv_node__bindgen_ty_1 { int64: 0 },
+        format: sys::mpv_format_MPV_FORMAT_NONE,
+    };
+    // SAFETY: the handle is alive, `pointers` is a null-terminated array of strings that `args`
+    // keeps alive during the call, and `result` is a valid place for the result.
+    let code =
+        unsafe { sys::mpv_command_ret(mpv.ctx.as_ptr(), pointers.as_mut_ptr(), &raw mut result) };
+    if code < 0 {
+        return Err(libmpv2::Error::Raw(code));
+    }
+    // SAFETY: `result` was filled by the successful command above.
+    let entry = unsafe { map_int(&result, c"playlist_entry_id") };
+    // SAFETY: frees, once, what mpv allocated for `result`; nothing borrows from it anymore.
+    unsafe { sys::mpv_free_node_contents(&raw mut result) };
+    entry.ok_or(libmpv2::Error::Null)
+}
+
+/// The integer under `key` when `node` is a map that has it.
+///
+/// # Safety
+/// `node` must be a valid node filled by libmpv and not freed yet.
+unsafe fn map_int(node: &sys::mpv_node, key: &CStr) -> Option<i64> {
+    if node.format != sys::mpv_format_MPV_FORMAT_NODE_MAP {
+        return None;
+    }
+    // SAFETY: a map node holds `list`, with `num` keys and `num` values.
+    unsafe {
+        let list = node.u.list.as_ref()?;
+        (0..usize::try_from(list.num).ok()?).find_map(|i| {
+            let value = &*list.values.add(i);
+            if CStr::from_ptr(*list.keys.add(i)) == key
+                && value.format == sys::mpv_format_MPV_FORMAT_INT64
+            {
+                Some(value.u.int64)
+            } else {
+                None
+            }
+        })
+    }
+}
+
+/// Blocks until the next event the engine uses. Only one thread may wait on `client`, and the
+/// wrapper's own `wait_event` must not be used on it.
+pub(super) fn wait_event(client: &Mpv) -> MpvEvent {
+    loop {
+        // SAFETY: the handle is alive and only this thread waits on it, so the event and its
+        // data stay valid until the next call, after they have been copied out below.
+        let event = unsafe { &*sys::mpv_wait_event(client.ctx.as_ptr(), -1.0) };
+        match event.event_id {
+            sys::mpv_event_id_MPV_EVENT_SHUTDOWN => return MpvEvent::Shutdown,
+            sys::mpv_event_id_MPV_EVENT_PLAYBACK_RESTART => return MpvEvent::PlaybackRestart,
+            sys::mpv_event_id_MPV_EVENT_VIDEO_RECONFIG => return MpvEvent::VideoReconfig,
+            sys::mpv_event_id_MPV_EVENT_START_FILE => {
+                // SAFETY: the data of START_FILE is a `mpv_event_start_file`.
+                let data = unsafe { &*event.data.cast::<sys::mpv_event_start_file>() };
+                return MpvEvent::StartFile {
+                    entry: data.playlist_entry_id,
+                };
+            }
+            sys::mpv_event_id_MPV_EVENT_END_FILE => {
+                // SAFETY: the data of END_FILE is a `mpv_event_end_file`.
+                let data = unsafe { &*event.data.cast::<sys::mpv_event_end_file>() };
+                return MpvEvent::EndFile {
+                    reason: data.reason,
+                    error: data.error,
+                };
+            }
+            sys::mpv_event_id_MPV_EVENT_PROPERTY_CHANGE => {
+                // SAFETY: the data of PROPERTY_CHANGE is a `mpv_event_property`.
+                let property = unsafe { &*event.data.cast::<sys::mpv_event_property>() };
+                let userdata = event.reply_userdata;
+                if property.format == sys::mpv_format_MPV_FORMAT_FLAG {
+                    // SAFETY: a flag property points to a C int.
+                    let value = unsafe { *property.data.cast::<std::ffi::c_int>() } != 0;
+                    return MpvEvent::Flag { userdata, value };
+                }
+                if property.format == sys::mpv_format_MPV_FORMAT_INT64 {
+                    // SAFETY: an int64 property points to an `i64`.
+                    let value = unsafe { *property.data.cast::<i64>() };
+                    return MpvEvent::Int { userdata, value };
+                }
+            }
+            _ => {}
+        }
+    }
+}

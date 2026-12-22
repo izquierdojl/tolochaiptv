@@ -95,3 +95,80 @@ fn plays_fails_and_replaces() {
         "stop is silent: {seen:?}"
     );
 }
+
+/// A short source that never ends during a test.
+const CLIP: &str = "av://lavfi:testsrc=size=320x240:rate=25:duration=30";
+
+/// Plays `url` and waits for its first frame.
+fn assert_starts(engine: &mut MpvEngine, rx: &Receiver<EngineEvent>, url: &str, what: &str) {
+    while rx.try_recv().is_ok() {}
+    engine.play(request(url)).unwrap();
+    let seen = until(rx, |e| matches!(e, EngineEvent::FirstFrame { .. }));
+    assert!(
+        matches!(seen.last(), Some(EngineEvent::FirstFrame { .. })),
+        "{what}: {seen:?}"
+    );
+}
+
+/// mpv drops a file replaced before it started, without any event for it.
+#[test]
+fn a_burst_of_zaps_does_not_silence_the_engine() {
+    let mut engine = MpvEngine::headless().expect("libmpv starts");
+    let rx = engine.events();
+    assert_starts(&mut engine, &rx, CLIP, "before the burst");
+
+    for _ in 0..3 {
+        engine.play(request(CLIP)).unwrap();
+    }
+    let seen = until(&rx, |e| matches!(e, EngineEvent::FirstFrame { .. }));
+    assert!(
+        matches!(seen.last(), Some(EngineEvent::FirstFrame { .. })),
+        "last of the burst: {seen:?}"
+    );
+    assert_starts(&mut engine, &rx, CLIP, "the channel after the burst");
+}
+
+#[test]
+fn stopping_at_once_does_not_silence_the_engine() {
+    let mut engine = MpvEngine::headless().expect("libmpv starts");
+    let rx = engine.events();
+    engine.play(request(CLIP)).unwrap();
+    engine.stop();
+    std::thread::sleep(Duration::from_millis(500));
+    assert_starts(&mut engine, &rx, CLIP, "the channel after stop");
+}
+
+/// A channel URL may answer with another playlist: mpv then starts one file for the list and
+/// one for its entry.
+#[test]
+fn a_nested_playlist_does_not_silence_the_engine() {
+    let dir = std::env::temp_dir().join(format!("tolocha-nested-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("tone.wav"), silent_wav(30)).unwrap();
+    let list = dir.join("nested.m3u");
+    std::fs::write(&list, "#EXTM3U\n#EXTINF:-1,entry\ntone.wav\n").unwrap();
+
+    let mut engine = MpvEngine::headless().expect("libmpv starts");
+    let rx = engine.events();
+    assert_starts(&mut engine, &rx, list.to_str().unwrap(), "the nested entry");
+    assert_starts(&mut engine, &rx, CLIP, "the channel after the list");
+    engine.stop();
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// 8 kHz mono 8-bit PCM silence.
+fn silent_wav(seconds: u32) -> Vec<u8> {
+    let data = 8000 * seconds;
+    let mut wav = b"RIFF".to_vec();
+    wav.extend((36 + data).to_le_bytes());
+    wav.extend(b"WAVEfmt ");
+    wav.extend(16_u32.to_le_bytes());
+    wav.extend([1, 0, 1, 0]);
+    wav.extend(8000_u32.to_le_bytes());
+    wav.extend(8000_u32.to_le_bytes());
+    wav.extend([1, 0, 8, 0]);
+    wav.extend(b"data");
+    wav.extend(data.to_le_bytes());
+    wav.resize(wav.len() + data as usize, 128);
+    wav
+}
