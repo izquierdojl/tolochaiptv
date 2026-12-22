@@ -144,6 +144,14 @@ Todo lo que se superpone usa el fondo `overlay` y deja ver la imagen.
 | Información | Tarjeta arriba a la izquierda (a la derecha con la lista abierta), sin nada enfocable |
 | Avisos | Píldora centrada arriba durante 2 s (distancia al directo, límite, reanudación) |
 | Pausa y silencio | «⏸ En pausa» sobre el vídeo; «🔇 Silencio» arriba a la derecha |
+| Barra de un vídeo | Encima de las filas del panel: transcurrido, trazo `line-strong` con lo cargado en `pine-400` y lo visto y el mando en `brand`, y duración. La zona táctil mide al menos `touch-min`; al apuntar se muestra el tiempo de destino |
+| Pantalla final | Tarjeta centrada: siguiente entrada, cuenta atrás y botones en una fila; el foco empieza en «Siguiente» o, si no la hay, en «Ver de nuevo» |
+
+## Progreso en las filas
+
+A la derecha de la fila, antes de la estrella: en un vídeo a medias, el porcentaje sobre una barra fina
+(`line-strong` de fondo, `brand` lo visto); en uno terminado, «✓ Visto» en `muted`. Siempre hay texto:
+el estado no depende solo del color. Los canales en directo no muestran nada.
 
 ## Emblema
 
