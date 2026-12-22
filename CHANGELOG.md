@@ -35,7 +35,8 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 - Android: solo se admiten dispositivos de 64 bits (ARM de 64 bits y x86_64). ARM de 32 bits queda
   descartado.
 - Los informes de `--bench-startup` y `--bench-zap` también se registran con el prefijo `bench`.
-- CI: los cambios que solo tocan documentación ya no lanzan los workflows.
+- CI: las subidas a `dev` y los pull requests en borrador no ejecutan ningún workflow, y los pull
+  requests que solo tocan documentación tampoco.
 - CI: el fuzzing semanal dura 15 minutos en lugar de una hora.
 
 ### Fixed
