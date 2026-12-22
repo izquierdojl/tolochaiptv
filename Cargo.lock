@@ -5561,6 +5561,7 @@ version = "0.2.0"
 dependencies = [
  "android-native-keyring-store",
  "android_logger",
+ "dbus",
  "dbus-secret-service-keyring-store",
  "jni 0.22.5",
  "keyring-core",

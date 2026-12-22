@@ -269,6 +269,7 @@ pub fn run(
 
     connect(&app);
     player::connect(&app);
+    tolocha_ui::pointer::connect(&app);
     with_ui(Ui::start);
     with_ui(Ui::check_refreshes);
     match options.screen.as_deref() {

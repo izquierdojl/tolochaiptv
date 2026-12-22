@@ -43,8 +43,10 @@ Con teclado, después solo con ratón y después solo con el mando (en Linux, fl
 | 8 | `I` y comparar con `ffprobe` | Los datos coinciden, se actualizan y no hay direcciones |
 | 9 | `--bench-zap` antes y después del cambio | Sin empeorar más de un 10 % y por debajo de 1,5 s |
 | 10 | Cortar el emisor en pausa y reanudar | Se ve lo que quedaba y después «Reconectando…» |
+| 11 | Salvapantallas a 1 min; ver un canal 5 min y después salir | No se activa al reproducir y sí después (en pausa también) |
+| 12 | Dejar el ratón quieto 3 s sobre el vídeo, sobre un botón y sobre la lista lateral | Solo se oculta sobre el vídeo; reaparece al moverlo |
 
-En Android, repetir los pasos 2 a 8 en el emulador o en la caja; comprobar además las fuentes de los
+En Android, repetir los pasos 2 a 8 y 11 en el emulador o en la caja; comprobar además las fuentes de los
 subtítulos de texto (R-34) y las teclas Información y Reproducción/Pausa.
 
 Los resultados se anotan en `validation.md`. Referencias: [teclas](./contracts/input-actions.md),

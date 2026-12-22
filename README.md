@@ -49,11 +49,17 @@ completo está en [docs/uso.md](docs/uso.md).
 | Volver | Esc, Retroceso | Botón «Volver», botón lateral | Atrás |
 | Menú del canal | Menú, Mayús+F10 | Clic derecho, pulsación larga | Menú, OK mantenido |
 | Buscar | `/`, Ctrl+F | Botón «Buscar» | Buscar, o el botón de la barra |
-| Favorito | F | Estrella del canal | Menú del canal |
+| Favorito | B | Estrella del canal | Menú del canal |
 | Listas / Ajustes | L / S | Botones de la barra | Botones de la barra |
 | Cambiar de canal | Flechas arriba y abajo, RePág, AvPág | Rueda, botones del panel | Arriba, abajo, CH+ y CH− |
 | Número de canal | 0–9 | Teclado en pantalla (botón «123») | Teclado en pantalla |
-| Pantalla completa | F11 | Doble clic | — |
+| Pantalla completa | F, F11 | Doble clic, botón del panel | — |
+| Retroceder / avanzar | Flechas izquierda y derecha | Botones del panel | Izquierda y derecha |
+| Pausa | Espacio | Botón del panel | Reproducir/Pausa |
+| Silencio | M | Botón del panel | Botón del panel |
+| Lista sobre el vídeo | C | Botón «Canales» | Botón «Canales» |
+| Audio / subtítulos | A / S | Botones del panel | Botones del panel |
+| Información | I | Botón del panel | Información |
 
 ## Privacidad
 

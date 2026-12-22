@@ -26,6 +26,7 @@ subtítulos desactivados hasta conocer las pistas.
 | `Tracks(lista)` | Al conocerse las pistas y cada vez que cambian ellas o la selección |
 | `Buffer { start, position, end }` | Cada 500 ms mientras hay un canal abierto |
 | `BufferFull` | En pausa, al llenarse el búfer; no si la transmisión se ha cortado (R-32) |
+| `JumpIgnored(milisegundos)` | El destino de `seek_by` no estaba en el búfer: no ha habido salto y la sesión lo descuenta |
 | `Stats(PlaybackStats)` | Cada 500 ms con `set_stats(true)` |
 
 Los eventos de un canal anterior se descartan por el identificador de entrada, como los actuales.

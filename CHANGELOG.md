@@ -7,6 +7,30 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 
 ## [Unreleased]
 
+**Atención: dos teclas cambian de significado.** `F` pone la pantalla completa (antes marcaba
+favoritos, que ahora es `B`) y, durante la reproducción, `S` abre los subtítulos (antes, Ajustes; fuera
+del reproductor `S` sigue abriendo Ajustes).
+
+### Added
+
+- Retroceder y avanzar de 5 en 5 segundos dentro de un búfer en memoria de hasta 60 segundos, y pausa,
+  que se reanuda sola cuando el búfer se llena.
+- Lista de canales y carpetas sobre el vídeo (`C`), sin detenerlo.
+- Elección de pista de audio (`A`) y de subtítulos (`S`), recordada por canal. Se guarda en la base de
+  datos (migración 0002, sin perder datos).
+- Información de la transmisión (`I`), silencio (`M`) y pantalla completa (`F`).
+- Panel de reproducción en dos filas; tecla Reproducir/Pausa del mando en Android.
+- El salvapantallas y el apagado de la pantalla no se activan mientras se reproduce un canal.
+- El ratón se oculta tras 3 segundos quieto sobre el vídeo.
+- `scripts/live-server.py` sirve la batería de prueba a velocidad real.
+
+### Changed
+
+- Nuevo emblema: una parabólica con ondas en la montaña y un sol que es también un globo, en lugar del
+  símbolo de reproducción.
+- El búfer tiene un límite fijo (48 MiB), por lo que un canal de mucho caudal ya no supera el
+  presupuesto de memoria.
+
 ### Fixed
 
 - Un canal ya no se queda en «Cargando…» ni se corta a los 10 segundos, ni deja así a los

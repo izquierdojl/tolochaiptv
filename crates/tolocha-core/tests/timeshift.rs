@@ -124,3 +124,27 @@ fn a_reset_goes_back_to_live_with_an_empty_buffer() {
     assert!(!shift.paused());
     assert_eq!(shift.rewind(), None);
 }
+
+/// With the buffer full, what can be jumped to may start after the position (the next key frame):
+/// the engine ignores jumps to before it, so they must not be counted.
+#[test]
+fn jumps_never_land_before_what_can_be_jumped_to() {
+    let mut shift = watching(100, 140, 143);
+    for _ in 0..4 {
+        shift.rewind();
+    }
+    shift.set_window(window(127, 120, 163));
+    assert_eq!(shift.rewind(), None);
+    assert_eq!(
+        shift.forward(),
+        Some(7000),
+        "up to the first reachable point"
+    );
+    assert_eq!(shift.behind(), secs(13.0));
+
+    let mut short = watching(100, 140, 143);
+    short.rewind();
+    short.set_window(window(142, 135, 148));
+    assert_eq!(short.forward(), None, "it would jump past live");
+    assert_eq!(short.behind(), secs(5.0));
+}

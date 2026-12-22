@@ -36,6 +36,8 @@ const PLAYER: &str = include_str!("../ui/views/player.slint");
 const TOP_BAR: &str = include_str!("../ui/components/top_bar.slint");
 const ROW: &str = include_str!("../ui/components/focus_row.slint");
 const CHANNEL_ROW: &str = include_str!("../ui/components/channel_row.slint");
+const SIDE: &str = include_str!("../ui/components/side_panel.slint");
+const TRACK_MENU: &str = include_str!("../ui/components/track_menu.slint");
 
 #[derive(Debug)]
 enum Pad {
@@ -248,6 +250,82 @@ fn player() {
                 Pad::Key(K::Right),
                 &[(PLAYER, "PlayerBridge.next()")],
             ),
+        ],
+    );
+}
+
+/// A player action with its button on the panel: the way of the pointer, and of the D-pad.
+fn on_panel(action: A, keyboard: K, button: &'static str) -> Way {
+    let mouse: &'static [_] = Box::leak(Box::new([(PLAYER, button)]));
+    way(
+        action,
+        C::Playback,
+        key(keyboard),
+        Pad::Control(PLAYER, button),
+        mouse,
+    )
+}
+
+/// The actions of specification 003 (SC-001, FR-004). Full screen has no way on a TV.
+#[test]
+fn playback_controls() {
+    let seek = |action, k, button: &'static str| {
+        let mouse: &'static [_] = Box::leak(Box::new([(PLAYER, button)]));
+        way(action, C::Playback, key(k), Pad::Key(k), mouse)
+    };
+    check(
+        "playback",
+        &[
+            seek(A::SeekBack, K::Left, "PanelButton.seek-back"),
+            seek(A::SeekForward, K::Right, "PanelButton.seek-forward"),
+            on_panel(A::TogglePause, K::Space, "PanelButton.pause"),
+            on_panel(A::ToggleMute, K::Char('m'), "PanelButton.mute"),
+            on_panel(A::ToggleInfo, K::Char('i'), "PanelButton.info"),
+            on_panel(A::ToggleSideList, K::Char('c'), "PanelButton.channels"),
+            on_panel(A::OpenAudioMenu, K::Char('a'), "PanelButton.audio"),
+            on_panel(A::OpenSubtitleMenu, K::Char('s'), "PanelButton.subtitles"),
+            way(
+                A::ToggleFullscreen,
+                C::Playback,
+                key(K::Char('f')),
+                Pad::None,
+                &[(PLAYER, "PanelButton.fullscreen")],
+            ),
+        ],
+    );
+}
+
+#[test]
+fn side_list_and_track_menu() {
+    check(
+        "side list",
+        &[
+            move_focus(C::SideList),
+            activate(C::SideList, SIDE, "BrowseBridge.channel-clicked(i)"),
+            back(C::SideList, SIDE, "root.close()"),
+            way(
+                A::ContextMenu,
+                C::SideList,
+                key(K::Menu),
+                Pad::Hold,
+                &[(SIDE, "BrowseBridge.channel-menu(i)")],
+            ),
+            way(
+                A::ToggleFavorite,
+                C::SideList,
+                key(K::Char('b')),
+                // Through the context menu.
+                Pad::Control(SIDE, "BrowseBridge.channel-menu(i)"),
+                &[(SIDE, "BrowseBridge.star-clicked(i)")],
+            ),
+        ],
+    );
+    check(
+        "track menu",
+        &[
+            move_focus(C::TrackMenu),
+            activate(C::TrackMenu, TRACK_MENU, "root.chosen(i)"),
+            back(C::TrackMenu, TRACK_MENU, "root.close()"),
         ],
     );
 }

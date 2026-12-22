@@ -14,7 +14,8 @@ Completar el reproductor con los controles habituales de mpv y una lista de cana
    del núcleo lleva el retraso y limita los saltos.
 3. **Pistas**: menús de audio y subtítulos, con la elección guardada por canal en una tabla nueva.
 4. **Lista lateral**: el controlador `Browse` actual en modo de una columna, sobre el vídeo.
-5. **Panel de dos filas**, información de la reproducción, avisos, textos y documentación.
+5. **Pantalla y ratón**: sin salvapantallas al reproducir (R-41) y ratón oculto sobre el vídeo (R-42).
+6. **Panel de dos filas**, información de la reproducción, avisos, textos y documentación.
 
 La viabilidad del búfer, la pausa y el cambio de pista se comprobó con mpv antes de diseñar
 ([research.md](./research.md), R-29 a R-34).
@@ -41,7 +42,7 @@ validación manual de [quickstart.md](./quickstart.md).
 **Constraints**: memoria propia < 250 MB a 1080p con el búfer lleno (estimación: 238 a 242 MB); ninguna
 lectura de mpv en el hilo de la interfaz.
 
-**Scale/Scope**: 32 requisitos, 6 historias; dos componentes de interfaz nuevos y dos módulos del núcleo.
+**Scale/Scope**: 34 requisitos, 6 historias; dos componentes de interfaz nuevos y dos módulos del núcleo.
 
 ## Constitution Check
 

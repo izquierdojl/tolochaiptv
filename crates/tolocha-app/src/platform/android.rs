@@ -8,6 +8,7 @@ use jni::objects::{JObject, JString};
 use jni::{JavaVM, jni_sig, jni_str};
 use keyring_core::CredentialStore;
 use slint::android::AndroidApp;
+use slint::android::android_activity::WindowManagerFlags;
 use slint::platform::WindowEvent;
 use tolocha_ui::file_picker::{FilePicker, PickedFile};
 
@@ -16,6 +17,9 @@ use super::Dirs;
 /// The `TolochaActivity` object, as the address of the global reference that android-activity
 /// holds until the process ends.
 static ACTIVITY: OnceLock<usize> = OnceLock::new();
+
+/// The app, to change the flags of its window.
+static APP: OnceLock<AndroidApp> = OnceLock::new();
 
 /// Where the remote control keys go: the window, from the event loop.
 static KEY_SINK: OnceLock<Box<dyn Fn(WindowEvent) + Send + Sync>> = OnceLock::new();
@@ -54,6 +58,29 @@ pub extern "system" fn Java_io_github_izquierdojl_tolochaiptv_TolochaActivity_on
 /// Remembers the activity so the file picker can call it from any thread.
 pub fn init(app: &AndroidApp) {
     let _ = ACTIVITY.set(app.activity_as_ptr() as usize);
+    let _ = APP.set(app.clone());
+}
+
+/// The flag of the window that keeps the screen on; it needs no permission.
+#[derive(Debug, Default)]
+pub struct Awake;
+
+impl Awake {
+    #[allow(clippy::unused_self)]
+    pub fn set(&mut self, on: bool) {
+        let Some(app) = APP.get() else {
+            return;
+        };
+        let (flag, none) = (
+            WindowManagerFlags::KEEP_SCREEN_ON,
+            WindowManagerFlags::empty(),
+        );
+        if on {
+            app.set_window_flags(flag, none);
+        } else {
+            app.set_window_flags(none, flag);
+        }
+    }
 }
 
 /// Only used without `internal_data_path`, which `android_main` passes as the root.

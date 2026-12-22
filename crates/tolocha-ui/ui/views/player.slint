@@ -169,10 +169,11 @@ export component PlayerView inherits Rectangle {
     }
 
     touch := TouchArea {
+        mouse-cursor: PointerBridge.idle ? MouseCursor.none : MouseCursor.default;
         clicked => { PlayerBridge.clicked(); }
         double-clicked => { PlayerBridge.double-clicked(); }
         pointer-event(event) => {
-            if event.kind == PointerEventKind.move { PlayerBridge.pointer-moved(); }
+            if event.kind == PointerEventKind.move && !PointerBridge.refreshing { PlayerBridge.pointer-moved(); }
             if event.kind == PointerEventKind.up && event.button == PointerEventButton.back {
                 PointerBridge.back();
             }

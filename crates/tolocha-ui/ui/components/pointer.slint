@@ -2,4 +2,13 @@
 export global PointerBridge {
     // The side "back" button of a mouse.
     callback back();
+    // It has not moved for a while during playback: hidden over the video (FR-034).
+    in-out property <bool> idle;
+    // Where it is in the window.
+    in-out property <length> x;
+    in-out property <length> y;
+    // Asks for a move event at the same place: Slint only changes the cursor on one. It arrives
+    // while `refreshing`, so that nobody takes it for the user's hand.
+    callback refresh();
+    in property <bool> refreshing;
 }

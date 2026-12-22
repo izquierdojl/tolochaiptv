@@ -244,7 +244,21 @@ impl PlayerEngine for MpvEngine {
 
     fn seek_by(&mut self, milliseconds: i64) {
         #[allow(clippy::cast_precision_loss)]
-        let seconds = format!("{:.3}", milliseconds as f64 / 1000.0);
+        let jump = milliseconds as f64 / 1000.0;
+        // mpv ignores a jump out of the buffer and still answers that it went well.
+        let reachable = self.mpv.get_property::<f64>("time-pos").is_ok_and(|from| {
+            ffi::cache_state(self.mpv).is_some_and(|state| {
+                state
+                    .ranges
+                    .iter()
+                    .any(|&(start, end)| (start..=end).contains(&(from + jump)))
+            })
+        });
+        if !reachable {
+            self.shared.emit(EngineEvent::JumpIgnored(milliseconds));
+            return;
+        }
+        let seconds = format!("{jump:.3}");
         if let Err(err) = self.mpv.command("seek", &[&seconds, "relative+exact"]) {
             log::warn!("mpv seek failed: {err}");
         }
@@ -430,18 +444,21 @@ impl Tracker {
             return;
         };
         let paused = client.get_property::<bool>("pause").unwrap_or(false);
-        // A second of slack: the position may sit just outside a range after a jump.
+        // The range being played ends after the position (with a second of slack), but once the
+        // buffer is full it may start at the next key frame, ahead of it.
         let range = state
             .ranges
             .iter()
-            .find(|(start, end)| position >= start - 1.0 && position <= end + 1.0);
-        if let Some(&(start, end)) = range {
-            self.shared.emit(EngineEvent::Buffer(Window {
-                start_ms: milliseconds(start),
-                position_ms: milliseconds(position),
-                end_ms: milliseconds(end),
-            }));
-        }
+            .filter(|(_, end)| position <= end + 1.0)
+            .min_by(|a, b| a.0.total_cmp(&b.0));
+        // mpv has no range for a moment after a full buffer drops its beginning, and it would
+        // ignore a jump without saying so: an empty window tells that none can be made.
+        let (start, end) = range.copied().unwrap_or((position, position));
+        self.shared.emit(EngineEvent::Buffer(Window {
+            start_ms: milliseconds(start),
+            position_ms: milliseconds(position),
+            end_ms: milliseconds(end),
+        }));
         if !paused {
             self.full_sent = false;
         } else if state.idle && !state.eof && !self.full_sent {

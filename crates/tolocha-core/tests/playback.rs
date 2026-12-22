@@ -396,3 +396,46 @@ fn subtitles_can_be_turned_off() {
     assert_eq!(s.select_subtitles(None), [Command::SelectSubtitles(None)]);
     assert_eq!(s.choice().unwrap().subtitles, Some(SubtitleChoice::Off));
 }
+
+/// Nothing can be jumped to for a moment after a full buffer drops its beginning.
+#[test]
+fn a_jump_that_cannot_be_made_is_not_counted() {
+    let (mut s, _clock) = watching();
+    s.seek(Seek::Back);
+    s.on_event(buffer(35, 35, 35));
+    assert_eq!(
+        s.seek(Seek::Forward),
+        (Vec::new(), SeekOutcome::Unavailable)
+    );
+    s.on_event(buffer(20, 36, 50));
+    assert_eq!(s.seek(Seek::Forward).1, SeekOutcome::Moved(Duration::ZERO));
+}
+
+#[test]
+fn a_jump_the_engine_could_not_make_is_undone() {
+    let (mut s, _clock) = watching();
+    s.seek(Seek::Back);
+    s.seek(Seek::Back);
+    s.seek(Seek::Forward);
+    assert_eq!(s.behind(), Duration::from_secs(5));
+    let (commands, fact) = s.on_event(EngineEvent::JumpIgnored(5000));
+    assert!(commands.is_empty());
+    assert_eq!(fact, Some(PlaybackEvent::JumpIgnored));
+    assert_eq!(s.behind(), Duration::from_secs(10));
+    s.on_event(EngineEvent::JumpIgnored(-5000));
+    assert_eq!(s.behind(), Duration::from_secs(5));
+}
+
+#[test]
+fn the_screen_stays_on_only_while_a_channel_plays() {
+    let (mut s, _clock) = watching();
+    assert!(s.needs_screen());
+    s.toggle_pause();
+    assert!(!s.needs_screen(), "paused");
+    s.toggle_pause();
+    assert!(s.needs_screen());
+    s.on_event(EngineEvent::Failed(EngineError::Network));
+    assert!(s.needs_screen(), "{:?}", s.state());
+    s.stop();
+    assert!(!s.needs_screen(), "stopped");
+}

@@ -15,6 +15,9 @@ deben pasar también con esa versión.
   funcionan en MPEG-TS y en HLS y tardan entre 22 y 48 ms (SC-004 pide menos de 500 ms).
 - **Trampa medida**: un salto más allá del final o antes del inicio devuelve «success» y no hace nada.
   Por eso el salto se limita antes de enviarlo (R-31).
+- **Medido al implementar**: con el búfer lleno, mpv descarta lo ya visto por fotogramas clave. Durante
+  uno o dos segundos no ofrece ningún tramo posicionable, o este empieza por delante de la posición, y
+  los saltos se pierden en silencio. El motor comprueba el destino y avisa con `JumpIgnored`.
 - **Alternatives considered**: búfer propio que reemita la transmisión (duplica memoria y código);
   `force-seekable=yes` (puede provocar una reconexión al salirse de la caché).
 
@@ -128,7 +131,26 @@ deben pasar también con esa versión.
 - **Mando**: se añaden a `remote_keys` las teclas de Android `MEDIA_PLAY_PAUSE`, `MEDIA_PLAY` y
   `MEDIA_PAUSE`, traducidas a la tecla Pausa. Espacio no sirve, porque activa el elemento enfocado.
 
+## R-41. Evitar el salvapantallas
+
+- **Decision**: la sesión del núcleo dice si hace falta la pantalla (`needs_screen`) y `platform` lo pide:
+  - Linux: `org.freedesktop.ScreenSaver.Inhibit` por D-Bus y, si no está (Flatpak), el portal
+    `org.freedesktop.portal.Inhibit`. En un hilo propio; cerrar la conexión libera el bloqueo.
+  - Windows: `SetThreadExecutionState` con `ES_DISPLAY_REQUIRED`, siempre desde el hilo de la interfaz.
+  - Android: `FLAG_KEEP_SCREEN_ON` en la ventana.
+- **Rationale**: mpv no puede hacerlo, porque dibuja en nuestra ventana y no crea la suya. Si la aplicación
+  falla, el sistema libera el bloqueo solo.
+- **Límite**: los compositores de Wayland sin ninguno de los dos servicios (por ejemplo, Sway) no se cubren.
+
+## R-42. Ocultar el ratón
+
+- **Decision**: un temporizador en la ventana raíz marca el ratón como quieto y la zona del vídeo cambia su
+  `mouse-cursor` a `none`. Slint solo aplica el cursor al recibir un evento de ratón, así que se le reenvía
+  la última posición; ese evento se marca para que no abra el panel.
+- **Rationale**: al ser el cursor de la zona de vídeo, los botones y las listas conservan el suyo.
+
 ## R-40. Dependencias
 
-- **Decision**: ninguna dependencia nueva. Leer `demuxer-cache-state` y `track-list` exige recorrer nodos
+- **Decision**: ninguna dependencia nueva en el árbol. `dbus` pasa a usarse directamente en Linux, pero ya
+  se compilaba para el llavero del sistema (R-41). Leer `demuxer-cache-state` y `track-list` exige recorrer nodos
   de mpv: se amplía `mpv/ffi.rs`, que ya lo hace para `playlist_entry_id`.

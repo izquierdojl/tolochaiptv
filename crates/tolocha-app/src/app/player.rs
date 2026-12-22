@@ -13,7 +13,7 @@ use tolocha_core::identity;
 use tolocha_core::model::PlaylistId;
 use tolocha_core::navigator::Navigator;
 use tolocha_core::playback::{
-    Command, EngineError, EngineEvent, Headers, PauseOutcome, PlaybackEvent, Session,
+    Command, EngineError, EngineEvent, Headers, PauseOutcome, PlaybackEvent, SeekOutcome, Session,
 };
 use tolocha_core::snapshot::PlaylistSnapshot;
 use tolocha_core::tracks::{TrackChoice, TrackKind};
@@ -27,6 +27,7 @@ use tolocha_ui::present::{self, NowPlaying};
 use tolocha_ui::video::VideoLayer;
 
 use crate::diagnostics::{self, ZapBench, ZapStep};
+use crate::platform::ScreenAwake;
 use tolocha_ui::{AppWindow, PlayerBridge, Screen};
 
 use super::{SystemClock, Ui, View, post, with_ui};
@@ -85,6 +86,7 @@ pub(super) struct Playback {
     notice_timer: Timer,
     /// Kept for the whole run and never stored (FR-014).
     muted: bool,
+    awake: ScreenAwake,
 }
 
 impl Playback {
@@ -154,7 +156,13 @@ impl Playback {
             digit_timer: Timer::default(),
             notice_timer: Timer::default(),
             muted: false,
+            awake: ScreenAwake::default(),
         }
+    }
+
+    /// After anything that may start, pause or stop the session (FR-033).
+    fn update_awake(&mut self) {
+        self.awake.set(self.session.needs_screen());
     }
 
     fn set_video(&self, active: bool) {
@@ -343,6 +351,7 @@ impl Ui {
                 queue.extend(more);
             }
         }
+        self.playback.update_awake();
     }
 
     pub(super) fn on_engine_event(&mut self, event: EngineEvent) {
@@ -382,6 +391,9 @@ impl Ui {
                 self.player_do(Player::resumed_by_full_buffer);
                 self.restart_overlay_timer();
             }
+            Some(PlaybackEvent::JumpIgnored) => {
+                self.player_do(|p| p.sought(SeekOutcome::Unavailable));
+            }
             None => {}
         }
         if !buffer_only {
@@ -391,6 +403,7 @@ impl Ui {
 
     /// The session state may have changed: update the player and re-arm the session timer.
     fn session_changed(&mut self) {
+        self.playback.update_awake();
         let status = Status::from_session(self.playback.session.state());
         if let (View::Player(state), Some(status)) = (&mut self.view, status) {
             state.player.set_status(status);

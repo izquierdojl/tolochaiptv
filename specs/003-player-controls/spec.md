@@ -34,6 +34,8 @@ transmisión. «Panel» es el panel inferior superpuesto que ya existe (001, FR-
 - Q: ¿Cómo deben organizarse los botones del panel inferior, que pasan de 5 a unos 14 con las acciones
   nuevas? → A: En dos filas: arriba la reproducción y abajo las opciones; con el panel enfocado, arriba y
   abajo cambian de fila.
+- Q (ajuste del usuario durante la implementación): evitar el salvapantallas mientras se reproduce y
+  ocultar el ratón tras unos segundos sobre el vídeo. → A: FR-033 y FR-034.
 
 ## Teclas durante la reproducción
 
@@ -231,6 +233,7 @@ datos.
 - **La lista de canales se actualiza** con la lista lateral abierta: se conserva el foco en el mismo
   canal si existe.
 - **Ventana estrecha o móvil en vertical**: la lista lateral deja visible una parte del vídeo.
+- **Ratón quieto al abrir un canal con un clic**: se oculta igualmente a los 3 segundos.
 - **Teclas dentro de un campo de texto**: las letras se escriben; no ejecutan acciones.
 - **Teclas repetidas al mantenerlas pulsadas**: `F`, `M`, `I`, `C`, `A`, `S`, `B` y Espacio actúan una sola vez;
   `←` y `→` se repiten.
@@ -262,8 +265,18 @@ datos.
   su propia tecla o botón y no retiene la acción de volver.
 - **FR-007**: Solo PUEDE haber un elemento con foco a la vez: abrir la lista lateral o un menú cierra el
   panel y cualquier otro menú.
+- **FR-034**: En escritorio, el puntero del ratón DEBE ocultarse tras 3 segundos sin moverse sobre la
+  superficie de reproducción y reaparecer al moverlo o al salir del reproductor. Sobre los botones, la
+  lista lateral o un menú NO se oculta. Ocultarlo o mostrarlo no abre ni cierra el panel por sí mismo.
 - **FR-008**: La ayuda de uso y la tabla de teclas de la documentación DEBEN recoger los cambios, y las
   notas de la versión DEBEN avisar del cambio de `F` y `S`.
+
+**Pantalla activa**
+
+- **FR-033**: Mientras se abre, reproduce o reconecta un canal, el sistema DEBE evitar que se active el
+  salvapantallas o que la pantalla se apague por inactividad, en Linux, Windows y Android. DEBE dejar de
+  evitarlo en pausa, con un error de reproducción, al salir del reproductor y al cerrar la aplicación. Si
+  el sistema no lo permite, la reproducción sigue sin mostrar un error.
 
 **Búfer**
 
@@ -355,6 +368,8 @@ datos.
 - **SC-007**: En la batería de canales de prueba, las pistas y los datos mostrados coinciden con los
   reales en el 100 % de los casos.
 - **SC-008**: Ninguna prueba muestra direcciones ni credenciales en la información de la reproducción.
+- **SC-009**: Con el salvapantallas configurado a 1 minuto, un canal visto durante 5 minutos sin tocar nada
+  no lo activa; tras salir del reproductor, vuelve a activarse en su plazo.
 
 ## Assumptions
 

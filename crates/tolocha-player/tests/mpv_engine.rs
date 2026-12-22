@@ -512,3 +512,35 @@ fn statistics_are_published_only_while_asked_for() {
         .count();
     assert!(late <= 1, "stopped: {after:?}");
 }
+
+/// Jumps asked for while the previous one is still running add up instead of getting lost.
+#[test]
+fn jumps_in_a_burst_all_count() {
+    let mut engine = MpvEngine::headless().expect("libmpv starts");
+    let rx = engine.events();
+    engine.play(request(&wav_server(None))).unwrap();
+    until(&rx, |e| matches!(e, EngineEvent::FirstFrame { .. }));
+    engine.set_paused(true);
+    until(&rx, |e| *e == EngineEvent::BufferFull);
+    let before = latest_window(&rx).position_ms;
+    for _ in 0..8 {
+        engine.seek_by(5000);
+    }
+    for _ in 0..3 {
+        engine.seek_by(-5000);
+    }
+    let moved = latest_window(&rx).position_ms - before;
+    // Each jump lands on an audio packet, which adds up to some tenths; a lost one is 5 s.
+    assert!((23_500..=26_500).contains(&moved), "moved {moved} ms");
+}
+
+#[test]
+fn a_jump_out_of_the_buffer_is_reported() {
+    let mut engine = MpvEngine::headless().expect("libmpv starts");
+    let rx = engine.events();
+    engine.play(request(&wav_server(None))).unwrap();
+    until(&rx, |e| matches!(e, EngineEvent::Buffer(_)));
+    engine.seek_by(500_000);
+    let seen = until(&rx, |e| matches!(e, EngineEvent::JumpIgnored(_)));
+    assert_eq!(seen.last(), Some(&EngineEvent::JumpIgnored(500_000)));
+}

@@ -122,6 +122,8 @@ pub enum EngineEvent {
     FrameReady,
     /// What is kept in memory, twice a second.
     Buffer(Window),
+    /// A `SeekBy` of these milliseconds was out of the buffer and nothing moved.
+    JumpIgnored(i64),
     /// Paused and nothing more fits; never when the stream was cut.
     BufferFull,
     /// The tracks of the channel, when they are known and whenever they or the selection change.
@@ -209,6 +211,8 @@ pub enum PlaybackEvent {
     Played { key: ChannelKey, name: String },
     /// The pause ended by itself (FR-028).
     ResumedByFullBuffer { behind: Duration },
+    /// The last jump could not be made.
+    JumpIgnored,
 }
 
 #[derive(Debug, Clone)]
@@ -259,6 +263,17 @@ impl Session {
             timeshift: Timeshift::default(),
             choice_pending: false,
         }
+    }
+
+    /// The screen must not turn off nor show a screen saver (FR-033).
+    pub fn needs_screen(&self) -> bool {
+        let watching = matches!(
+            self.state,
+            PlaybackState::Opening { .. }
+                | PlaybackState::Playing { .. }
+                | PlaybackState::Reconnecting { .. }
+        );
+        watching && !self.timeshift.paused()
     }
 
     pub fn state(&self) -> &PlaybackState {
@@ -356,6 +371,10 @@ impl Session {
         let behind = self.timeshift.behind();
         match jump {
             Some(ms) => (vec![Command::SeekBy(ms)], SeekOutcome::Moved(behind)),
+            // Not live yet, but there is nowhere to jump to for a moment.
+            None if direction == Seek::Forward && self.timeshift.can_catch_up() => {
+                (Vec::new(), SeekOutcome::Unavailable)
+            }
             None => (Vec::new(), SeekOutcome::Limit(behind)),
         }
     }
@@ -503,6 +522,10 @@ impl Session {
             EngineEvent::Buffer(window) => {
                 self.timeshift.set_window(window);
                 (Vec::new(), None)
+            }
+            EngineEvent::JumpIgnored(milliseconds) => {
+                self.timeshift.undo(milliseconds);
+                (Vec::new(), Some(PlaybackEvent::JumpIgnored))
             }
             EngineEvent::BufferFull if self.timeshift.paused() => {
                 self.timeshift.resume(self.clock.monotonic());

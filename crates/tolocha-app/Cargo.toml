@@ -43,6 +43,8 @@ slint = { workspace = true, features = ["backend-android-activity-06"] }
 sys-locale.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
+# Holds off the screen saver; already built for the keyring (research.md R-41).
+dbus = "0.9"
 dbus-secret-service-keyring-store.workspace = true
 
 [target.'cfg(target_os = "windows")'.dependencies]

@@ -30,14 +30,35 @@ Puedes limitarla al grupo actual.
 
 ## Favoritos
 
-Márcalos con la estrella, con la tecla F o desde el menú del canal. Para ordenarlos, elige **Mover**
+Márcalos con la estrella, con la tecla B o desde el menú del canal. Para ordenarlos, elige **Mover**
 en el menú, desplaza el canal con las flechas o arrastrándolo y confirma con **Hecho**.
 
 ## Ver un canal
 
 Al mover el ratón, tocar la pantalla o pulsar OK aparece el panel con el canal, el grupo, el estado y
-los botones **Volver**, **Canal anterior**, favorito, **123** y **Siguiente canal**. Con teclado o
-mando, recorre los botones con izquierda y derecha y púlsalos con Enter u OK.
+dos filas de botones:
+
+- Arriba: **Volver**, **Canal anterior**, retroceder, **Pausa**, avanzar y **Siguiente canal**.
+- Abajo: **Canales**, **Audio**, **Subtítulos**, **Silenciar**, favorito, **123**, **Información** y, en
+  escritorio, **Pantalla completa**.
+
+Al abrirlo con Enter u OK el foco empieza en **Pausa**: recorre cada fila con izquierda y derecha,
+cambia de fila con arriba y abajo y pulsa con Enter u OK. Sin el panel enfocado, esas flechas
+retroceden, avanzan y cambian de canal. El panel se oculta solo, salvo en pausa.
+
+| Tecla | Durante la reproducción |
+|---|---|
+| `←` `→` | Retroceder o avanzar 5 segundos |
+| Espacio, tecla de pausa del mando | Pausar y reanudar |
+| `↑` `↓`, RePág, AvPág, CH+ y CH−, rueda | Cambiar de canal |
+| `F` (también F11 y doble clic) | Pantalla completa |
+| `M` | Silenciar |
+| `C` | Lista de canales sobre el vídeo |
+| `A` / `S` | Pistas de audio / subtítulos |
+| `I`, tecla Información del mando | Información de la transmisión |
+| `B` | Marcar o quitar el canal como favorito |
+| Esc, Atrás | Cerrar lo que esté abierto; si no hay nada, salir |
+
 
 - El cambio de canal se hace dentro del grupo actual.
 - Para saltar a un número, tecléalo; el salto se hace tras una pausa. Con el teclado en pantalla,
@@ -45,6 +66,33 @@ mando, recorre los botones con izquierda y derecha y púlsalos con Enter u OK.
 - Si un canal se corta, se reintenta tres veces. Si no arranca, puedes **Reintentar** o pasar al
   siguiente.
 - Se reproducen direcciones HTTP, HLS y MPEG-TS; RTMP y UDP todavía no.
+
+Mientras se reproduce un canal no se activa el salvapantallas ni se apaga la pantalla; en pausa y al salir,
+sí. El ratón se oculta tras 3 segundos quieto sobre el vídeo y vuelve al moverlo.
+
+## Retroceder y pausar
+
+La aplicación guarda en memoria hasta 60 segundos del canal, entre lo visto y lo pendiente de ver (en
+canales de mucho caudal, algo menos). Cada salto son 5 segundos y un aviso indica a qué distancia
+estás del directo. En pausa se sigue recibiendo el canal; cuando no cabe más, se reanuda solo. Al
+cambiar de canal o de pista de audio se vuelve al directo y el búfer empieza de nuevo.
+
+## Lista de canales sin dejar de ver
+
+Con `C` o el botón **Canales** se abre a la izquierda la lista, con las mismas carpetas que la
+pantalla principal. Izquierda o Atrás pasan a las carpetas; derecha o Enter, a los canales. Al elegir
+un canal la lista sigue abierta. `B`, el clic derecho, la pulsación larga y OK mantenido actúan sobre
+el canal enfocado. Se cierra con `C`, **✕** o Atrás.
+
+## Audio y subtítulos
+
+`A` y `S` muestran las pistas que ofrece el canal. Los subtítulos empiezan desactivados. Lo que eliges
+se recuerda para ese canal, también después de cerrar la aplicación. El teletexto no está disponible.
+
+## Información
+
+`I` muestra resolución, fotogramas por segundo, formatos, sonido, velocidad de recepción, búfer y
+fotogramas perdidos. Lo que la transmisión no indica aparece como «No disponible».
 
 ## Ajustes
 

@@ -213,15 +213,25 @@ almacén).
 
 ---
 
+## Phase 8b: Pantalla activa y ratón (ajuste del usuario, 2026-12-22)
+
+- [X] T066 Write failing tests: `needs_screen` in `crates/tolocha-core/tests/playback.rs`, and hiding the pointer in `crates/tolocha-ui/tests/pointer.rs` (FR-033, FR-034)
+- [X] T067 Implement `Session::needs_screen` in `crates/tolocha-core/src/playback.rs` and `ScreenAwake` for Linux, Windows and Android in `crates/tolocha-app/src/platform/`, driven from `crates/tolocha-app/src/app/player.rs` (R-41) (depends on T066)
+- [X] T068 Hide the idle pointer over the video in `crates/tolocha-ui/ui/app.slint`, `crates/tolocha-ui/ui/views/player.slint` and `crates/tolocha-ui/src/pointer.rs` (R-42) (depends on T066)
+- [X] T069 Update `CHANGELOG.md` and `docs/uso.md`
+- [X] T070 Redraw `assets/branding/emblem.svg` with a satellite dish, waves and a globe instead of the play symbol, regenerate the icons with `assets/branding/generate.sh` and update `docs/identidad-visual.md`
+
+---
+
 ## Phase 9: Polish y cierre
 
 **Purpose**: Paridad, privacidad, documentación y validación.
 
-- [ ] T058 [P] Extend `crates/tolocha-ui/tests/action_parity.rs` so every new action has keyboard, pointer and D-pad routes (fullscreen excepted on TV) and both panel rows are reachable (SC-001, FR-004)
-- [ ] T059 [P] Extend `crates/tolocha-app/tests/privacy.rs` so playing, choosing tracks and showing statistics leaves no URL nor credential in logs or database `track_choices` rows
-- [ ] T060 [P] Update `docs/uso.md` and `README.md` (key table, side list, buffer and pause, tracks, information) (FR-008)
-- [ ] T061 [P] Add to `CHANGELOG.md` under `Unreleased` the new features and a clear warning that `F` and `S` change meaning; do not bump the version nor publish (FR-008)
-- [ ] T062 [P] Document the two-row panel, side list, track menu and indicators in `docs/identidad-visual.md`
+- [X] T058 [P] Extend `crates/tolocha-ui/tests/action_parity.rs` so every new action has keyboard, pointer and D-pad routes (fullscreen excepted on TV) and both panel rows are reachable (SC-001, FR-004)
+- [X] T059 [P] Extend `crates/tolocha-app/tests/privacy.rs` so playing, choosing tracks and showing statistics leaves no URL nor credential in logs or database `track_choices` rows
+- [X] T060 [P] Update `docs/uso.md` and `README.md` (key table, side list, buffer and pause, tracks, information) (FR-008)
+- [X] T061 [P] Add to `CHANGELOG.md` under `Unreleased` the new features and a clear warning that `F` and `S` change meaning; do not bump the version nor publish (FR-008)
+- [X] T062 [P] Document the two-row panel, side list, track menu and indicators in `docs/identidad-visual.md`
 - [ ] T063 Run the automatic checks of quickstart.md (`fmt`, `clippy`, `cargo test --workspace`, `cargo test -p tolocha-player --features mpv`), `cargo deny check` and core coverage ≥ 85 %; run the engine tests also against mpv 0.42.0 (research.md)
 - [ ] T064 Run quickstart.md steps 1 to 10 on Linux with keyboard, mouse only and D-pad keys only, plus SC-003 (side list under 200 ms and 60 fps with 50,000 channels), SC-004 and SC-006; record results in `specs/003-player-controls/validation.md`, comparing memory and channel change with T001 (SC-005)
 - [ ] T065 Repeat quickstart.md steps 2 to 8 on the Android emulator or TV box, including compact portrait layout and the Info and Play/Pause remote keys; record in `specs/003-player-controls/validation.md` (ejecuta el usuario en la caja) (depends on T064)

@@ -13,7 +13,8 @@ pub const MAX_BEHIND: Duration = Duration::from_secs(60);
 /// Shorter jumps are not worth sending: the limit is reached.
 const MIN_JUMP: Duration = Duration::from_millis(500);
 
-/// What the engine has in memory, on the time line of the stream.
+/// What the engine can jump to in memory, on the time line of the stream. With a full buffer
+/// `start_ms` may be ahead of `position_ms`: what was seen is gone and jumps land on key frames.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Window {
     pub start_ms: i64,
@@ -31,6 +32,11 @@ pub struct Timeshift {
 impl Timeshift {
     pub fn behind(&self) -> Duration {
         self.behind
+    }
+
+    /// There is enough delay for a jump towards live.
+    pub fn can_catch_up(&self) -> bool {
+        self.behind >= MIN_JUMP
     }
 
     pub fn paused(&self) -> bool {
@@ -57,14 +63,29 @@ impl Timeshift {
     /// The jump to send to go towards live, in milliseconds; `None` when already there.
     pub fn forward(&mut self) -> Option<i64> {
         let window = self.window?;
+        // The start may be ahead of the position, at the next key frame: the engine ignores a jump
+        // to before it.
+        let nearest = span(window.position_ms, window.start_ms);
         let jump = STEP
+            .max(nearest)
             .min(span(window.position_ms, window.end_ms))
             .min(self.behind);
-        if jump < MIN_JUMP {
+        if jump < MIN_JUMP || jump < nearest {
             return None;
         }
         self.behind -= jump;
         Some(self.moved(millis(jump)))
+    }
+
+    /// A jump that [`Timeshift::rewind`] or [`Timeshift::forward`] gave was not made.
+    pub fn undo(&mut self, jump_ms: i64) {
+        let jump = Duration::from_millis(jump_ms.unsigned_abs());
+        self.behind = if jump_ms > 0 {
+            self.behind + jump
+        } else {
+            self.behind.saturating_sub(jump)
+        };
+        self.moved(-jump_ms);
     }
 
     pub fn pause(&mut self, now: Instant) {
