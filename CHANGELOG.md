@@ -7,6 +7,10 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-22
+
+Primera versión estable.
+
 **Atención: dos teclas cambian de significado.** `F` pone la pantalla completa (antes marcaba
 favoritos, que ahora es `B`) y, durante la reproducción, `S` abre los subtítulos (antes, Ajustes; fuera
 del reproductor `S` sigue abriendo Ajustes).

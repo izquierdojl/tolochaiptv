@@ -5,7 +5,7 @@ ratón, teclado, pantalla táctil o mando a distancia.
 
 TolochaIPTV es solo un reproductor: **no incluye, sugiere ni distribuye canales ni listas**.
 
-> **En desarrollo.** Hay paquetes para Linux, Windows y Android (APK firmado, solo para dispositivos
+> Hay paquetes para Linux, Windows y Android (APK firmado, solo para dispositivos
 > de 64 bits) en la [página de versiones](https://github.com/izquierdojl/tolochaiptv/releases).
 
 ## Qué hace
@@ -13,6 +13,7 @@ TolochaIPTV es solo un reproductor: **no incluye, sugiere ni distribuye canales 
 - Listas M3U por URL o desde un archivo, varias a la vez, con actualización manual, al arrancar o
   diaria.
 - Grupos, favoritos, vistos recientemente y búsqueda que tolera erratas y acentos.
+- Retroceso y pausa de hasta un minuto, lista de canales sobre el vídeo, y pistas de audio y subtítulos.
 - Zapping, salto por número de canal y reconexión automática.
 - Logotipos de canal con caché en disco.
 - Funciona sin conexión con la última copia guardada de cada lista.
@@ -20,7 +21,11 @@ TolochaIPTV es solo un reproductor: **no incluye, sugiere ni distribuye canales 
 
 ## Instalación
 
-Aún no hay paquetes publicados, así que hay que compilar. Hace falta Rust (la versión la fija
+Descarga el paquete de tu sistema de la
+[página de versiones](https://github.com/izquierdojl/tolochaiptv/releases): AppImage, Flatpak, `.deb`
+o `.rpm` para Linux, `.msi` para Windows y APK para Android ([guía](docs/android.md)).
+
+Para compilarlo hace falta Rust (la versión la fija
 `rust-toolchain.toml`) y libmpv 0.38 o posterior. En Debian 13 o derivadas:
 
 ```sh
