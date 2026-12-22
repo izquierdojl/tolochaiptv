@@ -1,15 +1,18 @@
 //! [`MpvEngine`]: plays streams with libmpv and publishes [`EngineEvent`]s.
 
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use libmpv2::events::{Event, PropertyData};
 use libmpv2::{Format, Mpv, mpv_end_file_reason, mpv_error};
 
+use tolocha_core::timeshift::Window;
+use tolocha_core::tracks::{Track, TrackKind};
+
+use super::ffi::{self, MpvEvent};
 use super::surface::MpvVideoSurface;
-use crate::{EngineError, EngineEvent, PlayRequest, PlayerEngine};
+use crate::{EngineError, EngineEvent, PlayRequest, PlaybackStats, PlayerEngine};
 
 // A list, not a requirement: when none of them can decode a stream (a codec or a profile the
 // device does not do in hardware), mpv falls back on software decoding by itself (mpv manual,
@@ -27,7 +30,12 @@ const OPTIONS: &[(&str, &str)] = &[
     ("video-sync", "audio"),
     ("deinterlace", "auto"),
     ("cache", "yes"),
-    ("cache-secs", "20"),
+    ("cache-secs", "60"),
+    // One ceiling for what is buffered (research.md R-30): what is not waiting to be seen is kept
+    // to rewind, so the back buffer takes whatever the forward part leaves free.
+    ("demuxer-max-bytes", "48MiB"),
+    ("demuxer-max-back-bytes", "1MiB"),
+    ("demuxer-donate-buffer", "yes"),
     ("cache-pause-initial", "no"),
     ("demuxer-readahead-secs", "5"),
     ("demuxer-lavf-probesize", "524288"),
@@ -46,6 +54,8 @@ const OPTIONS: &[(&str, &str)] = &[
     ("audio-client-name", "TolochaIPTV"),
 ];
 
+const BUFFER_PERIOD: Duration = Duration::from_millis(500);
+
 const PAUSED_FOR_CACHE: u64 = 1;
 const CACHE_BUFFERING: u64 = 2;
 
@@ -53,15 +63,17 @@ const CACHE_BUFFERING: u64 = 2;
 #[derive(Debug, Default)]
 pub(super) struct Shared {
     subscribers: Mutex<Vec<Sender<EngineEvent>>>,
-    /// `loadfile` commands issued; the event thread counts `START_FILE`s and ignores events of
-    /// replaced files until both match.
-    requested: AtomicU64,
+    /// Playlist entry id of the last file asked for. The event thread ignores the events of
+    /// older files; an entry of a nested playlist has a newer id and counts.
+    requested: AtomicI64,
     /// When the current `loadfile` was issued (SC-004).
     loaded_at: Mutex<Option<Instant>>,
     /// `PLAYBACK_RESTART` arrived: the surface emits `FirstFrame` after its next render.
     pub(super) awaiting_frame: AtomicBool,
     /// A surface renders the video; without one, `FirstFrame` is emitted on `PLAYBACK_RESTART`.
     pub(super) surface_attached: AtomicBool,
+    /// Statistics are wanted.
+    stats: AtomicBool,
 }
 
 impl Shared {
@@ -118,6 +130,11 @@ impl MpvEngine {
     pub fn property_reader(&self) -> impl Fn(&str) -> Option<f64> + Send + Sync + 'static {
         let mpv = self.mpv;
         move |name| mpv.get_property::<f64>(name).ok()
+    }
+
+    /// The value of a property or of an `options/…` entry, as text; for tests and diagnostics.
+    pub fn property(&self, name: &str) -> Option<String> {
+        self.mpv.get_property::<String>(name).ok()
     }
 
     /// An engine without video or audio output, for tests and diagnostics: streams are opened
@@ -185,25 +202,89 @@ impl PlayerEngine for MpvEngine {
         if let Some(referrer) = &request.referrer {
             options.push(format!("referrer={}", escape(referrer)));
         }
+        // Per file, so that nothing picked on a channel reaches the next one (R-35).
+        let audio = request.tracks.audio.as_ref();
+        match audio.and_then(|a| a.language.as_deref()) {
+            Some(language) => options.push(format!("alang={}", escape(language))),
+            None => options.push("alang=".to_owned()),
+        }
+        match audio.filter(|a| a.language.is_none() && a.title.is_none()) {
+            Some(by_position) => options.push(format!("aid={}", by_position.ordinal)),
+            None => options.push("aid=auto".to_owned()),
+        }
+        options.push("sid=no".to_owned());
         let options = options.join(",");
+        self.set_paused(false);
         self.shared.awaiting_frame.store(false, Ordering::SeqCst);
         *self
             .shared
             .loaded_at
             .lock()
             .unwrap_or_else(PoisonError::into_inner) = Some(Instant::now());
-        self.shared.requested.fetch_add(1, Ordering::SeqCst);
-        // `loadfile <url> <flags> <index> <options>` (mpv >= 0.38).
-        let result = self.mpv.command(
-            "loadfile",
-            &[request.url.expose(), "replace", "-1", &options],
-        );
-        result.map_err(|err| {
-            self.shared.requested.fetch_sub(1, Ordering::SeqCst);
+        let entry = ffi::loadfile(self.mpv, request.url.expose(), &options).map_err(|err| {
             // The error never contains the URL; log it as given by libmpv.
             log::warn!("loadfile of {} failed: {err}", request.url.redacted());
             EngineError::Internal
-        })
+        })?;
+        self.shared.requested.store(entry, Ordering::SeqCst);
+        Ok(())
+    }
+
+    fn set_muted(&mut self, muted: bool) {
+        if let Err(err) = self.mpv.set_property("mute", muted) {
+            log::warn!("libmpv did not take mute={muted}: {err}");
+        }
+    }
+
+    fn set_paused(&mut self, paused: bool) {
+        if let Err(err) = self.mpv.set_property("pause", paused) {
+            log::warn!("libmpv did not take pause={paused}: {err}");
+        }
+    }
+
+    fn seek_by(&mut self, milliseconds: i64) {
+        #[allow(clippy::cast_precision_loss)]
+        let jump = milliseconds as f64 / 1000.0;
+        // mpv ignores a jump out of the buffer and still answers that it went well.
+        let reachable = self.mpv.get_property::<f64>("time-pos").is_ok_and(|from| {
+            ffi::cache_state(self.mpv).is_some_and(|state| {
+                state
+                    .ranges
+                    .iter()
+                    .any(|&(start, end)| (start..=end).contains(&(from + jump)))
+            })
+        });
+        if !reachable {
+            self.shared.emit(EngineEvent::JumpIgnored(milliseconds));
+            return;
+        }
+        let seconds = format!("{jump:.3}");
+        if let Err(err) = self.mpv.command("seek", &[&seconds, "relative+exact"]) {
+            log::warn!("mpv seek failed: {err}");
+        }
+    }
+
+    fn select_audio(&mut self, id: Option<i64>) {
+        let value = id.map_or_else(|| "auto".to_owned(), |id| id.to_string());
+        if let Err(err) = self.mpv.set_property("aid", value.as_str()) {
+            log::warn!("libmpv did not take the audio track: {err}");
+            return;
+        }
+        // Only the active track is kept: without this the change waits for the buffer (R-33).
+        if let Err(err) = self.mpv.command("drop-buffers", &[]) {
+            log::warn!("mpv drop-buffers failed: {err}");
+        }
+    }
+
+    fn select_subtitles(&mut self, id: Option<i64>) {
+        let value = id.map_or_else(|| "no".to_owned(), |id| id.to_string());
+        if let Err(err) = self.mpv.set_property("sid", value.as_str()) {
+            log::warn!("libmpv did not take the subtitle track: {err}");
+        }
+    }
+
+    fn set_stats(&mut self, enabled: bool) {
+        self.shared.stats.store(enabled, Ordering::SeqCst);
     }
 
     fn stop(&mut self) {
@@ -232,48 +313,58 @@ fn escape(value: &str) -> String {
 /// Turns mpv events of the current file into [`EngineEvent`]s, on the event thread.
 struct Tracker {
     shared: Arc<Shared>,
-    /// `START_FILE`s seen.
-    started: u64,
+    /// Playlist entry id of the last `START_FILE`.
+    entry: i64,
     first_frame_done: bool,
     buffering: bool,
+    /// When the buffer was last published.
+    published: Instant,
+    /// `BufferFull` was sent for this pause.
+    full_sent: bool,
+    /// The last list of tracks published for this file.
+    tracks: Vec<Track>,
 }
 
 impl Tracker {
     fn new(shared: Arc<Shared>) -> Self {
         Self {
             shared,
-            started: 0,
+            entry: 0,
             first_frame_done: false,
             buffering: false,
+            published: Instant::now(),
+            full_sent: false,
+            tracks: Vec::new(),
         }
     }
 
     fn current(&self) -> bool {
-        self.started == self.shared.requested.load(Ordering::SeqCst)
+        self.entry >= self.shared.requested.load(Ordering::SeqCst)
     }
 
     fn run(mut self, client: &Mpv) {
         loop {
-            match client.wait_event(-1.0) {
-                None => {}
-                Some(Ok(Event::Shutdown)) => return,
-                Some(Ok(event)) => self.on_event(client, &event),
-                // Without asynchronous requests, only END_FILE carries an error.
-                Some(Err(err)) if self.current() => {
-                    log::warn!("stream ended with an error: {err}");
-                    self.shared.emit(EngineEvent::Failed(map_error(&err)));
-                }
-                Some(Err(_)) => {}
+            match ffi::wait_event(client) {
+                MpvEvent::Shutdown => return,
+                event => self.on_event(client, event),
+            }
+            if self.published.elapsed() >= BUFFER_PERIOD {
+                self.published = Instant::now();
+                self.publish_buffer(client);
+                self.publish_tracks(client);
+                self.publish_stats(client);
             }
         }
     }
 
-    fn on_event(&mut self, client: &Mpv, event: &Event<'_>) {
-        if let Event::StartFile = event {
-            self.started += 1;
+    fn on_event(&mut self, client: &Mpv, event: MpvEvent) {
+        if let MpvEvent::StartFile { entry } = event {
+            self.entry = entry;
             if self.current() {
                 self.first_frame_done = false;
                 self.buffering = false;
+                self.full_sent = false;
+                self.tracks.clear();
                 self.shared.emit(EngineEvent::Opening);
             }
             return;
@@ -282,15 +373,20 @@ impl Tracker {
             return;
         }
         match event {
-            Event::PlaybackRestart => self.restarted(client),
-            Event::EndFile(reason) => {
+            MpvEvent::PlaybackRestart => self.restarted(client),
+            MpvEvent::EndFile { error, .. } if error < 0 => {
+                let err = libmpv2::Error::Raw(error);
+                log::warn!("stream ended with an error: {err}");
+                self.shared.emit(EngineEvent::Failed(map_error(&err)));
+            }
+            MpvEvent::EndFile { reason, .. } => {
                 // EOF on a live stream: the connection was lost (FR-020). Stop, quit and
                 // redirect are not failures.
-                if *reason == mpv_end_file_reason::Eof {
+                if reason == mpv_end_file_reason::Eof {
                     self.shared.emit(EngineEvent::StreamLost);
                 }
             }
-            Event::VideoReconfig => {
+            MpvEvent::VideoReconfig => {
                 let width = client.get_property::<i64>("width");
                 let height = client.get_property::<i64>("height");
                 if let (Ok(width), Ok(height)) = (width, height) {
@@ -307,12 +403,11 @@ impl Tracker {
                     });
                 }
             }
-            Event::PropertyChange {
-                reply_userdata: PAUSED_FOR_CACHE,
-                change: PropertyData::Flag(paused),
-                ..
+            MpvEvent::Flag {
+                userdata: PAUSED_FOR_CACHE,
+                value: paused,
             } => {
-                if *paused && !self.buffering {
+                if paused && !self.buffering {
                     self.buffering = true;
                     let percent = client
                         .get_property::<i64>("cache-buffering-state")
@@ -320,21 +415,77 @@ impl Tracker {
                     self.shared.emit(EngineEvent::Buffering {
                         percent: u8::try_from(percent.clamp(0, 100)).unwrap_or(0),
                     });
-                } else if !*paused && self.buffering {
+                } else if !paused && self.buffering {
                     self.buffering = false;
                     self.shared.emit(EngineEvent::Playing);
                 }
             }
-            Event::PropertyChange {
-                reply_userdata: CACHE_BUFFERING,
-                change: PropertyData::Int64(percent),
-                ..
+            MpvEvent::Int {
+                userdata: CACHE_BUFFERING,
+                value: percent,
             } if self.buffering => {
                 self.shared.emit(EngineEvent::Buffering {
-                    percent: u8::try_from((*percent).clamp(0, 100)).unwrap_or(0),
+                    percent: u8::try_from(percent.clamp(0, 100)).unwrap_or(0),
                 });
             }
             _ => {}
+        }
+    }
+
+    /// The window the session limits its jumps with, and the end of a pause that filled up.
+    fn publish_buffer(&mut self, client: &Mpv) {
+        if !self.current() || !self.first_frame_done {
+            return;
+        }
+        let Some(state) = ffi::cache_state(client) else {
+            return;
+        };
+        let Ok(position) = client.get_property::<f64>("time-pos") else {
+            return;
+        };
+        let paused = client.get_property::<bool>("pause").unwrap_or(false);
+        // The range being played ends after the position (with a second of slack), but once the
+        // buffer is full it may start at the next key frame, ahead of it.
+        let range = state
+            .ranges
+            .iter()
+            .filter(|(_, end)| position <= end + 1.0)
+            .min_by(|a, b| a.0.total_cmp(&b.0));
+        // mpv has no range for a moment after a full buffer drops its beginning, and it would
+        // ignore a jump without saying so: an empty window tells that none can be made.
+        let (start, end) = range.copied().unwrap_or((position, position));
+        self.shared.emit(EngineEvent::Buffer(Window {
+            start_ms: milliseconds(start),
+            position_ms: milliseconds(position),
+            end_ms: milliseconds(end),
+        }));
+        if !paused {
+            self.full_sent = false;
+        } else if state.idle && !state.eof && !self.full_sent {
+            self.full_sent = true;
+            self.shared.emit(EngineEvent::BufferFull);
+        }
+    }
+
+    /// Read here so that the interface thread never waits for mpv (R-37).
+    fn publish_stats(&self, client: &Mpv) {
+        if self.shared.stats.load(Ordering::SeqCst) && self.current() && self.first_frame_done {
+            self.shared.emit(EngineEvent::Stats(stats(client)));
+        }
+    }
+
+    /// Publishes the tracks when they or the selection change.
+    fn publish_tracks(&mut self, client: &Mpv) {
+        if !self.current() || !self.first_frame_done {
+            return;
+        }
+        let Some(raw) = ffi::track_list(client) else {
+            return;
+        };
+        let tracks = offered(raw);
+        if tracks != self.tracks {
+            self.tracks.clone_from(&tracks);
+            self.shared.emit(EngineEvent::Tracks(tracks));
         }
     }
 
@@ -344,6 +495,7 @@ impl Tracker {
             return;
         }
         self.first_frame_done = true;
+        self.publish_tracks(client);
         let has_video = client.get_property::<String>("video-format").is_ok();
         if has_video && self.shared.surface_attached.load(Ordering::SeqCst) {
             // Measured on the render thread, after the frame is drawn (research.md R-04).
@@ -355,6 +507,82 @@ impl Tracker {
             self.shared.emit(EngineEvent::Playing);
         }
     }
+}
+
+fn stats(client: &Mpv) -> PlaybackStats {
+    let int = |name: &str| {
+        client
+            .get_property::<i64>(name)
+            .ok()
+            .and_then(|v| u64::try_from(v).ok())
+    };
+    let small = |name: &str| int(name).and_then(|v| u32::try_from(v).ok());
+    let real = |name: &str| {
+        client
+            .get_property::<f64>(name)
+            .ok()
+            .filter(|v| v.is_finite() && *v > 0.0)
+    };
+    let text = |name: &str| {
+        client
+            .get_property::<String>(name)
+            .ok()
+            .filter(|v| !v.is_empty())
+    };
+    let video = text("video-format");
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let thousandths = |v: f64| (v * 1000.0).round() as u64;
+    PlaybackStats {
+        width: video.as_ref().and_then(|_| small("width")),
+        height: video.as_ref().and_then(|_| small("height")),
+        fps_milli: video
+            .as_ref()
+            .and_then(|_| real("container-fps").or_else(|| real("estimated-vf-fps")))
+            .and_then(|fps| u32::try_from(thousandths(fps)).ok()),
+        hardware: video
+            .as_ref()
+            .and_then(|_| text("hwdec-current"))
+            .map(|h| h != "no"),
+        video_codec: video,
+        audio_codec: text("audio-codec-name"),
+        audio_channels: small("audio-params/channel-count"),
+        audio_language: text("current-tracks/audio/lang"),
+        bytes_per_second: int("cache-speed"),
+        ahead_ms: real("demuxer-cache-duration").map(thousandths),
+        dropped_frames: int("frame-drop-count").unwrap_or(0)
+            + int("decoder-frame-drop-count").unwrap_or(0),
+    }
+}
+
+/// The audio and subtitle tracks that can be shown, numbered within their kind. Teletext needs
+/// a library that is not packaged, so it is not offered (R-34).
+fn offered(raw: Vec<ffi::RawTrack>) -> Vec<Track> {
+    let (mut audio, mut subtitles) = (0, 0);
+    raw.into_iter()
+        .filter_map(|track| {
+            let (kind, count) = match track.kind.as_str() {
+                "audio" => (TrackKind::Audio, &mut audio),
+                "sub" if track.codec.as_deref() != Some("dvb_teletext") => {
+                    (TrackKind::Subtitle, &mut subtitles)
+                }
+                _ => return None,
+            };
+            *count += 1;
+            Some(Track {
+                id: track.id,
+                kind,
+                ordinal: *count,
+                language: track.language.filter(|l| !l.is_empty()),
+                title: track.title.filter(|t| !t.is_empty()),
+                selected: track.selected,
+            })
+        })
+        .collect()
+}
+
+#[allow(clippy::cast_possible_truncation)]
+fn milliseconds(seconds: f64) -> i64 {
+    (seconds * 1000.0).round() as i64
 }
 
 fn map_error(error: &libmpv2::Error) -> EngineError {
@@ -374,6 +602,27 @@ mod tests {
     use libmpv2::{Error, mpv_error};
 
     use super::*;
+
+    #[test]
+    fn teletext_and_video_are_not_offered() {
+        let raw = |id, kind: &str, codec: &str| ffi::RawTrack {
+            id,
+            kind: kind.to_owned(),
+            codec: Some(codec.to_owned()),
+            ..ffi::RawTrack::default()
+        };
+        let tracks = offered(vec![
+            raw(1, "video", "h264"),
+            raw(1, "sub", "dvb_teletext"),
+            raw(2, "sub", "dvb_subtitle"),
+            raw(1, "audio", "aac"),
+        ]);
+        let seen: Vec<_> = tracks.iter().map(|t| (t.kind, t.id, t.ordinal)).collect();
+        assert_eq!(
+            seen,
+            [(TrackKind::Subtitle, 2, 1), (TrackKind::Audio, 1, 1)]
+        );
+    }
 
     /// A stream the device cannot decode ends as a failure with a reason that the UI can tell the
     /// user, never as silence or a black screen.

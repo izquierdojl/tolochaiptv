@@ -10,7 +10,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 rust-version = "1.95"
 license = "GPL-3.0-or-later"
@@ -33,6 +33,7 @@ encoding_rs = "0.8"
 glow = "0.18"
 keyring-core = "1.1"
 libmpv2 = { version = "7.0", default-features = false, features = ["render"] }
+libmpv2-sys = "4.0"
 log = "0.4"
 postcard = { version = "1.2", default-features = false, features = ["use-std"] }
 proptest = "1.12"

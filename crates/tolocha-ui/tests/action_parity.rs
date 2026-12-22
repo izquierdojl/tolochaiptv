@@ -5,8 +5,9 @@
 //! a control on screen, the control is checked to exist in the view and to be wired.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+use tolocha_core::playback::Seek;
 use tolocha_ui::controllers::long_press::LongPress;
-use tolocha_ui::controllers::player::{OVERLAY_BUTTONS, OverlayButton, Player, PlayerEffect};
+use tolocha_ui::controllers::player::{PanelButton, Player, PlayerEffect};
 use tolocha_ui::input::{
     Action as A, Direction as D, InputContext as C, Key as K, KeyPress, map_key,
 };
@@ -35,6 +36,8 @@ const PLAYER: &str = include_str!("../ui/views/player.slint");
 const TOP_BAR: &str = include_str!("../ui/components/top_bar.slint");
 const ROW: &str = include_str!("../ui/components/focus_row.slint");
 const CHANNEL_ROW: &str = include_str!("../ui/components/channel_row.slint");
+const SIDE: &str = include_str!("../ui/components/side_panel.slint");
+const TRACK_MENU: &str = include_str!("../ui/components/track_menu.slint");
 
 #[derive(Debug)]
 enum Pad {
@@ -171,7 +174,7 @@ fn browse() {
             way(
                 A::ToggleFavorite,
                 C::Browse,
-                key(K::Char('f')),
+                key(K::Char('b')),
                 // Through the context menu.
                 Pad::Control(BROWSE, "BrowseBridge.channel-menu(i)"),
                 &[(BROWSE, "BrowseBridge.star-clicked(i)")],
@@ -197,42 +200,39 @@ fn player() {
                 C::Playback,
                 key(K::PageUp),
                 Pad::Key(K::ChannelUp),
-                &[
-                    (PLAYER, "PlayerBridge.control-clicked(1)"),
-                    (PLAYER, "scroll-event"),
-                ],
+                &[(PLAYER, "PanelButton.previous"), (PLAYER, "scroll-event")],
             ),
             way(
                 A::ChannelNext,
                 C::Playback,
                 key(K::PageDown),
                 Pad::Key(K::ChannelDown),
-                &[(PLAYER, "PlayerBridge.control-clicked(4)")],
+                &[(PLAYER, "PanelButton.next")],
             ),
             way(
                 A::ShowOverlay,
                 C::Playback,
-                key(K::Char('i')),
+                key(K::Enter),
                 Pad::Key(K::Enter),
                 &[
                     (PLAYER, "PlayerBridge.pointer-moved()"),
                     (PLAYER, "PlayerBridge.clicked()"),
                 ],
             ),
-            back(C::Playback, PLAYER, "PlayerBridge.control-clicked(0)"),
+            back(C::Playback, PLAYER, "PanelButton.back"),
             way(
                 A::ToggleFavorite,
                 C::Playback,
-                key(K::Char('f')),
-                Pad::Control(PLAYER, "PlayerBridge.control-clicked(2)"),
-                &[(PLAYER, "PlayerBridge.control-clicked(2)")],
+                key(K::Char('b')),
+                Pad::Control(PLAYER, "PanelButton.favorite"),
+                &[(PLAYER, "PanelButton.favorite")],
             ),
             way(
                 A::DigitInput(5),
                 C::Playback,
                 key(K::Char('5')),
                 Pad::Control(PLAYER, "PlayerBridge.keypad-clicked(i)"),
-                &[(PLAYER, "PlayerBridge.control-clicked(3)")],
+                &[(PLAYER, "PlayerBridge.control-clicked(root.line, column)")],
             ),
             way(
                 A::ToggleFullscreen,
@@ -242,10 +242,10 @@ fn player() {
                 &[(PLAYER, "PlayerBridge.double-clicked()")],
             ),
             // The error panel.
-            activate(C::Browse, PLAYER, "PlayerBridge.retry()"),
+            activate(C::Panel, PLAYER, "PlayerBridge.retry()"),
             way(
                 A::MoveFocus(D::Right),
-                C::Browse,
+                C::Panel,
                 key(K::Right),
                 Pad::Key(K::Right),
                 &[(PLAYER, "PlayerBridge.next()")],
@@ -254,25 +254,119 @@ fn player() {
     );
 }
 
-/// The D-pad reaches each overlay button and pressing it does what the table above says.
+/// A player action with its button on the panel: the way of the pointer, and of the D-pad.
+fn on_panel(action: A, keyboard: K, button: &'static str) -> Way {
+    let mouse: &'static [_] = Box::leak(Box::new([(PLAYER, button)]));
+    way(
+        action,
+        C::Playback,
+        key(keyboard),
+        Pad::Control(PLAYER, button),
+        mouse,
+    )
+}
+
+/// The actions of specification 003 (SC-001, FR-004). Full screen has no way on a TV.
 #[test]
-fn every_overlay_button_is_reachable_with_a_dpad() {
-    for (index, button) in OVERLAY_BUTTONS.iter().enumerate() {
-        let mut p = Player::new(vec![1, 2, 3], 2);
-        for _ in 0..OVERLAY_BUTTONS.len() {
-            p.apply(map_key(key(K::Left), C::Playback).unwrap());
-        }
-        for _ in 0..index {
-            p.apply(map_key(key(K::Right), C::Playback).unwrap());
-        }
-        assert_eq!(p.control(), Some(index), "{button:?}");
-        let effect = p.apply(map_key(key(K::Enter), C::Playback).unwrap());
-        match button {
-            OverlayButton::Back => assert_eq!(effect, PlayerEffect::Back(2)),
-            OverlayButton::Previous => assert_eq!(effect, PlayerEffect::Play(1)),
-            OverlayButton::Favorite => assert_eq!(effect, PlayerEffect::ToggleFavorite(2)),
-            OverlayButton::Keypad => assert_eq!(p.keypad(), Some(0)),
-            OverlayButton::Next => assert_eq!(effect, PlayerEffect::Play(3)),
+fn playback_controls() {
+    let seek = |action, k, button: &'static str| {
+        let mouse: &'static [_] = Box::leak(Box::new([(PLAYER, button)]));
+        way(action, C::Playback, key(k), Pad::Key(k), mouse)
+    };
+    check(
+        "playback",
+        &[
+            seek(A::SeekBack, K::Left, "PanelButton.seek-back"),
+            seek(A::SeekForward, K::Right, "PanelButton.seek-forward"),
+            on_panel(A::TogglePause, K::Space, "PanelButton.pause"),
+            on_panel(A::ToggleMute, K::Char('m'), "PanelButton.mute"),
+            on_panel(A::ToggleInfo, K::Char('i'), "PanelButton.info"),
+            on_panel(A::ToggleSideList, K::Char('c'), "PanelButton.channels"),
+            on_panel(A::OpenAudioMenu, K::Char('a'), "PanelButton.audio"),
+            on_panel(A::OpenSubtitleMenu, K::Char('s'), "PanelButton.subtitles"),
+            way(
+                A::ToggleFullscreen,
+                C::Playback,
+                key(K::Char('f')),
+                Pad::None,
+                &[(PLAYER, "PanelButton.fullscreen")],
+            ),
+        ],
+    );
+}
+
+#[test]
+fn side_list_and_track_menu() {
+    check(
+        "side list",
+        &[
+            move_focus(C::SideList),
+            activate(C::SideList, SIDE, "BrowseBridge.channel-clicked(i)"),
+            back(C::SideList, SIDE, "root.close()"),
+            way(
+                A::ContextMenu,
+                C::SideList,
+                key(K::Menu),
+                Pad::Hold,
+                &[(SIDE, "BrowseBridge.channel-menu(i)")],
+            ),
+            way(
+                A::ToggleFavorite,
+                C::SideList,
+                key(K::Char('b')),
+                // Through the context menu.
+                Pad::Control(SIDE, "BrowseBridge.channel-menu(i)"),
+                &[(SIDE, "BrowseBridge.star-clicked(i)")],
+            ),
+        ],
+    );
+    check(
+        "track menu",
+        &[
+            move_focus(C::TrackMenu),
+            activate(C::TrackMenu, TRACK_MENU, "root.chosen(i)"),
+            back(C::TrackMenu, TRACK_MENU, "root.close()"),
+        ],
+    );
+}
+
+/// The D-pad reaches each button of both panel rows and pressing it does its action.
+#[test]
+fn every_panel_button_is_reachable_with_a_dpad() {
+    let rows = Player::new(vec![1], 1).panel_rows();
+    for (row, buttons) in rows.iter().enumerate() {
+        for (column, button) in buttons.iter().enumerate() {
+            let mut p = Player::new(vec![1, 2, 3], 2);
+            // OK opens the panel; then up or down to the row, and left and right along it.
+            p.apply(map_key(key(K::Enter), p.input_context()).unwrap());
+            if row == 1 {
+                p.apply(map_key(key(K::Down), p.input_context()).unwrap());
+            }
+            for _ in 0..16 {
+                p.apply(map_key(key(K::Left), p.input_context()).unwrap());
+            }
+            for _ in 0..column {
+                p.apply(map_key(key(K::Right), p.input_context()).unwrap());
+            }
+            assert_eq!(p.panel_focus(), Some((row, column)), "{button:?}");
+            let effect = p.apply(map_key(key(K::Enter), p.input_context()).unwrap());
+            match button {
+                PanelButton::Back => assert_eq!(effect, PlayerEffect::Back(2)),
+                PanelButton::Previous => assert_eq!(effect, PlayerEffect::Play(1)),
+                PanelButton::Next => assert_eq!(effect, PlayerEffect::Play(3)),
+                PanelButton::Channels => assert_eq!(effect, PlayerEffect::OpenSideList),
+                PanelButton::Favorite => assert_eq!(effect, PlayerEffect::ToggleFavorite(2)),
+                PanelButton::Keypad => assert_eq!(p.keypad(), Some(0)),
+                PanelButton::SeekBack => assert_eq!(effect, PlayerEffect::Seek(Seek::Back)),
+                PanelButton::Pause => assert_eq!(effect, PlayerEffect::TogglePause),
+                PanelButton::SeekForward => assert_eq!(effect, PlayerEffect::Seek(Seek::Forward)),
+                PanelButton::Mute => assert_eq!(effect, PlayerEffect::SetMuted(true)),
+                PanelButton::Info => assert_eq!(effect, PlayerEffect::SetStats(true)),
+                PanelButton::Audio | PanelButton::Subtitles => {
+                    assert_eq!(p.input_context(), C::TrackMenu);
+                }
+                PanelButton::Fullscreen => assert_eq!(effect, PlayerEffect::ToggleFullscreen),
+            }
         }
     }
 }

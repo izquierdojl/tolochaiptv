@@ -15,6 +15,7 @@ use crate::ports::{
 };
 use crate::redact::SecretUrl;
 use crate::snapshot::PlaylistSnapshot;
+use crate::tracks::TrackChoice;
 
 /// Maximum history entries per playlist (data-model.md HistoryEntry).
 pub use crate::history::HISTORY_LIMIT;
@@ -33,6 +34,7 @@ struct MemStoreInner {
     favorites: HashMap<PlaylistId, Vec<Favorite>>,
     history: HashMap<PlaylistId, Vec<HistoryEntry>>,
     hidden: HashMap<PlaylistId, HashSet<String>>,
+    tracks: HashMap<(PlaylistId, ChannelKey), TrackChoice>,
     settings: Option<Settings>,
 }
 
@@ -119,6 +121,7 @@ impl Store for MemStore {
         inner.favorites.remove(&id);
         inner.history.remove(&id);
         inner.hidden.remove(&id);
+        inner.tracks.retain(|(playlist, _), _| *playlist != id);
         Ok(())
     }
 
@@ -175,6 +178,26 @@ impl Store for MemStore {
 
     fn set_favorites(&self, id: PlaylistId, favorites: &[Favorite]) -> Result<(), StoreError> {
         lock(&self.inner).favorites.insert(id, favorites.to_vec());
+        Ok(())
+    }
+
+    fn track_choice(&self, id: PlaylistId, key: &ChannelKey) -> Result<TrackChoice, StoreError> {
+        let inner = lock(&self.inner);
+        Ok(inner
+            .tracks
+            .get(&(id, key.clone()))
+            .cloned()
+            .unwrap_or_default())
+    }
+
+    fn set_track_choice(
+        &self,
+        id: PlaylistId,
+        key: &ChannelKey,
+        choice: &TrackChoice,
+    ) -> Result<(), StoreError> {
+        let mut inner = lock(&self.inner);
+        inner.tracks.insert((id, key.clone()), choice.clone());
         Ok(())
     }
 

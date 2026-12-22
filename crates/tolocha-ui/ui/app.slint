@@ -6,13 +6,15 @@ import { ContextMenu, MenuBridge, MenuItemKind } from "components/context_menu.s
 import { SearchView, SearchBridge, SearchFocusKind } from "views/search.slint";
 import { PlaylistsView, PlaylistsBridge, PlaylistItem, PlaylistStatus, RefreshKind, AgoUnit } from "views/playlists.slint";
 import { SettingsView, SettingsBridge, SettingsGroup } from "views/settings.slint";
-import { PlayerView, PlayerBridge, PlayerStatus, FailKind } from "views/player.slint";
+import { PlayerView, PlayerBridge, PlayerStatus, FailKind, PanelButton, NoticeKind } from "views/player.slint";
+import { TrackEntry, TrackMenuKind, TrackMessage } from "components/track_types.slint";
+import { InfoField, InfoRow } from "components/info_types.slint";
 import { ChannelItem } from "components/channel_row.slint";
 import { Toast } from "components/toast.slint";
 import { ConfirmDialog } from "components/confirm_dialog.slint";
 
 import { PointerBridge } from "components/pointer.slint";
-export { PointerBridge, Theme, FormFactor, WelcomeBridge, FormBridge, FormErrorKind, FormField, BrowseBridge, GroupItem, BrowseColumn, GroupKind, ChannelItem, SearchBridge, SearchFocusKind, MenuBridge, MenuItemKind, PlaylistsBridge, PlaylistItem, PlaylistStatus, RefreshKind, AgoUnit, SettingsBridge, SettingsGroup, PlayerBridge, PlayerStatus, FailKind }
+export { PointerBridge, Theme, FormFactor, WelcomeBridge, FormBridge, FormErrorKind, FormField, BrowseBridge, GroupItem, BrowseColumn, GroupKind, ChannelItem, SearchBridge, SearchFocusKind, MenuBridge, MenuItemKind, PlaylistsBridge, PlaylistItem, PlaylistStatus, RefreshKind, AgoUnit, SettingsBridge, SettingsGroup, PlayerBridge, PlayerStatus, FailKind, PanelButton, NoticeKind, TrackEntry, TrackMenuKind, TrackMessage, InfoField, InfoRow }
 
 export enum Screen { loading, welcome, form, browse, search, playlists, settings, player }
 
@@ -74,82 +76,107 @@ export component AppWindow inherits Window {
         // Holds the focus when no text field has it, so `key-handler` always sees the keys.
         idle-focus := FocusScope { }
 
-        // Under every view: the mouse "back" button on empty space.
-        TouchArea {
+        // Around every view: it sees each move of the pointer, and the mouse "back" button on
+        // empty space.
+        pointer := TouchArea {
+            property <bool> playing: AppState.screen == Screen.player;
+
+            function wake() {
+                PointerBridge.x = self.mouse-x;
+                PointerBridge.y = self.mouse-y;
+                if PointerBridge.idle {
+                    PointerBridge.idle = false;
+                    PointerBridge.refresh();
+                }
+                rest.restart();
+            }
+
+            changed mouse-x => { self.wake(); }
+            changed mouse-y => { self.wake(); }
+            changed playing => { self.wake(); }
             pointer-event(event) => {
                 if event.kind == PointerEventKind.up && event.button == PointerEventButton.back {
                     PointerBridge.back();
                 }
             }
-        }
 
-        Rectangle {
-            x: parent.width * Theme.overscan;
-            y: parent.height * Theme.overscan;
-            width: parent.width * (1 - 2 * Theme.overscan);
-            height: parent.height * (1 - 2 * Theme.overscan);
-
-            if AppState.screen == Screen.loading: Rectangle { background: Theme.surface; }
-            if AppState.screen == Screen.welcome: WelcomeView { }
-            if AppState.screen == Screen.form: PlaylistFormView { }
-            // Kept alive under the player so the list keeps its scroll position (FR-018).
-            if AppState.screen == Screen.browse || AppState.screen == Screen.player: BrowseView {
-                visible: AppState.screen == Screen.browse;
-            }
-            if AppState.screen == Screen.search: SearchView { }
-            if AppState.screen == Screen.playlists: PlaylistsView { }
-            if AppState.screen == Screen.settings: SettingsView { }
-            if AppState.screen == Screen.player: PlayerView { }
-
-            if AppState.toast != ToastKind.none: Toast {
-                shown: true;
-                text: AppState.toast == ToastKind.skipped-entries
-                    ? @tr("{n} invalid entry was ignored" | "{n} invalid entries were ignored" % AppState.toast-count)
-                    : @tr("The playlist could not be updated; showing the saved copy.");
-                width: min(self.preferred-width, parent.width - 4 * Theme.spacing);
-                x: (parent.width - self.width) / 2;
-                y: parent.height - self.height - 3 * Theme.spacing;
-            }
-
-            if AppState.fps >= 0: Rectangle {
-                x: parent.width - self.width - Theme.spacing;
-                y: Theme.spacing;
-                width: fps-text.preferred-width + 2 * Theme.spacing;
-                height: fps-text.preferred-height + Theme.spacing;
-                background: Theme.overlay;
-                fps-text := Text {
-                    text: AppState.fps + " fps";
-                    color: Theme.foreground;
+            rest := Timer {
+                interval: 3s;
+                running: pointer.playing && pointer.has-hover && !PointerBridge.idle;
+                triggered => {
+                    PointerBridge.idle = true;
+                    PointerBridge.refresh();
                 }
             }
 
-            if MenuBridge.open: ContextMenu { }
+            Rectangle {
+                x: parent.width * Theme.overscan;
+                y: parent.height * Theme.overscan;
+                width: parent.width * (1 - 2 * Theme.overscan);
+                height: parent.height * (1 - 2 * Theme.overscan);
 
-            if AppState.dialog == DialogKind.clear-history: ConfirmDialog {
-                title: @tr("Clear history?");
-                message: @tr("The list of recently watched channels of this playlist will be emptied.");
-                confirm-text: @tr("Clear");
-                cancel-text: @tr("Cancel");
-                focused-button: AppState.dialog-confirm-focused ? 0 : 1;
-                confirmed => { AppState.dialog-confirmed(); }
-                cancelled => { AppState.dialog-cancelled(); }
-            }
+                if AppState.screen == Screen.loading: Rectangle { background: Theme.surface; }
+                if AppState.screen == Screen.welcome: WelcomeView { }
+                if AppState.screen == Screen.form: PlaylistFormView { }
+                // Kept alive under the player so the list keeps its scroll position (FR-018).
+                if AppState.screen == Screen.browse || AppState.screen == Screen.player: BrowseView {
+                    visible: AppState.screen == Screen.browse;
+                }
+                if AppState.screen == Screen.search: SearchView { }
+                if AppState.screen == Screen.playlists: PlaylistsView { }
+                if AppState.screen == Screen.settings: SettingsView { }
+                if AppState.screen == Screen.player: PlayerView { }
 
-            if AppState.dialog == DialogKind.delete-playlist: ConfirmDialog {
-                title: @tr("Delete “{}”?", AppState.dialog-subject);
-                message: @tr("Its favorites, history and saved copy will be deleted too. The source is not touched.");
-                confirm-text: @tr("Delete");
-                cancel-text: @tr("Cancel");
-                focused-button: AppState.dialog-confirm-focused ? 0 : 1;
-                confirmed => { AppState.dialog-confirmed(); }
-                cancelled => { AppState.dialog-cancelled(); }
-            }
+                if AppState.toast != ToastKind.none: Toast {
+                    shown: true;
+                    text: AppState.toast == ToastKind.skipped-entries
+                        ? @tr("{n} invalid entry was ignored" | "{n} invalid entries were ignored" % AppState.toast-count)
+                        : @tr("The playlist could not be updated; showing the saved copy.");
+                    width: min(self.preferred-width, parent.width - 4 * Theme.spacing);
+                    x: (parent.width - self.width) / 2;
+                    y: parent.height - self.height - 3 * Theme.spacing;
+                }
 
-            if AppState.dialog == DialogKind.insecure-secret-storage: ConfirmDialog {
-                title: @tr("No secure keyring available");
-                message: @tr("This system has no keyring, so the playlist address with its credentials is stored in a file that only your user can read.");
-                confirm-text: @tr("Understood");
-                confirmed => { AppState.dialog-confirmed(); }
+                if AppState.fps >= 0: Rectangle {
+                    x: parent.width - self.width - Theme.spacing;
+                    y: Theme.spacing;
+                    width: fps-text.preferred-width + 2 * Theme.spacing;
+                    height: fps-text.preferred-height + Theme.spacing;
+                    background: Theme.overlay;
+                    fps-text := Text {
+                        text: AppState.fps + " fps";
+                        color: Theme.foreground;
+                    }
+                }
+
+                if MenuBridge.open: ContextMenu { }
+
+                if AppState.dialog == DialogKind.clear-history: ConfirmDialog {
+                    title: @tr("Clear history?");
+                    message: @tr("The list of recently watched channels of this playlist will be emptied.");
+                    confirm-text: @tr("Clear");
+                    cancel-text: @tr("Cancel");
+                    focused-button: AppState.dialog-confirm-focused ? 0 : 1;
+                    confirmed => { AppState.dialog-confirmed(); }
+                    cancelled => { AppState.dialog-cancelled(); }
+                }
+
+                if AppState.dialog == DialogKind.delete-playlist: ConfirmDialog {
+                    title: @tr("Delete “{}”?", AppState.dialog-subject);
+                    message: @tr("Its favorites, history and saved copy will be deleted too. The source is not touched.");
+                    confirm-text: @tr("Delete");
+                    cancel-text: @tr("Cancel");
+                    focused-button: AppState.dialog-confirm-focused ? 0 : 1;
+                    confirmed => { AppState.dialog-confirmed(); }
+                    cancelled => { AppState.dialog-cancelled(); }
+                }
+
+                if AppState.dialog == DialogKind.insecure-secret-storage: ConfirmDialog {
+                    title: @tr("No secure keyring available");
+                    message: @tr("This system has no keyring, so the playlist address with its credentials is stored in a file that only your user can read.");
+                    confirm-text: @tr("Understood");
+                    confirmed => { AppState.dialog-confirmed(); }
+                }
             }
         }
     }

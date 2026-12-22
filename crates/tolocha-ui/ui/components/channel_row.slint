@@ -18,6 +18,8 @@ export struct ChannelItem {
 export component ChannelRow inherits FocusRow {
     long-press: true;
     in property <ChannelItem> item;
+    // This is the channel on screen (player side list).
+    in property <bool> playing;
     callback star-clicked();
 
     HorizontalLayout {
@@ -52,8 +54,8 @@ export component ChannelRow inherits FocusRow {
         }
         Text {
             horizontal-stretch: 1;
-            text: root.item.name;
-            color: root.item.unavailable ? Theme.muted : Theme.foreground;
+            text: (root.playing ? "▶ " : "") + root.item.name;
+            color: root.item.unavailable ? Theme.muted : root.playing ? Theme.playing : Theme.foreground;
             font-size: Theme.font-channel;
             font-weight: root.focused ? Theme.weight-strong : Theme.weight-regular;
             vertical-alignment: center;

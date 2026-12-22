@@ -5,10 +5,16 @@ use std::rc::Rc;
 use slint::{ComponentHandle, ModelRc, VecModel};
 use tolocha_core::model::CertificateProblem;
 
+use tolocha_core::tracks::{Track, TrackKind};
+
+use crate::PlayerBridge;
 use crate::controllers::browse::{Browse, Column, GroupRef};
 use crate::controllers::confirm::{Confirm, ConfirmKind};
 use crate::controllers::context_menu::{ContextMenu, MenuItem};
 use crate::controllers::notifications::Notice;
+use crate::controllers::player::{
+    ErrorButton, InfoField, Layer, MenuEntry, MenuMessage, Player, PlayerNotice, Status,
+};
 use crate::controllers::playlist_form::{Field, FormError, FormState, PlaylistForm, SourceKind};
 use crate::controllers::playlists::{PlaylistsFocus, PlaylistsView, RowStatus};
 use crate::controllers::search::{SearchFocus, SearchView};
@@ -314,9 +320,8 @@ pub struct NowPlaying {
 }
 
 /// Shows the player state.
-pub fn player(app: &AppWindow, player: &crate::controllers::player::Player, now: &NowPlaying) {
-    use crate::controllers::player::{ErrorButton, Status};
-    use crate::{FailKind, PlayerBridge, PlayerStatus};
+pub fn player(app: &AppWindow, player: &Player, now: &NowPlaying) {
+    use crate::{FailKind, PlayerStatus};
     use tolocha_core::playback::FailReason;
 
     let bridge = app.global::<PlayerBridge>();
@@ -358,10 +363,163 @@ pub fn player(app: &AppWindow, player: &crate::controllers::player::Player, now:
             .unwrap_or(0),
     );
     let index = |i: Option<usize>| i.and_then(|i| i32::try_from(i).ok()).unwrap_or(-1);
-    bridge.set_control(index(player.control()));
+    let [first, second] = player.panel_rows();
+    bridge.set_first_row(panel_row(&first));
+    bridge.set_second_row(panel_row(&second));
+    bridge.set_focus_row(index(player.panel_focus().map(|f| f.0)));
+    bridge.set_focus_column(index(player.panel_focus().map(|f| f.1)));
     bridge.set_keypad(index(player.keypad()));
+    bridge.set_muted(player.muted());
+    bridge.set_muted_shown(player.muted_shown());
+    bridge.set_paused(player.paused());
+    track_menu(&bridge, player);
+    info(&bridge, player);
+    let (notice, seconds) = match player.notice() {
+        None | Some(PlayerNotice::Muted) => (crate::NoticeKind::None, 0),
+        Some(PlayerNotice::Behind(s)) => (crate::NoticeKind::Behind, s),
+        Some(PlayerNotice::Limit(s)) => (crate::NoticeKind::Limit, s),
+        Some(PlayerNotice::Unavailable) => (crate::NoticeKind::Unavailable, 0),
+        Some(PlayerNotice::Resumed) => (crate::NoticeKind::Resumed, 0),
+    };
+    bridge.set_notice(notice);
+    bridge.set_notice_seconds(i32::try_from(seconds).unwrap_or(i32::MAX));
+    bridge.set_side_list(player.layer() == Layer::SideList);
     bridge.set_error_focus(match player.error_focus() {
         Some(ErrorButton::Next) => 1,
         _ => 0,
     });
+}
+
+fn track_menu(bridge: &PlayerBridge<'_>, player: &Player) {
+    let (kind, focus) = match player.layer() {
+        Layer::TrackMenu {
+            kind: TrackKind::Audio,
+            index,
+        } => (crate::TrackMenuKind::Audio, index),
+        Layer::TrackMenu {
+            kind: TrackKind::Subtitle,
+            index,
+        } => (crate::TrackMenuKind::Subtitles, index),
+        _ => (crate::TrackMenuKind::None, 0),
+    };
+    let label = |id: i64| {
+        let Layer::TrackMenu { kind, .. } = player.layer() else {
+            return String::new();
+        };
+        player
+            .tracks()
+            .iter()
+            .find(|t| t.kind == kind && t.id == id)
+            .map(track_label)
+            .unwrap_or_default()
+    };
+    let entries: Vec<crate::TrackEntry> = player
+        .menu_entries()
+        .into_iter()
+        .map(|entry| match entry {
+            MenuEntry::Off { selected } => crate::TrackEntry {
+                label: "".into(),
+                ordinal: 0,
+                off: true,
+                selected,
+            },
+            MenuEntry::Track {
+                id,
+                ordinal,
+                selected,
+            } => crate::TrackEntry {
+                label: label(id).into(),
+                ordinal: i32::try_from(ordinal).unwrap_or(i32::MAX),
+                off: false,
+                selected,
+            },
+        })
+        .collect();
+    bridge.set_menu_entries(ModelRc::new(VecModel::from(entries)));
+    bridge.set_menu_focus(i32::try_from(focus).unwrap_or(0));
+    bridge.set_menu_message(match player.menu_message() {
+        None => crate::TrackMessage::None,
+        Some(MenuMessage::NoAudio) => crate::TrackMessage::NoAudio,
+        Some(MenuMessage::SingleAudio) => crate::TrackMessage::SingleAudio,
+        Some(MenuMessage::NoSubtitles) => crate::TrackMessage::NoSubtitles,
+        Some(MenuMessage::Unavailable) => crate::TrackMessage::Unavailable,
+    });
+    bridge.set_menu(kind);
+}
+
+/// The language, in its own words when it is a common one, and the title; empty when the stream
+/// says neither.
+pub fn track_label(track: &Track) -> String {
+    let language = track.language.as_deref().map(|code| {
+        match code.to_ascii_lowercase().as_str() {
+            "spa" | "es" => "Español",
+            "eng" | "en" => "English",
+            "fra" | "fre" | "fr" => "Français",
+            "deu" | "ger" | "de" => "Deutsch",
+            "ita" | "it" => "Italiano",
+            "por" | "pt" => "Português",
+            "cat" | "ca" => "Català",
+            "eus" | "baq" | "eu" => "Euskara",
+            "glg" | "gl" => "Galego",
+            _ => return code.to_owned(),
+        }
+        .to_owned()
+    });
+    [language, track.title.clone()]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join(" · ")
+}
+
+fn info(bridge: &PlayerBridge<'_>, player: &Player) {
+    use InfoField as F;
+    bridge.set_info_visible(player.info_visible());
+    if !player.info_visible() {
+        return;
+    }
+    let rows: Vec<crate::InfoRow> = player
+        .info_rows()
+        .into_iter()
+        .map(|(field, value)| crate::InfoRow {
+            field: match field {
+                F::Resolution => crate::InfoField::Resolution,
+                F::FrameRate => crate::InfoField::FrameRate,
+                F::VideoFormat => crate::InfoField::VideoFormat,
+                F::Decoding => crate::InfoField::Decoding,
+                F::AudioFormat => crate::InfoField::AudioFormat,
+                F::AudioChannels => crate::InfoField::AudioChannels,
+                F::AudioLanguage => crate::InfoField::AudioLanguage,
+                F::ReceiveRate => crate::InfoField::ReceiveRate,
+                F::Behind => crate::InfoField::Behind,
+                F::Buffered => crate::InfoField::Buffered,
+                F::Dropped => crate::InfoField::Dropped,
+            },
+            value: value.unwrap_or_default().into(),
+        })
+        .collect();
+    bridge.set_info_rows(ModelRc::new(VecModel::from(rows)));
+}
+
+fn panel_row(
+    buttons: &[crate::controllers::player::PanelButton],
+) -> slint::ModelRc<crate::PanelButton> {
+    use crate::controllers::player::PanelButton as B;
+    let buttons = buttons.iter().map(|button| match button {
+        B::Back => crate::PanelButton::Back,
+        B::Previous => crate::PanelButton::Previous,
+        B::SeekBack => crate::PanelButton::SeekBack,
+        B::Pause => crate::PanelButton::Pause,
+        B::SeekForward => crate::PanelButton::SeekForward,
+        B::Next => crate::PanelButton::Next,
+        B::Channels => crate::PanelButton::Channels,
+        B::Audio => crate::PanelButton::Audio,
+        B::Subtitles => crate::PanelButton::Subtitles,
+        B::Mute => crate::PanelButton::Mute,
+        B::Info => crate::PanelButton::Info,
+        B::Fullscreen => crate::PanelButton::Fullscreen,
+        B::Favorite => crate::PanelButton::Favorite,
+        B::Keypad => crate::PanelButton::Keypad,
+    });
+    slint::ModelRc::new(slint::VecModel::from(buttons.collect::<Vec<_>>()))
 }

@@ -11,13 +11,26 @@ pub mod mpv;
 
 use std::sync::mpsc::Receiver;
 
-pub use tolocha_core::playback::{EngineError, EngineEvent, PlayRequest};
+pub use tolocha_core::playback::{EngineError, EngineEvent, PlayRequest, PlaybackStats};
 
 /// A playback engine. `play` never blocks: progress arrives as [`EngineEvent`]s.
 pub trait PlayerEngine: Send {
     /// Opens the stream, cancelling whatever was playing.
     fn play(&mut self, request: PlayRequest) -> Result<(), EngineError>;
     fn stop(&mut self);
+    /// Silences the sound without stopping; it stays for the channels played afterwards.
+    fn set_muted(&mut self, muted: bool);
+    /// Stops or goes on; receiving continues until the buffer is full. `play` starts unpaused.
+    fn set_paused(&mut self, paused: bool);
+    /// A relative jump within the buffer. The caller has already limited it: the engine does
+    /// nothing with a jump beyond what it keeps.
+    fn seek_by(&mut self, milliseconds: i64);
+    /// Changes the audio track (`None`: the default one) and drops what was buffered.
+    fn select_audio(&mut self, id: Option<i64>);
+    /// Shows a subtitle track, or none.
+    fn select_subtitles(&mut self, id: Option<i64>);
+    /// Starts or stops publishing [`EngineEvent::Stats`].
+    fn set_stats(&mut self, enabled: bool);
     /// Channel where the engine publishes its events; consumed outside the UI thread.
     fn events(&self) -> Receiver<EngineEvent>;
 }

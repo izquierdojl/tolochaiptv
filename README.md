@@ -5,7 +5,7 @@ ratón, teclado, pantalla táctil o mando a distancia.
 
 TolochaIPTV es solo un reproductor: **no incluye, sugiere ni distribuye canales ni listas**.
 
-> **En desarrollo.** Hay paquetes para Linux, Windows y Android (APK firmado, solo para dispositivos
+> Hay paquetes para Linux, Windows y Android (APK firmado, solo para dispositivos
 > de 64 bits) en la [página de versiones](https://github.com/izquierdojl/tolochaiptv/releases).
 
 ## Qué hace
@@ -13,6 +13,7 @@ TolochaIPTV es solo un reproductor: **no incluye, sugiere ni distribuye canales 
 - Listas M3U por URL o desde un archivo, varias a la vez, con actualización manual, al arrancar o
   diaria.
 - Grupos, favoritos, vistos recientemente y búsqueda que tolera erratas y acentos.
+- Retroceso y pausa de hasta un minuto, lista de canales sobre el vídeo, y pistas de audio y subtítulos.
 - Zapping, salto por número de canal y reconexión automática.
 - Logotipos de canal con caché en disco.
 - Funciona sin conexión con la última copia guardada de cada lista.
@@ -20,7 +21,11 @@ TolochaIPTV es solo un reproductor: **no incluye, sugiere ni distribuye canales 
 
 ## Instalación
 
-Aún no hay paquetes publicados, así que hay que compilar. Hace falta Rust (la versión la fija
+Descarga el paquete de tu sistema de la
+[página de versiones](https://github.com/izquierdojl/tolochaiptv/releases): AppImage, Flatpak, `.deb`
+o `.rpm` para Linux, `.msi` para Windows y APK para Android ([guía](docs/android.md)).
+
+Para compilarlo hace falta Rust (la versión la fija
 `rust-toolchain.toml`) y libmpv 0.38 o posterior. En Debian 13 o derivadas:
 
 ```sh
@@ -49,11 +54,17 @@ completo está en [docs/uso.md](docs/uso.md).
 | Volver | Esc, Retroceso | Botón «Volver», botón lateral | Atrás |
 | Menú del canal | Menú, Mayús+F10 | Clic derecho, pulsación larga | Menú, OK mantenido |
 | Buscar | `/`, Ctrl+F | Botón «Buscar» | Buscar, o el botón de la barra |
-| Favorito | F | Estrella del canal | Menú del canal |
+| Favorito | B | Estrella del canal | Menú del canal |
 | Listas / Ajustes | L / S | Botones de la barra | Botones de la barra |
 | Cambiar de canal | Flechas arriba y abajo, RePág, AvPág | Rueda, botones del panel | Arriba, abajo, CH+ y CH− |
 | Número de canal | 0–9 | Teclado en pantalla (botón «123») | Teclado en pantalla |
-| Pantalla completa | F11 | Doble clic | — |
+| Pantalla completa | F, F11 | Doble clic, botón del panel | — |
+| Retroceder / avanzar | Flechas izquierda y derecha | Botones del panel | Izquierda y derecha |
+| Pausa | Espacio | Botón del panel | Reproducir/Pausa |
+| Silencio | M | Botón del panel | Botón del panel |
+| Lista sobre el vídeo | C | Botón «Canales» | Botón «Canales» |
+| Audio / subtítulos | A / S | Botones del panel | Botones del panel |
+| Información | I | Botón del panel | Información |
 
 ## Privacidad
 

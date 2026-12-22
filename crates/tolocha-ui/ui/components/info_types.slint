@@ -1,0 +1,11 @@
+// The data of the information overlay (specification 003, FR-020).
+export enum InfoField {
+    resolution, frame-rate, video-format, decoding, audio-format, audio-channels, audio-language,
+    receive-rate, behind, buffered, dropped,
+}
+
+export struct InfoRow {
+    field: InfoField,
+    // Empty when the stream does not give it.
+    value: string,
+}

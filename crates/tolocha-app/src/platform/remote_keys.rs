@@ -6,8 +6,11 @@ use slint::platform::Key;
 
 // android.view.KeyEvent key codes.
 const SEARCH: i32 = 84;
+const MEDIA_PLAY_PAUSE: i32 = 85;
 const MEDIA_NEXT: i32 = 87;
 const MEDIA_PREVIOUS: i32 = 88;
+const MEDIA_PLAY: i32 = 126;
+const MEDIA_PAUSE: i32 = 127;
 const INFO: i32 = 165;
 const CHANNEL_UP: i32 = 166;
 const CHANNEL_DOWN: i32 = 167;
@@ -24,6 +27,8 @@ pub fn key_text(key_code: i32) -> Option<SharedString> {
         CHANNEL_UP | MEDIA_PREVIOUS => Key::PageUp.into(),
         CHANNEL_DOWN | MEDIA_NEXT => Key::PageDown.into(),
         SEARCH => "/".into(),
+        // Play and Pause alone also toggle: the player has a single pause state.
+        MEDIA_PLAY_PAUSE | MEDIA_PLAY | MEDIA_PAUSE => Key::Pause.into(),
         INFO => "i".into(),
         MEDIA_TOP_MENU | TV_MEDIA_CONTEXT_MENU => Key::Menu.into(),
         _ => return None,
@@ -39,6 +44,16 @@ mod tests {
     fn action(key_code: i32, context: InputContext) -> Option<Action> {
         let text = key_text(key_code)?;
         map_key(KeyPress::plain(UiKey::from_slint(&text)?), context)
+    }
+
+    #[test]
+    fn play_and_pause_keys_toggle_the_pause() {
+        for code in [MEDIA_PLAY_PAUSE, MEDIA_PLAY, MEDIA_PAUSE] {
+            assert_eq!(
+                action(code, InputContext::Playback),
+                Some(Action::TogglePause)
+            );
+        }
     }
 
     #[test]
@@ -69,7 +84,7 @@ mod tests {
         );
         assert_eq!(
             action(INFO, InputContext::Playback),
-            Some(Action::ShowOverlay)
+            Some(Action::ToggleInfo)
         );
     }
 

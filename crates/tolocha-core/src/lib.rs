@@ -21,3 +21,5 @@ pub mod search;
 pub mod snapshot;
 #[cfg(feature = "testing")]
 pub mod testing;
+pub mod timeshift;
+pub mod tracks;

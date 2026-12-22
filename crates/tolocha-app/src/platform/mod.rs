@@ -64,6 +64,23 @@ pub fn display_refresh_rate() -> Option<f64> {
     return None;
 }
 
+/// Keeps the screen on and the screen saver away while a channel plays (research.md R-41).
+/// Used only from the UI thread. The system lets go by itself when the app ends.
+#[derive(Debug, Default)]
+pub struct ScreenAwake {
+    on: bool,
+    platform: imp::Awake,
+}
+
+impl ScreenAwake {
+    pub fn set(&mut self, on: bool) {
+        if self.on != on {
+            self.on = on;
+            self.platform.set(on);
+        }
+    }
+}
+
 /// Language code of the user interface (`es`, `en`…), as the system reports it.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct DesktopLocale;

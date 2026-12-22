@@ -1,11 +1,20 @@
 // Full-screen player (FR-014…FR-020, FR-022a). The view is transparent: the video is drawn
 // under it (src/video.rs). State lives in src/controllers/player.rs.
-import { Theme } from "../theme.slint";
+import { Theme, FormFactor } from "../theme.slint";
 import { FocusButton } from "../components/focus_button.slint";
 import { PointerBridge } from "../components/pointer.slint";
+import { SidePanel } from "../components/side_panel.slint";
+import { TrackMenu } from "../components/track_menu.slint";
+import { InfoOverlay } from "../components/info_overlay.slint";
+import { InfoRow } from "../components/info_types.slint";
+import { TrackEntry, TrackMenuKind, TrackMessage } from "../components/track_types.slint";
 
 export enum PlayerStatus { loading, playing, reconnecting, failed }
 export enum FailKind { timeout, network, http, decode, unsupported, internal }
+// The buttons of the panel (contracts/input-actions.md, "Panel").
+export enum NoticeKind { none, behind, limit, unavailable, resumed }
+
+export enum PanelButton { back, previous, seek-back, pause, seek-forward, next, channels, audio, subtitles, mute, favorite, keypad, info, fullscreen }
 
 export global PlayerBridge {
     in property <string> channel-name;
@@ -23,17 +32,42 @@ export global PlayerBridge {
     in property <int> not-found;
     // 0: Retry, 1: Next.
     in property <int> error-focus;
-    // Focused overlay button: Back, Previous, Favorite, Keypad, Next; -1 none.
-    in property <int> control;
+    // The two rows of panel buttons.
+    in property <[PanelButton]> first-row;
+    in property <[PanelButton]> second-row;
+    // Focused panel button; -1 while the panel has no focus.
+    in property <int> focus-row: -1;
+    in property <int> focus-column: -1;
     // Focused key of the on-screen keypad; -1 while it is closed.
     in property <int> keypad;
+    // The channel list over the video, and the row of the channel being played in it.
+    in property <bool> side-list;
+    in property <int> playing-row: -1;
+    in property <bool> muted;
+    // The silence indicator is on screen.
+    in property <bool> muted-shown;
+    in property <bool> paused;
+    // A short message, and the seconds behind live it may carry (0 is live).
+    in property <NoticeKind> notice: NoticeKind.none;
+    in property <int> notice-seconds;
+    callback close-side-list();
+    // The audio or subtitle menu.
+    in property <TrackMenuKind> menu: TrackMenuKind.none;
+    in property <[TrackEntry]> menu-entries;
+    in property <int> menu-focus;
+    in property <TrackMessage> menu-message: TrackMessage.none;
+    callback menu-clicked(entry: int);
+    callback close-menu();
+    // The information about the stream.
+    in property <bool> info-visible;
+    in property <[InfoRow]> info-rows;
     callback clicked();
     callback double-clicked();
     callback wheel(down: bool);
     callback retry();
     callback next();
     callback back();
-    callback control-clicked(index: int);
+    callback control-clicked(row: int, column: int);
     callback keypad-clicked(key: int);
     callback pointer-moved();
 }
@@ -49,6 +83,63 @@ component Pill inherits Rectangle {
         color: Theme.foreground;
         font-size: Theme.font-overlay;
         font-weight: Theme.weight-strong;
+    }
+}
+
+// One row of the panel: centred, and scrolled so that the focused button is always visible.
+component PanelRow inherits Rectangle {
+    in property <[PanelButton]> buttons;
+    in property <int> line;
+
+    function label(button: PanelButton) -> string {
+        if button == PanelButton.back { return "‹ " + @tr("Back"); }
+        if button == PanelButton.previous { return @tr("Previous channel"); }
+        if button == PanelButton.next { return @tr("Next channel"); }
+        if button == PanelButton.channels { return @tr("Channels"); }
+        if button == PanelButton.info { return @tr("Information"); }
+        if button == PanelButton.audio { return @tr("Audio"); }
+        if button == PanelButton.subtitles { return @tr("Subtitles"); }
+        if button == PanelButton.seek-back { return "⏪ 5 s"; }
+        if button == PanelButton.pause { return PlayerBridge.paused ? @tr("Resume") : @tr("Pause"); }
+        if button == PanelButton.seek-forward { return "5 s ⏩"; }
+        if button == PanelButton.mute { return PlayerBridge.muted ? @tr("Unmute") : @tr("Mute"); }
+        if button == PanelButton.fullscreen { return @tr("Full screen"); }
+        if button == PanelButton.favorite { return PlayerBridge.favorite ? "★" : "☆"; }
+        return "123";
+    }
+
+    function spoken(button: PanelButton) -> string {
+        if button == PanelButton.favorite {
+            return PlayerBridge.favorite ? @tr("Remove from favorites") : @tr("Add to favorites");
+        }
+        if button == PanelButton.keypad { return @tr("Type a channel number"); }
+        return root.label(button);
+    }
+
+    // Moves the row just enough to show a button that starts at `x` and is `width` wide.
+    function reveal(x: length, width: length) {
+        flick.content-x = max(flick.width - flick.content-width, min(0px, flick.width / 2 - x - width / 2));
+    }
+
+    height: buttons-layout.preferred-height;
+
+    flick := Flickable {
+        content-width: max(self.width, buttons-layout.preferred-width);
+        content-height: self.height;
+
+        buttons-layout := HorizontalLayout {
+            width: flick.content-width;
+            alignment: center;
+            spacing: Theme.spacing;
+            for button[column] in root.buttons: FocusButton {
+                text: root.label(button);
+                accessible-label: root.spoken(button);
+                focused: PlayerBridge.focus-row == root.line && PlayerBridge.focus-column == column;
+                clicked => { PlayerBridge.control-clicked(root.line, column); }
+                init => { if self.focused { root.reveal(self.x, self.width); } }
+                changed focused => { if self.focused { root.reveal(self.x, self.width); } }
+            }
+        }
     }
 }
 
@@ -78,10 +169,11 @@ export component PlayerView inherits Rectangle {
     }
 
     touch := TouchArea {
+        mouse-cursor: PointerBridge.idle ? MouseCursor.none : MouseCursor.default;
         clicked => { PlayerBridge.clicked(); }
         double-clicked => { PlayerBridge.double-clicked(); }
         pointer-event(event) => {
-            if event.kind == PointerEventKind.move { PlayerBridge.pointer-moved(); }
+            if event.kind == PointerEventKind.move && !PointerBridge.refreshing { PlayerBridge.pointer-moved(); }
             if event.kind == PointerEventKind.up && event.button == PointerEventButton.back {
                 PointerBridge.back();
             }
@@ -154,36 +246,13 @@ export component PlayerView inherits Rectangle {
                 }
             }
           }
-          if PlayerBridge.status != PlayerStatus.failed: HorizontalLayout {
-            alignment: center;
-            spacing: Theme.spacing;
-            FocusButton {
-                text: "‹ " + @tr("Back");
-                focused: PlayerBridge.control == 0;
-                clicked => { PlayerBridge.control-clicked(0); }
-            }
-            FocusButton {
-                text: @tr("Previous channel");
-                focused: PlayerBridge.control == 1;
-                clicked => { PlayerBridge.control-clicked(1); }
-            }
-            FocusButton {
-                text: PlayerBridge.favorite ? "★" : "☆";
-                accessible-label: PlayerBridge.favorite ? @tr("Remove from favorites") : @tr("Add to favorites");
-                focused: PlayerBridge.control == 2;
-                clicked => { PlayerBridge.control-clicked(2); }
-            }
-            FocusButton {
-                text: "123";
-                accessible-label: @tr("Type a channel number");
-                focused: PlayerBridge.control == 3;
-                clicked => { PlayerBridge.control-clicked(3); }
-            }
-            FocusButton {
-                text: @tr("Next channel");
-                focused: PlayerBridge.control == 4;
-                clicked => { PlayerBridge.control-clicked(4); }
-            }
+          if PlayerBridge.status != PlayerStatus.failed: PanelRow {
+              buttons: PlayerBridge.first-row;
+              line: 0;
+          }
+          if PlayerBridge.status != PlayerStatus.failed: PanelRow {
+              buttons: PlayerBridge.second-row;
+              line: 1;
           }
         }
     }
@@ -262,5 +331,68 @@ export component PlayerView inherits Rectangle {
                 }
             }
         }
+    }
+
+    property <string> notice-text:
+        PlayerBridge.notice == NoticeKind.unavailable ? @tr("Not available now")
+        : PlayerBridge.notice == NoticeKind.resumed ? @tr("Resumed: the buffer is full")
+        : PlayerBridge.notice == NoticeKind.limit
+            ? (PlayerBridge.notice-seconds == 0 ? @tr("Already live") : @tr("No further back: {} s behind live", PlayerBridge.notice-seconds))
+        : PlayerBridge.notice == NoticeKind.behind
+            ? (PlayerBridge.notice-seconds == 0 ? @tr("Live") : @tr("{} s behind live", PlayerBridge.notice-seconds))
+        : "";
+
+    if root.notice-text != "": Pill {
+        y: 2 * Theme.spacing;
+        text: root.notice-text;
+    }
+
+    if PlayerBridge.paused: Pill {
+        y: (parent.height - self.height) / 3;
+        text: "⏸  " + @tr("Paused");
+    }
+
+    if PlayerBridge.muted-shown: Rectangle {
+        x: parent.width - self.width - 2 * Theme.spacing;
+        y: 2 * Theme.spacing;
+        width: muted-text.preferred-width + 4 * Theme.spacing;
+        height: Theme.touch-min;
+        border-radius: Theme.radius-control;
+        background: Theme.overlay;
+        muted-text := Text {
+            text: "🔇 " + @tr("Muted");
+            color: Theme.foreground;
+            font-size: Theme.font-channel;
+        }
+    }
+
+    if PlayerBridge.info-visible: InfoOverlay {
+        x: PlayerBridge.side-list ? parent.width - self.width - 2 * Theme.spacing : 2 * Theme.spacing;
+        y: 2 * Theme.spacing + Theme.touch-min;
+        width: min(parent.width - 4 * Theme.spacing, Theme.tv ? 640px : 340px);
+        title: PlayerBridge.channel-name;
+        rows: PlayerBridge.info-rows;
+    }
+
+    if PlayerBridge.menu != TrackMenuKind.none: TrackMenu {
+        width: min(parent.width - 4 * Theme.spacing, Theme.tv ? 640px : 380px);
+        height: min(parent.height - 4 * Theme.spacing, self.wanted-height);
+        kind: PlayerBridge.menu;
+        entries: PlayerBridge.menu-entries;
+        current: PlayerBridge.menu-focus;
+        message: PlayerBridge.menu-message;
+        chosen(entry) => { PlayerBridge.menu-clicked(entry); }
+        close => { PlayerBridge.close-menu(); }
+    }
+
+    // Above everything, so an error message never covers it.
+    if PlayerBridge.side-list: SidePanel {
+        x: 0;
+        // At least 60 % of the picture stays uncovered, one third on a narrow screen (FR-022).
+        width: Theme.form-factor == FormFactor.compact
+            ? parent.width * 0.66
+            : min(parent.width * 0.38, Theme.tv ? 720px : 420px);
+        playing-row: PlayerBridge.playing-row;
+        close => { PlayerBridge.close-side-list(); }
     }
 }

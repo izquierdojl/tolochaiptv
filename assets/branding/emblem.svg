@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Emblema de TolochaIPTV">
-  <!-- Emblema de TolochaIPTV: misma insignia, sol y sierra que TolochaRadio; el pinar y el
-       símbolo de reproducción sustituyen a la antena. Colores: tokens de docs/identidad-visual.md. -->
+  <!-- Emblema de TolochaIPTV: misma insignia, sol y sierra que TolochaRadio; una
+       parabólica en la cumbre emite hacia el cielo y el sol es también un globo (la red). Colores: tokens de docs/identidad-visual.md. -->
   <defs>
     <linearGradient id="badge" x1="0" y1="0" x2="0" y2="1">
       <stop offset="0" stop-color="#08100b"/>
@@ -12,8 +12,24 @@
   </defs>
   <g clip-path="url(#clip)">
   <rect width="64" height="64" rx="14" fill="url(#badge)"/>
-  <circle cx="16" cy="15" r="6.5" fill="#e2c091"/>
+  <!-- Sol y globo: los meridianos evocan internet. -->
+  <circle cx="16" cy="16" r="8.5" fill="#e2c091"/>
+  <g fill="none" stroke="#203a28" stroke-width="1.2">
+    <ellipse cx="16" cy="16" rx="3.9" ry="7.9"/>
+    <path d="M7.5 16 H24.5 M9 11.4 H23 M9 20.6 H23"/>
+  </g>
   <path d="M0 64 L14 34 L26 50 L40 26 L64 58 L64 64 Z" fill="#2c4f38"/>
+  <!-- Parabólica en la cumbre: soporte, plato, brazo con el receptor y ondas. -->
+  <path d="M39.5 23 L35.5 32 M39.5 23 L44.5 32" fill="none" stroke="#bcd2c4" stroke-width="1.8" stroke-linecap="round"/>
+  <g transform="translate(40.5 20.5) rotate(-45)">
+    <path d="M1.5 -9.5 C-6.5 -6.5 -6.5 6.5 1.5 9.5 Z" fill="#deeae2" stroke="#deeae2" stroke-width="1" stroke-linejoin="round"/>
+    <path d="M1 0 H6" stroke="#bcd2c4" stroke-width="1.6"/>
+    <circle cx="6.5" cy="0" r="1.9" fill="#d3a568"/>
+    <g fill="none" stroke="#d3a568" stroke-width="2" stroke-linecap="round">
+      <path d="M10.6 -4.1 A5.8 5.8 0 0 1 10.6 4.1"/>
+      <path d="M13.7 -7.2 A10.2 10.2 0 0 1 13.7 7.2"/>
+    </g>
+  </g>
   <path d="M0 64 L0 54 L18 46 L34 56 L50 48 L64 54 L64 64 Z" fill="#17291c"/>
   <g fill="#3c6a4d">
     <path d="M12 58 L17 46 L22 58 Z"/>
@@ -23,6 +39,5 @@
     <path d="M44 59 L48.5 47.5 L53 59 Z"/>
     <path d="M45.3 52.5 L48.5 44 L51.7 52.5 Z"/>
   </g>
-  <path d="M43 9 L43 23 L55 16 Z" fill="#e2c091" stroke="#e2c091" stroke-width="1.5" stroke-linejoin="round"/>
   </g>
 </svg>

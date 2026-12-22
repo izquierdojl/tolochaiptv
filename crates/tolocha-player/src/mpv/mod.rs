@@ -4,6 +4,7 @@
 #![allow(unsafe_code)]
 
 mod engine;
+mod ffi;
 mod surface;
 
 pub use engine::MpvEngine;

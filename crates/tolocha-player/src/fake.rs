@@ -10,6 +10,12 @@ use crate::{EngineError, EngineEvent, PlayRequest, PlayerEngine};
 pub enum Call {
     Play(PlayRequest),
     Stop,
+    SetMuted(bool),
+    SetPaused(bool),
+    SeekBy(i64),
+    SelectAudio(Option<i64>),
+    SelectSubtitles(Option<i64>),
+    SetStats(bool),
 }
 
 #[derive(Debug, Default)]
@@ -18,6 +24,7 @@ struct Shared {
     subscribers: Vec<Sender<EngineEvent>>,
     /// Events published right after each `play`.
     on_play: Vec<EngineEvent>,
+    muted: bool,
     fail_play: Option<EngineError>,
 }
 
@@ -55,6 +62,10 @@ impl FakeEngine {
             .retain(|tx| tx.send(event.clone()).is_ok());
     }
 
+    pub fn muted(&self) -> bool {
+        self.lock().muted
+    }
+
     pub fn calls(&self) -> Vec<Call> {
         self.lock().calls.clone()
     }
@@ -78,6 +89,32 @@ impl PlayerEngine for FakeEngine {
 
     fn stop(&mut self) {
         self.lock().calls.push(Call::Stop);
+    }
+
+    fn set_muted(&mut self, muted: bool) {
+        let mut shared = self.lock();
+        shared.muted = muted;
+        shared.calls.push(Call::SetMuted(muted));
+    }
+
+    fn set_paused(&mut self, paused: bool) {
+        self.lock().calls.push(Call::SetPaused(paused));
+    }
+
+    fn seek_by(&mut self, milliseconds: i64) {
+        self.lock().calls.push(Call::SeekBy(milliseconds));
+    }
+
+    fn select_audio(&mut self, id: Option<i64>) {
+        self.lock().calls.push(Call::SelectAudio(id));
+    }
+
+    fn select_subtitles(&mut self, id: Option<i64>) {
+        self.lock().calls.push(Call::SelectSubtitles(id));
+    }
+
+    fn set_stats(&mut self, enabled: bool) {
+        self.lock().calls.push(Call::SetStats(enabled));
     }
 
     fn events(&self) -> Receiver<EngineEvent> {

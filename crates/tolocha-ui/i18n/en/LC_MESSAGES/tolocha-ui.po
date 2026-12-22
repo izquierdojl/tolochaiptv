@@ -525,3 +525,215 @@ msgstr "Remove from favorites"
 msgctxt "PlayerView"
 msgid "Type a channel number"
 msgstr "Type a channel number"
+
+msgctxt "PanelRow"
+msgid "Back"
+msgstr "Back"
+
+msgctxt "PanelRow"
+msgid "Previous channel"
+msgstr "Previous channel"
+
+msgctxt "PanelRow"
+msgid "Next channel"
+msgstr "Next channel"
+
+msgctxt "PanelRow"
+msgid "Add to favorites"
+msgstr "Add to favorites"
+
+msgctxt "PanelRow"
+msgid "Remove from favorites"
+msgstr "Remove from favorites"
+
+msgctxt "PanelRow"
+msgid "Type a channel number"
+msgstr "Type a channel number"
+
+msgctxt "PanelRow"
+msgid "Channels"
+msgstr "Channels"
+
+msgctxt "SidePanel"
+msgid "Close"
+msgstr "Close"
+
+msgctxt "SidePanel"
+msgid "Favorites"
+msgstr "Favorites"
+
+msgctxt "SidePanel"
+msgid "Groups"
+msgstr "Groups"
+
+msgctxt "SidePanel"
+msgid "Recently watched"
+msgstr "Recently watched"
+
+msgctxt "SidePanel"
+msgid "Ungrouped"
+msgstr "Ungrouped"
+
+msgctxt "SidePanel"
+msgid "Cancel"
+msgstr "Cancel"
+
+msgctxt "SidePanel"
+msgid "Done"
+msgstr "Done"
+
+msgctxt "PanelRow"
+msgid "Mute"
+msgstr "Mute"
+
+msgctxt "PanelRow"
+msgid "Unmute"
+msgstr "Unmute"
+
+msgctxt "PanelRow"
+msgid "Full screen"
+msgstr "Full screen"
+
+msgctxt "PlayerView"
+msgid "Muted"
+msgstr "Muted"
+
+msgctxt "PanelRow"
+msgid "Resume"
+msgstr "Resume"
+
+msgctxt "PanelRow"
+msgid "Pause"
+msgstr "Pause"
+
+msgctxt "PlayerView"
+msgid "Not available now"
+msgstr "Not available now"
+
+msgctxt "PlayerView"
+msgid "Resumed: the buffer is full"
+msgstr "Resumed: the buffer is full"
+
+msgctxt "PlayerView"
+msgid "Already live"
+msgstr "Already live"
+
+msgctxt "PlayerView"
+msgid "No further back: {} s behind live"
+msgstr "No further back: {} s behind live"
+
+msgctxt "PlayerView"
+msgid "Live"
+msgstr "Live"
+
+msgctxt "PlayerView"
+msgid "{} s behind live"
+msgstr "{} s behind live"
+
+msgctxt "PlayerView"
+msgid "Paused"
+msgstr "Paused"
+
+msgctxt "PanelRow"
+msgid "Audio"
+msgstr "Audio"
+
+msgctxt "PanelRow"
+msgid "Subtitles"
+msgstr "Subtitles"
+
+msgctxt "TrackMenu"
+msgid "Audio"
+msgstr "Audio"
+
+msgctxt "TrackMenu"
+msgid "Subtitles"
+msgstr "Subtitles"
+
+msgctxt "TrackMenu"
+msgid "Off"
+msgstr "Off"
+
+msgctxt "TrackMenu"
+msgid "Track {}"
+msgstr "Track {}"
+
+msgctxt "TrackMenu"
+msgid "Close"
+msgstr "Close"
+
+msgctxt "TrackMenu"
+msgid "This channel has no audio"
+msgstr "This channel has no audio"
+
+msgctxt "TrackMenu"
+msgid "There are no other audio tracks"
+msgstr "There are no other audio tracks"
+
+msgctxt "TrackMenu"
+msgid "This channel has no subtitles"
+msgstr "This channel has no subtitles"
+
+msgctxt "TrackMenu"
+msgid "Not available now"
+msgstr "Not available now"
+
+msgctxt "PanelRow"
+msgid "Information"
+msgstr "Information"
+
+msgctxt "InfoOverlay"
+msgid "Resolution"
+msgstr "Resolution"
+
+msgctxt "InfoOverlay"
+msgid "Frames per second"
+msgstr "Frames per second"
+
+msgctxt "InfoOverlay"
+msgid "Video format"
+msgstr "Video format"
+
+msgctxt "InfoOverlay"
+msgid "Decoding"
+msgstr "Decoding"
+
+msgctxt "InfoOverlay"
+msgid "Audio format"
+msgstr "Audio format"
+
+msgctxt "InfoOverlay"
+msgid "Audio channels"
+msgstr "Audio channels"
+
+msgctxt "InfoOverlay"
+msgid "Audio language"
+msgstr "Audio language"
+
+msgctxt "InfoOverlay"
+msgid "Reception speed"
+msgstr "Reception speed"
+
+msgctxt "InfoOverlay"
+msgid "Behind live"
+msgstr "Behind live"
+
+msgctxt "InfoOverlay"
+msgid "Buffered ahead"
+msgstr "Buffered ahead"
+
+msgctxt "InfoOverlay"
+msgid "Dropped frames"
+msgstr "Dropped frames"
+
+msgctxt "InfoOverlay"
+msgid "Hardware"
+msgstr "Hardware"
+
+msgctxt "InfoOverlay"
+msgid "Software"
+msgstr "Software"
+
+msgctxt "InfoOverlay"
+msgid "Not available"
+msgstr "Not available"

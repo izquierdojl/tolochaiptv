@@ -12,6 +12,8 @@ use crate::identity::ChannelKey;
 use crate::model::{Channel, StreamProtocol};
 use crate::ports::Clock;
 use crate::redact::SecretUrl;
+use crate::timeshift::{Timeshift, Window};
+use crate::tracks::{self, SubtitleChoice, Track, TrackChoice, TrackKind};
 
 /// Time allowed from `play` to the first frame (FR-019).
 pub const OPEN_TIMEOUT: Duration = Duration::from_secs(10);
@@ -54,6 +56,8 @@ pub struct PlayRequest {
     pub protocol: StreamProtocol,
     pub user_agent: Option<String>,
     pub referrer: Option<String>,
+    /// What was chosen on this channel; subtitles start off.
+    pub tracks: TrackChoice,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
@@ -70,6 +74,27 @@ pub enum EngineError {
     Timeout,
     #[error("internal player error")]
     Internal,
+}
+
+/// What the engine knows about the stream being played; what it does not know stays empty.
+/// Never carries the address (FR-021).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PlaybackStats {
+    pub width: Option<u32>,
+    pub height: Option<u32>,
+    /// Frames per second, in thousandths.
+    pub fps_milli: Option<u32>,
+    pub video_codec: Option<String>,
+    /// Decoded by the hardware.
+    pub hardware: Option<bool>,
+    pub audio_codec: Option<String>,
+    pub audio_channels: Option<u32>,
+    pub audio_language: Option<String>,
+    /// Reception speed.
+    pub bytes_per_second: Option<u64>,
+    /// Buffered and not yet seen.
+    pub ahead_ms: Option<u64>,
+    pub dropped_frames: u64,
 }
 
 /// Events published by the engine.
@@ -95,6 +120,16 @@ pub enum EngineEvent {
     },
     /// A new frame is ready to draw.
     FrameReady,
+    /// What is kept in memory, twice a second.
+    Buffer(Window),
+    /// A `SeekBy` of these milliseconds was out of the buffer and nothing moved.
+    JumpIgnored(i64),
+    /// Paused and nothing more fits; never when the stream was cut.
+    BufferFull,
+    /// The tracks of the channel, when they are known and whenever they or the selection change.
+    Tracks(Vec<Track>),
+    /// Twice a second while asked for.
+    Stats(PlaybackStats),
 }
 
 /// What the app must do with the engine.
@@ -102,6 +137,37 @@ pub enum EngineEvent {
 pub enum Command {
     Play(PlayRequest),
     Stop,
+    Pause(bool),
+    /// A jump of this many milliseconds, already limited to what is buffered.
+    SeekBy(i64),
+    /// An audio track, or the default one. What was buffered is dropped.
+    SelectAudio(Option<i64>),
+    /// A subtitle track, or none.
+    SelectSubtitles(Option<i64>),
+}
+
+/// Which way to jump within the buffer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Seek {
+    Back,
+    Forward,
+}
+
+/// What a jump did; the durations are the delay behind live.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SeekOutcome {
+    Moved(Duration),
+    /// There is no more that way.
+    Limit(Duration),
+    /// Nothing is playing.
+    Unavailable,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PauseOutcome {
+    Paused,
+    Resumed(Duration),
+    Unavailable,
 }
 
 /// Why playback stopped with an error (FR-019, FR-022a).
@@ -143,6 +209,10 @@ pub enum PlaybackState {
 pub enum PlaybackEvent {
     /// The channel showed its first frame (history, US5).
     Played { key: ChannelKey, name: String },
+    /// The pause ended by itself (FR-028).
+    ResumedByFullBuffer { behind: Duration },
+    /// The last jump could not be made.
+    JumpIgnored,
 }
 
 #[derive(Debug, Clone)]
@@ -168,6 +238,9 @@ pub struct Session {
     state: PlaybackState,
     current: Option<Current>,
     timer: Option<Timer>,
+    timeshift: Timeshift,
+    /// The remembered tracks still have to be checked against the ones of the open channel.
+    choice_pending: bool,
 }
 
 impl std::fmt::Debug for Session {
@@ -187,7 +260,20 @@ impl Session {
             state: PlaybackState::Stopped,
             current: None,
             timer: None,
+            timeshift: Timeshift::default(),
+            choice_pending: false,
         }
+    }
+
+    /// The screen must not turn off nor show a screen saver (FR-033).
+    pub fn needs_screen(&self) -> bool {
+        let watching = matches!(
+            self.state,
+            PlaybackState::Opening { .. }
+                | PlaybackState::Playing { .. }
+                | PlaybackState::Reconnecting { .. }
+        );
+        watching && !self.timeshift.paused()
     }
 
     pub fn state(&self) -> &PlaybackState {
@@ -203,7 +289,19 @@ impl Session {
 
     /// Plays a channel, cancelling whatever was playing and every pending timer.
     pub fn play(&mut self, channel: &Channel, playlist: &Headers) -> Vec<Command> {
+        self.play_with_tracks(channel, playlist, TrackChoice::default())
+    }
+
+    /// Like [`Session::play`], with the tracks remembered for the channel (FR-029).
+    pub fn play_with_tracks(
+        &mut self,
+        channel: &Channel,
+        playlist: &Headers,
+        tracks: TrackChoice,
+    ) -> Vec<Command> {
         self.timer = None;
+        self.choice_pending = true;
+        self.timeshift.reset();
         let mut current = Current {
             channel: channel.index,
             key: channel.key.clone(),
@@ -225,6 +323,7 @@ impl Session {
             protocol: channel.protocol.clone(),
             user_agent: headers.user_agent,
             referrer: headers.referrer,
+            tracks,
         };
         current.request = Some(request.clone());
         self.current = Some(current);
@@ -247,6 +346,8 @@ impl Session {
             channel: current.channel,
         };
         self.timer = Some(Timer::OpenTimeout(self.clock.monotonic() + OPEN_TIMEOUT));
+        self.timeshift.reset();
+        self.choice_pending = true;
         vec![Command::Play(request)]
     }
 
@@ -254,7 +355,125 @@ impl Session {
         self.timer = None;
         self.current = None;
         self.state = PlaybackState::Stopped;
+        self.timeshift.reset();
         vec![Command::Stop]
+    }
+
+    /// Jumps one step within the buffer (FR-010).
+    pub fn seek(&mut self, direction: Seek) -> (Vec<Command>, SeekOutcome) {
+        if !matches!(self.state, PlaybackState::Playing { .. }) {
+            return (Vec::new(), SeekOutcome::Unavailable);
+        }
+        let jump = match direction {
+            Seek::Back => self.timeshift.rewind(),
+            Seek::Forward => self.timeshift.forward(),
+        };
+        let behind = self.timeshift.behind();
+        match jump {
+            Some(ms) => (vec![Command::SeekBy(ms)], SeekOutcome::Moved(behind)),
+            // Not live yet, but there is nowhere to jump to for a moment.
+            None if direction == Seek::Forward && self.timeshift.can_catch_up() => {
+                (Vec::new(), SeekOutcome::Unavailable)
+            }
+            None => (Vec::new(), SeekOutcome::Limit(behind)),
+        }
+    }
+
+    /// Pauses or goes on (FR-027).
+    pub fn toggle_pause(&mut self) -> (Vec<Command>, PauseOutcome) {
+        if !matches!(self.state, PlaybackState::Playing { .. }) {
+            return (Vec::new(), PauseOutcome::Unavailable);
+        }
+        let now = self.clock.monotonic();
+        if self.timeshift.paused() {
+            self.timeshift.resume(now);
+            let behind = self.timeshift.behind();
+            (vec![Command::Pause(false)], PauseOutcome::Resumed(behind))
+        } else {
+            self.timeshift.pause(now);
+            (vec![Command::Pause(true)], PauseOutcome::Paused)
+        }
+    }
+
+    /// The delay behind live.
+    pub fn behind(&self) -> Duration {
+        self.timeshift.behind()
+    }
+
+    /// What is chosen on the current channel.
+    pub fn choice(&self) -> Option<&TrackChoice> {
+        self.current
+            .as_ref()
+            .and_then(|c| c.request.as_ref())
+            .map(|r| &r.tracks)
+    }
+
+    /// Changes the audio without reopening the channel (FR-017): it goes on live.
+    pub fn select_audio(&mut self, track: &Track) -> Vec<Command> {
+        let Some(request) = self.playing_request() else {
+            return Vec::new();
+        };
+        request.tracks.audio = Some(track.reference());
+        let mut commands = vec![Command::SelectAudio(Some(track.id))];
+        if self.timeshift.paused() {
+            commands.push(Command::Pause(false));
+        }
+        self.timeshift.reset();
+        commands
+    }
+
+    /// Shows these subtitles, or none; the buffer stays.
+    pub fn select_subtitles(&mut self, track: Option<&Track>) -> Vec<Command> {
+        let Some(request) = self.playing_request() else {
+            return Vec::new();
+        };
+        request.tracks.subtitles = Some(match track {
+            Some(track) => SubtitleChoice::Track(track.reference()),
+            None => SubtitleChoice::Off,
+        });
+        vec![Command::SelectSubtitles(track.map(|t| t.id))]
+    }
+
+    fn playing_request(&mut self) -> Option<&mut PlayRequest> {
+        if !matches!(self.state, PlaybackState::Playing { .. }) {
+            return None;
+        }
+        self.current.as_mut()?.request.as_mut()
+    }
+
+    /// The first list of tracks of an open channel: what was remembered is put in place if the
+    /// engine did not start with it (research.md R-35).
+    fn apply_choice(&mut self, available: &[Track]) -> Vec<Command> {
+        if !std::mem::take(&mut self.choice_pending) {
+            return Vec::new();
+        }
+        let Some(choice) = self.choice().cloned() else {
+            return Vec::new();
+        };
+        let mut commands = Vec::new();
+        if let Some(wanted) = &choice.audio {
+            match tracks::find(available, TrackKind::Audio, wanted) {
+                Some(track) if !track.selected => {
+                    commands.push(Command::SelectAudio(Some(track.id)));
+                    self.timeshift.reset();
+                }
+                Some(_) => {}
+                // What it was opened with may have matched nothing at all.
+                None if !available
+                    .iter()
+                    .any(|t| t.kind == TrackKind::Audio && t.selected) =>
+                {
+                    commands.push(Command::SelectAudio(None));
+                }
+                None => {}
+            }
+        }
+        if let Some(SubtitleChoice::Track(wanted)) = &choice.subtitles
+            && let Some(track) = tracks::find(available, TrackKind::Subtitle, wanted)
+        {
+            commands.push(Command::SelectSubtitles(Some(track.id)));
+        }
+        commands
     }
 
     /// Handles an engine event.
@@ -299,9 +518,28 @@ impl Session {
                     }
                 }
             }
-            EngineEvent::Opening
+            EngineEvent::Tracks(available) => (self.apply_choice(&available), None),
+            EngineEvent::Buffer(window) => {
+                self.timeshift.set_window(window);
+                (Vec::new(), None)
+            }
+            EngineEvent::JumpIgnored(milliseconds) => {
+                self.timeshift.undo(milliseconds);
+                (Vec::new(), Some(PlaybackEvent::JumpIgnored))
+            }
+            EngineEvent::BufferFull if self.timeshift.paused() => {
+                self.timeshift.resume(self.clock.monotonic());
+                let behind = self.timeshift.behind();
+                (
+                    vec![Command::Pause(false)],
+                    Some(PlaybackEvent::ResumedByFullBuffer { behind }),
+                )
+            }
+            EngineEvent::BufferFull
+            | EngineEvent::Opening
             | EngineEvent::Buffering { .. }
             | EngineEvent::VideoParams { .. }
+            | EngineEvent::Stats(_)
             | EngineEvent::FrameReady => (Vec::new(), None),
         }
     }
@@ -325,6 +563,8 @@ impl Session {
                 }
             },
             Timer::Reconnect(at) if now >= at => {
+                self.timeshift.reset();
+                self.choice_pending = true;
                 let request = self.current.as_ref().and_then(|c| c.request.clone());
                 match request {
                     Some(request) => {

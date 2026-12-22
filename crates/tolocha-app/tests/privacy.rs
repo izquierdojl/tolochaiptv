@@ -9,7 +9,7 @@ use std::sync::{Mutex, PoisonError};
 
 use common::{PLAYLIST, Run, temp_dir};
 use tolocha_core::library::NewPlaylist;
-use tolocha_core::model::PlaylistSource;
+use tolocha_core::model::{PlaylistId, PlaylistSource};
 use tolocha_core::ports::{CancelToken, FetchError, Store};
 use tolocha_core::redact::SecretUrl;
 use tolocha_core::testing::FakeResponse;
@@ -75,6 +75,7 @@ fn play_an_unreachable_stream() {
             protocol: tolocha_core::model::StreamProtocol::Http,
             user_agent: None,
             referrer: None,
+            tracks: tolocha_core::tracks::TrackChoice::default(),
         })
         .unwrap();
     loop {
@@ -84,6 +85,66 @@ fn play_an_unreachable_stream() {
             break;
         }
     }
+}
+
+/// A reachable local stream behind a URL with credentials: what the engine says about its
+/// tracks and statistics, and what is stored about them, must not carry them either.
+#[cfg(not(target_os = "windows"))]
+fn play_with_tracks_and_statistics(run: &Run, playlist: PlaylistId) {
+    use std::io::{Read, Write};
+    use std::time::Duration;
+    use tolocha_core::tracks::TrackChoice;
+    use tolocha_player::mpv::MpvEngine;
+    use tolocha_player::{EngineEvent, PlayRequest, PlayerEngine};
+
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    std::thread::spawn(move || {
+        for mut client in listener.incoming().flatten() {
+            std::thread::spawn(move || {
+                let mut request = [0; 4096];
+                let _ = client.read(&mut request);
+                // 8 kHz mono PCM of unknown length.
+                let mut head = b"HTTP/1.1 200 OK\r\nContent-Type: audio/wav\r\n\r\nRIFF".to_vec();
+                head.extend_from_slice(&u32::MAX.to_le_bytes());
+                head.extend_from_slice(b"WAVEfmt \x10\0\0\0\x01\0\x01\0\x40\x1f\0\0");
+                head.extend_from_slice(b"\x80\x3e\0\0\x02\0\x10\0data");
+                head.extend_from_slice(&(u32::MAX - 36).to_le_bytes());
+                let mut sent = client.write_all(&head);
+                while sent.is_ok() {
+                    sent = client.write_all(&[0; 4096]);
+                }
+            });
+        }
+    });
+    let mut engine = MpvEngine::headless().unwrap();
+    let events = engine.events();
+    engine.set_stats(true);
+    engine
+        .play(PlayRequest {
+            url: SecretUrl::new(format!("http://{USER}:{PASS}@{address}/{TOKEN}.wav")),
+            protocol: tolocha_core::model::StreamProtocol::Http,
+            user_agent: None,
+            referrer: None,
+            tracks: TrackChoice::default(),
+        })
+        .unwrap();
+    let (mut tracks, mut stats) = (None, false);
+    while tracks.is_none() || !stats {
+        let event = events.recv_timeout(Duration::from_secs(10)).unwrap();
+        assert_clean("player event", &format!("{event:?}"));
+        match event {
+            EngineEvent::Tracks(list) => tracks = list.into_iter().next(),
+            EngineEvent::Stats(_) => stats = true,
+            _ => {}
+        }
+    }
+    let choice = TrackChoice {
+        audio: tracks.map(|t| t.reference()),
+        subtitles: None,
+    };
+    let key = "name:uno".parse().unwrap();
+    run.store.set_track_choice(playlist, &key, &choice).unwrap();
 }
 
 #[test]
@@ -129,7 +190,10 @@ fn credentials_appear_nowhere() {
     }
 
     #[cfg(not(target_os = "windows"))]
-    play_an_unreachable_stream();
+    {
+        play_an_unreachable_stream();
+        play_with_tracks_and_statistics(&run, added.id);
+    }
 
     let log = LOG.lock().unwrap_or_else(PoisonError::into_inner);
     for line in log.iter() {

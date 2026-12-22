@@ -424,3 +424,108 @@ fn player_zaps_through_the_selected_group_and_returns_to_it() {
     b.set_hidden(["deportes".to_owned()].into());
     assert_eq!(b.by_number(index(&b, "D1") + 1), None, "hidden group");
 }
+
+// --- Side list of the player (specification 003, US1) ---
+
+fn index_of(b: &Browse, name: &str) -> u32 {
+    let at = b.snapshot().channels.iter().position(|c| c.name == name);
+    u32::try_from(at.unwrap()).unwrap()
+}
+
+fn focused_name(b: &Browse) -> String {
+    b.focused_target().unwrap().name
+}
+
+fn left() -> Action {
+    Action::MoveFocus(Direction::Left)
+}
+
+#[test]
+fn the_side_list_opens_on_the_folder_of_the_playing_channel() {
+    for compact in [false, true] {
+        let mut b = browse(compact);
+        let n2 = index_of(&b, "N2");
+        b.enter_side(n2);
+        assert!(b.side());
+        assert!(b.showing_channels());
+        assert_eq!(b.column(), Column::Channels);
+        assert_eq!(focused_name(&b), "N2");
+
+        b.leave_side();
+        assert!(!b.side());
+        assert_eq!(b.compact(), compact);
+    }
+}
+
+#[test]
+fn the_side_list_moves_between_folders_and_channels() {
+    let mut b = browse(false);
+    b.enter_side(index_of(&b, "N1"));
+    b.apply(Action::MoveFocus(Direction::Up));
+    assert_eq!(b.column(), Column::Channels, "no top bar above");
+    assert_eq!(b.apply(left()), BrowseEffect::Changed);
+    assert_eq!(b.column(), Column::Groups);
+    assert!(!b.showing_channels());
+    b.apply(Action::MoveFocus(Direction::Up));
+    assert_eq!(b.column(), Column::Groups);
+    b.apply(down());
+    b.apply(Action::MoveFocus(Direction::Right));
+    assert_eq!(focused_name(&b), "D1");
+    assert!(b.showing_channels());
+    assert_eq!(
+        b.apply(Action::Activate),
+        BrowseEffect::Play(index_of(&b, "D1"))
+    );
+    assert!(b.side(), "playing keeps it open");
+    assert_eq!(b.apply(Action::Back), BrowseEffect::Changed);
+    assert_eq!(b.column(), Column::Groups);
+    assert_eq!(b.apply(Action::Back), BrowseEffect::Exit);
+}
+
+#[test]
+fn the_side_list_has_the_folders_of_the_main_view() {
+    let mut b = browse(false);
+    let n1 = index_of(&b, "N1");
+    let key = b.snapshot().channels[n1 as usize].key.clone();
+    let entry = Entry {
+        key,
+        name: "N1".into(),
+        channel: Some(n1),
+    };
+    b.set_specials(vec![entry.clone()], vec![entry]);
+    b.set_hidden(["deportes".to_owned()].into());
+    let before = names(&b);
+    b.enter_side(n1);
+    assert_eq!(names(&b), before);
+    assert_eq!(before, ["★", "⟲", "Noticias", ""]);
+    b.set_resume(None);
+    assert!(b.resume().is_none());
+}
+
+#[test]
+fn a_refresh_keeps_the_focused_channel() {
+    let mut b = browse(false);
+    b.enter_side(index_of(&b, "N2"));
+    let refreshed = LIST.replace(
+        "#EXTINF:-1 group-title=\"Noticias\",N1",
+        "#EXTINF:-1 group-title=\"Noticias\",N0\nhttp://e/n0\n#EXTINF:-1 group-title=\"Noticias\",N1",
+    );
+    let snapshot = tolocha_core::m3u::parse(refreshed.as_bytes()).unwrap();
+    b.set_snapshot(Arc::new(snapshot));
+    assert_eq!(focused_name(&b), "N2");
+}
+
+#[test]
+fn leaving_returns_to_the_channel_in_the_folder_it_was_chosen_from() {
+    let mut b = browse(false);
+    let n2 = index_of(&b, "N2");
+    b.enter_side(n2);
+    let folder = b.current_ref().unwrap();
+    b.apply(left());
+    b.apply(down());
+    b.leave_side();
+    b.return_to_in(folder, n2);
+    assert_eq!(b.current_ref(), Some(folder));
+    assert_eq!(focused_name(&b), "N2");
+    assert_eq!(b.column(), Column::Channels);
+}

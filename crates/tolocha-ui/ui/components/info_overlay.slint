@@ -1,0 +1,64 @@
+// Technical data about the stream, over the video (specification 003, US6). Nothing to focus.
+import { Theme } from "../theme.slint";
+import { InfoField, InfoRow } from "info_types.slint";
+
+export component InfoOverlay inherits Rectangle {
+    in property <string> title;
+    in property <[InfoRow]> rows;
+
+    background: Theme.overlay;
+    border-radius: Theme.radius-card;
+    height: layout.preferred-height;
+
+    function label(field: InfoField) -> string {
+        if field == InfoField.resolution { return @tr("Resolution"); }
+        if field == InfoField.frame-rate { return @tr("Frames per second"); }
+        if field == InfoField.video-format { return @tr("Video format"); }
+        if field == InfoField.decoding { return @tr("Decoding"); }
+        if field == InfoField.audio-format { return @tr("Audio format"); }
+        if field == InfoField.audio-channels { return @tr("Audio channels"); }
+        if field == InfoField.audio-language { return @tr("Audio language"); }
+        if field == InfoField.receive-rate { return @tr("Reception speed"); }
+        if field == InfoField.behind { return @tr("Behind live"); }
+        if field == InfoField.buffered { return @tr("Buffered ahead"); }
+        return @tr("Dropped frames");
+    }
+
+    function shown(row: InfoRow) -> string {
+        if row.value == "" { return @tr("Not available"); }
+        if row.field == InfoField.decoding {
+            return row.value == "hardware" ? @tr("Hardware") : @tr("Software");
+        }
+        return row.value;
+    }
+
+    layout := VerticalLayout {
+        padding: 2 * Theme.spacing;
+        spacing: Theme.spacing / 2;
+
+        Text {
+            text: root.title;
+            color: Theme.foreground;
+            font-size: Theme.font-channel;
+            font-weight: Theme.weight-strong;
+            overflow: elide;
+        }
+
+        for row in root.rows: HorizontalLayout {
+            spacing: Theme.spacing;
+            Text {
+                text: root.label(row.field);
+                color: Theme.muted;
+                font-size: Theme.font-secondary;
+            }
+            Text {
+                horizontal-stretch: 1;
+                text: root.shown(row);
+                color: Theme.foreground;
+                font-size: Theme.font-secondary;
+                horizontal-alignment: right;
+                overflow: elide;
+            }
+        }
+    }
+}

@@ -40,8 +40,14 @@ fn navigation_keys_are_captured_and_text_reaches_the_field() {
     press(&app, "a");
     press(&app, Key::DownArrow);
     press(&app, "b");
+    // The shortcut letters and space are typed like any other (specification 003).
+    press(&app, "f");
+    press(&app, " ");
+    app.window()
+        .dispatch_event(WindowEvent::KeyPressRepeated { text: "m".into() });
+    slint::platform::update_timers_and_animations();
 
     let seen = seen.borrow();
-    assert_eq!(seen.len(), 3, "{seen:?}");
-    assert_eq!(app.global::<FormBridge>().get_url(), "ab");
+    assert_eq!(seen.len(), 6, "{seen:?}");
+    assert_eq!(app.global::<FormBridge>().get_url(), "abf m");
 }
