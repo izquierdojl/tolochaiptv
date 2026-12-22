@@ -15,6 +15,8 @@ TolochaIPTV es solo un reproductor: **no incluye, sugiere ni distribuye canales 
 - Grupos, favoritos, vistos recientemente y búsqueda que tolera erratas y acentos.
 - Retroceso y pausa de hasta un minuto, lista de canales sobre el vídeo, y pistas de audio y subtítulos.
 - Zapping, salto por número de canal y reconexión automática.
+- Películas y series de las listas (mkv, mp4, avi…) con barra de desplazamiento, continuación donde se
+  dejaron, marca de vistas y paso al siguiente episodio.
 - Logotipos de canal con caché en disco.
 - Funciona sin conexión con la última copia guardada de cada lista.
 - Interfaz en español y en inglés.
@@ -61,6 +63,8 @@ completo está en [docs/uso.md](docs/uso.md).
 | Pantalla completa | F, F11 | Doble clic, botón del panel | — |
 | Retroceder / avanzar | Flechas izquierda y derecha | Botones del panel | Izquierda y derecha |
 | Pausa | Espacio | Botón del panel | Reproducir/Pausa |
+| Barra de un vídeo | `↑` o `↓` | Pulsar o arrastrar la barra | Arriba o abajo |
+| Vídeo desde el principio | Inicio | Botón del panel | Botón del panel |
 | Silencio | M | Botón del panel | Botón del panel |
 | Lista sobre el vídeo | C | Botón «Canales» | Botón «Canales» |
 | Audio / subtítulos | A / S | Botones del panel | Botones del panel |
