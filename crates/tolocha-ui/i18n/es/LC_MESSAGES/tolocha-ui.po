@@ -527,3 +527,111 @@ msgstr "Quitar de favoritos"
 msgctxt "PlayerView"
 msgid "Type a channel number"
 msgstr "Teclear un número de canal"
+
+msgctxt "PanelRow"
+msgid "Back"
+msgstr "Volver"
+
+msgctxt "PanelRow"
+msgid "Previous channel"
+msgstr "Canal anterior"
+
+msgctxt "PanelRow"
+msgid "Next channel"
+msgstr "Siguiente canal"
+
+msgctxt "PanelRow"
+msgid "Add to favorites"
+msgstr "Añadir a favoritos"
+
+msgctxt "PanelRow"
+msgid "Remove from favorites"
+msgstr "Quitar de favoritos"
+
+msgctxt "PanelRow"
+msgid "Type a channel number"
+msgstr "Teclear un número de canal"
+
+msgctxt "PanelRow"
+msgid "Channels"
+msgstr "Canales"
+
+msgctxt "SidePanel"
+msgid "Close"
+msgstr "Cerrar"
+
+msgctxt "SidePanel"
+msgid "Favorites"
+msgstr "Favoritos"
+
+msgctxt "SidePanel"
+msgid "Groups"
+msgstr "Grupos"
+
+msgctxt "SidePanel"
+msgid "Recently watched"
+msgstr "Vistos recientemente"
+
+msgctxt "SidePanel"
+msgid "Ungrouped"
+msgstr "Sin grupo"
+
+msgctxt "SidePanel"
+msgid "Cancel"
+msgstr "Cancelar"
+
+msgctxt "SidePanel"
+msgid "Done"
+msgstr "Hecho"
+
+msgctxt "PanelRow"
+msgid "Mute"
+msgstr "Silenciar"
+
+msgctxt "PanelRow"
+msgid "Unmute"
+msgstr "Activar sonido"
+
+msgctxt "PanelRow"
+msgid "Full screen"
+msgstr "Pantalla completa"
+
+msgctxt "PlayerView"
+msgid "Muted"
+msgstr "Silencio"
+
+msgctxt "PanelRow"
+msgid "Resume"
+msgstr "Reanudar"
+
+msgctxt "PanelRow"
+msgid "Pause"
+msgstr "Pausa"
+
+msgctxt "PlayerView"
+msgid "Not available now"
+msgstr "No disponible ahora"
+
+msgctxt "PlayerView"
+msgid "Resumed: the buffer is full"
+msgstr "Se reanuda: el búfer está lleno"
+
+msgctxt "PlayerView"
+msgid "Already live"
+msgstr "Ya estás en directo"
+
+msgctxt "PlayerView"
+msgid "No further back: {} s behind live"
+msgstr "No se puede retroceder más: a {} s del directo"
+
+msgctxt "PlayerView"
+msgid "Live"
+msgstr "Directo"
+
+msgctxt "PlayerView"
+msgid "{} s behind live"
+msgstr "A {} s del directo"
+
+msgctxt "PlayerView"
+msgid "Paused"
+msgstr "En pausa"

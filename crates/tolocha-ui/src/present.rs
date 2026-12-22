@@ -315,7 +315,7 @@ pub struct NowPlaying {
 
 /// Shows the player state.
 pub fn player(app: &AppWindow, player: &crate::controllers::player::Player, now: &NowPlaying) {
-    use crate::controllers::player::{ErrorButton, Status};
+    use crate::controllers::player::{ErrorButton, PlayerNotice, Status};
     use crate::{FailKind, PlayerBridge, PlayerStatus};
     use tolocha_core::playback::FailReason;
 
@@ -358,10 +358,47 @@ pub fn player(app: &AppWindow, player: &crate::controllers::player::Player, now:
             .unwrap_or(0),
     );
     let index = |i: Option<usize>| i.and_then(|i| i32::try_from(i).ok()).unwrap_or(-1);
-    bridge.set_control(index(player.control()));
+    let [first, second] = player.panel_rows();
+    bridge.set_first_row(panel_row(&first));
+    bridge.set_second_row(panel_row(&second));
+    bridge.set_focus_row(index(player.panel_focus().map(|f| f.0)));
+    bridge.set_focus_column(index(player.panel_focus().map(|f| f.1)));
     bridge.set_keypad(index(player.keypad()));
+    bridge.set_muted(player.muted());
+    bridge.set_muted_shown(player.muted_shown());
+    bridge.set_paused(player.paused());
+    let (notice, seconds) = match player.notice() {
+        None | Some(PlayerNotice::Muted) => (crate::NoticeKind::None, 0),
+        Some(PlayerNotice::Behind(s)) => (crate::NoticeKind::Behind, s),
+        Some(PlayerNotice::Limit(s)) => (crate::NoticeKind::Limit, s),
+        Some(PlayerNotice::Unavailable) => (crate::NoticeKind::Unavailable, 0),
+        Some(PlayerNotice::Resumed) => (crate::NoticeKind::Resumed, 0),
+    };
+    bridge.set_notice(notice);
+    bridge.set_notice_seconds(i32::try_from(seconds).unwrap_or(i32::MAX));
+    bridge.set_side_list(player.layer() == crate::controllers::player::Layer::SideList);
     bridge.set_error_focus(match player.error_focus() {
         Some(ErrorButton::Next) => 1,
         _ => 0,
     });
+}
+
+fn panel_row(
+    buttons: &[crate::controllers::player::PanelButton],
+) -> slint::ModelRc<crate::PanelButton> {
+    use crate::controllers::player::PanelButton as B;
+    let buttons = buttons.iter().map(|button| match button {
+        B::Back => crate::PanelButton::Back,
+        B::Previous => crate::PanelButton::Previous,
+        B::SeekBack => crate::PanelButton::SeekBack,
+        B::Pause => crate::PanelButton::Pause,
+        B::SeekForward => crate::PanelButton::SeekForward,
+        B::Next => crate::PanelButton::Next,
+        B::Channels => crate::PanelButton::Channels,
+        B::Mute => crate::PanelButton::Mute,
+        B::Fullscreen => crate::PanelButton::Fullscreen,
+        B::Favorite => crate::PanelButton::Favorite,
+        B::Keypad => crate::PanelButton::Keypad,
+    });
+    slint::ModelRc::new(slint::VecModel::from(buttons.collect::<Vec<_>>()))
 }

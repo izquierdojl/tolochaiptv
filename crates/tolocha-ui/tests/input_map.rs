@@ -5,6 +5,19 @@ use tolocha_ui::input::{
     Action as A, Direction as D, InputContext as C, Key as K, KeyPress, map_key,
 };
 
+const ALL: [C; 7] = [
+    C::Browse,
+    C::Playback,
+    C::Panel,
+    C::SideList,
+    C::TrackMenu,
+    C::TextInput,
+    C::Moving,
+];
+
+/// The contexts of the player.
+const PLAYER: [C; 4] = [C::Playback, C::Panel, C::SideList, C::TrackMenu];
+
 fn k(key: K, ctx: C) -> Option<A> {
     map_key(KeyPress::plain(key), ctx)
 }
@@ -32,7 +45,7 @@ fn browse_navigation_and_activation() {
 
 #[test]
 fn back_everywhere() {
-    for ctx in [C::Browse, C::Playback, C::TextInput, C::Moving] {
+    for ctx in ALL {
         assert_eq!(k(K::Escape, ctx), Some(A::Back), "{ctx:?}");
         assert_eq!(k(K::Back, ctx), Some(A::Back), "{ctx:?}");
     }
@@ -55,7 +68,19 @@ fn shortcuts() {
         ),
         Some(A::OpenSearch)
     );
-    assert_eq!(k(K::Char('f'), C::Browse), Some(A::ToggleFavorite));
+    assert_eq!(k(K::Char('f'), C::Browse), Some(A::ToggleFullscreen));
+    assert_eq!(k(K::Char('b'), C::Browse), Some(A::ToggleFavorite));
+    assert_eq!(
+        map_key(
+            KeyPress {
+                key: K::Char('b'),
+                shift: false,
+                ctrl: true
+            },
+            C::Browse
+        ),
+        None
+    );
     assert_eq!(k(K::Char('l'), C::Browse), Some(A::OpenPlaylistSwitcher));
     assert_eq!(k(K::Char('s'), C::Browse), Some(A::Settings));
     assert_eq!(k(K::Menu, C::Browse), Some(A::ContextMenu));
@@ -85,19 +110,83 @@ fn playback_zaps_and_shows_the_overlay() {
         assert_eq!(k(key, C::Playback), Some(A::ChannelNext));
     }
     assert_eq!(k(K::Enter, C::Playback), Some(A::ShowOverlay));
-    assert_eq!(k(K::Char('i'), C::Playback), Some(A::ShowOverlay));
-    assert_eq!(
-        k(K::ChannelUp, C::Browse),
-        Some(A::ChannelPrev),
-        "remote channel keys work over the overlay"
-    );
+    for ctx in [C::Panel, C::SideList, C::TrackMenu] {
+        for key in [K::PageUp, K::ChannelUp] {
+            assert_eq!(k(key, ctx), Some(A::ChannelPrev), "{ctx:?}");
+        }
+        for key in [K::PageDown, K::ChannelDown] {
+            assert_eq!(k(key, ctx), Some(A::ChannelNext), "{ctx:?}");
+        }
+    }
+}
+
+/// contracts/input-actions.md, "Teclas por contexto" (specification 003).
+#[test]
+fn player_keys_by_context() {
+    assert_eq!(k(K::Left, C::Playback), Some(A::SeekBack));
+    assert_eq!(k(K::Right, C::Playback), Some(A::SeekForward));
+    assert_eq!(k(K::Space, C::Playback), Some(A::TogglePause));
+    for ctx in [C::Panel, C::SideList] {
+        for (key, direction) in [
+            (K::Left, D::Left),
+            (K::Right, D::Right),
+            (K::Up, D::Up),
+            (K::Down, D::Down),
+        ] {
+            assert_eq!(k(key, ctx), Some(A::MoveFocus(direction)), "{ctx:?}");
+        }
+    }
+    assert_eq!(k(K::Up, C::TrackMenu), Some(A::MoveFocus(D::Up)));
+    assert_eq!(k(K::Down, C::TrackMenu), Some(A::MoveFocus(D::Down)));
+    assert_eq!(k(K::Left, C::TrackMenu), None);
+    for ctx in [C::Panel, C::SideList, C::TrackMenu] {
+        assert_eq!(k(K::Enter, ctx), Some(A::Activate), "{ctx:?}");
+        assert_eq!(k(K::Space, ctx), Some(A::Activate), "{ctx:?}");
+    }
+    for ctx in ALL {
+        if ctx == C::TextInput {
+            continue;
+        }
+        assert_eq!(k(K::Pause, ctx).is_some(), PLAYER.contains(&ctx), "{ctx:?}");
+    }
+    for ctx in PLAYER {
+        assert_eq!(k(K::Pause, ctx), Some(A::TogglePause));
+        for (c, action) in [
+            ('f', A::ToggleFullscreen),
+            ('m', A::ToggleMute),
+            ('i', A::ToggleInfo),
+            ('c', A::ToggleSideList),
+            ('a', A::OpenAudioMenu),
+            ('s', A::OpenSubtitleMenu),
+        ] {
+            assert_eq!(k(K::Char(c), ctx), Some(action), "{ctx:?} {c}");
+        }
+    }
+    for ctx in [C::Playback, C::Panel, C::SideList] {
+        assert_eq!(k(K::Char('b'), ctx), Some(A::ToggleFavorite));
+        assert_eq!(k(K::Char('4'), ctx), Some(A::DigitInput(4)));
+    }
+    assert_eq!(k(K::Char('b'), C::TrackMenu), None);
+    assert_eq!(k(K::Char('4'), C::TrackMenu), None);
+    assert_eq!(k(K::Menu, C::SideList), Some(A::ContextMenu));
+}
+
+#[test]
+fn player_only_keys_do_nothing_elsewhere() {
+    for c in ['m', 'i', 'c', 'a'] {
+        assert_eq!(k(K::Char(c), C::Browse), None, "{c}");
+    }
+    assert_eq!(k(K::Char('f'), C::Moving), Some(A::ToggleFullscreen));
 }
 
 #[test]
 fn text_fields_keep_printable_keys() {
-    for c in ['f', 'l', 's', '/', '3', 'a'] {
+    for c in ['f', 'b', 'l', 's', '/', '3', 'a', 'm', 'c', 'i'] {
         assert_eq!(k(K::Char(c), C::TextInput), None);
     }
+    assert_eq!(k(K::Space, C::TextInput), None);
+    assert_eq!(k(K::Pause, C::TextInput), None);
+    assert_eq!(k(K::F11, C::TextInput), Some(A::ToggleFullscreen));
     assert_eq!(k(K::Down, C::TextInput), Some(A::MoveFocus(D::Down)));
     assert_eq!(k(K::Enter, C::TextInput), Some(A::Activate));
 }
@@ -119,6 +208,7 @@ fn slint_key_text_conversion() {
     assert_eq!(K::from_slint(&text(S::Back)), Some(K::Back));
     assert_eq!(K::from_slint(&text(S::Menu)), Some(K::Menu));
     assert_eq!(K::from_slint(&text(S::F11)), Some(K::F11));
+    assert_eq!(K::from_slint(&text(S::Pause)), Some(K::Pause));
     assert_eq!(K::from_slint("F"), Some(K::Char('f')));
     assert_eq!(K::from_slint("ñ"), Some(K::Char('ñ')));
     assert_eq!(K::from_slint(&text(S::F5)), None);
@@ -156,9 +246,14 @@ fn every_action_has_a_key() {
         K::Char('s'),
         K::Char('i'),
         K::Char('5'),
+        K::Pause,
+        K::Char('b'),
+        K::Char('m'),
+        K::Char('c'),
+        K::Char('a'),
     ];
     let mut reached = std::collections::HashSet::new();
-    for ctx in [C::Browse, C::Playback, C::TextInput, C::Moving] {
+    for ctx in ALL {
         for key in keys {
             for (shift, ctrl) in [(false, false), (true, false), (false, true)] {
                 if let Some(a) = map_key(KeyPress { key, shift, ctrl }, ctx) {
@@ -182,6 +277,14 @@ fn every_action_has_a_key() {
         A::MoveItem(D::Up),
         A::ToggleFullscreen,
         A::Settings,
+        A::SeekBack,
+        A::SeekForward,
+        A::TogglePause,
+        A::ToggleMute,
+        A::ToggleInfo,
+        A::ToggleSideList,
+        A::OpenAudioMenu,
+        A::OpenSubtitleMenu,
     ];
     for a in all {
         assert!(

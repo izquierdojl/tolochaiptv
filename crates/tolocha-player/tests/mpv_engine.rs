@@ -3,11 +3,14 @@
 #![cfg(feature = "mpv")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+use std::io::{Read, Write};
+use std::net::TcpListener;
 use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 
 use tolocha_core::model::StreamProtocol;
 use tolocha_core::redact::SecretUrl;
+use tolocha_core::timeshift::Window;
 use tolocha_player::mpv::MpvEngine;
 use tolocha_player::{EngineError, EngineEvent, PlayRequest, PlayerEngine};
 
@@ -171,4 +174,110 @@ fn silent_wav(seconds: u32) -> Vec<u8> {
     wav.extend(data.to_le_bytes());
     wav.resize(wav.len() + data as usize, 128);
     wav
+}
+
+/// research.md R-30: the buffer has a fixed ceiling, so it never breaks the memory budget.
+#[test]
+fn the_buffer_is_limited() {
+    let engine = MpvEngine::headless().expect("libmpv starts");
+    let option = |name: &str| engine.property(&format!("options/{name}")).unwrap();
+    assert_eq!(option("cache-secs").parse::<f64>().unwrap(), 60.0);
+    assert_eq!(option("demuxer-max-bytes"), (48 * 1024 * 1024).to_string());
+    assert_eq!(option("demuxer-max-back-bytes"), (1024 * 1024).to_string());
+    assert_eq!(option("demuxer-donate-buffer"), "yes");
+}
+
+fn window(event: &EngineEvent) -> Option<Window> {
+    match event {
+        EngineEvent::Buffer(window) => Some(*window),
+        _ => None,
+    }
+}
+
+/// A local "channel": 8 kHz mono PCM sent as fast as it is read, endless or `seconds` long.
+/// Network streams are cached as the real ones are, which `av://` sources are not.
+fn wav_server(seconds: Option<u32>) -> String {
+    const RATE: u32 = 8000;
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/live.wav", listener.local_addr().unwrap());
+    std::thread::spawn(move || {
+        for mut client in listener.incoming().flatten() {
+            std::thread::spawn(move || {
+                let mut request = [0; 4096];
+                let _ = client.read(&mut request);
+                let data = seconds.map_or(u32::MAX - 36, |s| s * RATE * 2);
+                let length = seconds.map_or_else(String::new, |_| {
+                    format!("Content-Length: {}\r\n", data + 44)
+                });
+                let mut head = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: audio/wav\r\n{length}Connection: close\r\n\r\n"
+                )
+                .into_bytes();
+                head.extend_from_slice(b"RIFF");
+                head.extend_from_slice(&(data + 36).to_le_bytes());
+                head.extend_from_slice(b"WAVEfmt ");
+                // PCM, mono, rate, bytes per second, block, bits.
+                head.extend_from_slice(&16u32.to_le_bytes());
+                head.extend_from_slice(&1u16.to_le_bytes());
+                head.extend_from_slice(&1u16.to_le_bytes());
+                head.extend_from_slice(&RATE.to_le_bytes());
+                head.extend_from_slice(&(RATE * 2).to_le_bytes());
+                head.extend_from_slice(&2u16.to_le_bytes());
+                head.extend_from_slice(&16u16.to_le_bytes());
+                head.extend_from_slice(b"data");
+                head.extend_from_slice(&data.to_le_bytes());
+                if client.write_all(&head).is_err() {
+                    return;
+                }
+                let silence = [0; 4096];
+                let mut left = u64::from(data);
+                while left > 0 {
+                    let n = usize::try_from(left.min(4096)).unwrap();
+                    if client.write_all(&silence[..n]).is_err() {
+                        return;
+                    }
+                    left -= n as u64;
+                }
+            });
+        }
+    });
+    url
+}
+
+#[test]
+fn pausing_fills_the_buffer_and_jumps_stay_inside_it() {
+    let mut engine = MpvEngine::headless().expect("libmpv starts");
+    let rx = engine.events();
+    engine.play(request(&wav_server(None))).unwrap();
+    until(&rx, |e| matches!(e, EngineEvent::FirstFrame { .. }));
+    engine.set_paused(true);
+    let seen = until(&rx, |e| *e == EngineEvent::BufferFull);
+    assert_eq!(seen.last(), Some(&EngineEvent::BufferFull), "{seen:?}");
+
+    let seen = until(&rx, |e| matches!(e, EngineEvent::Buffer(_)));
+    let before = seen
+        .last()
+        .and_then(window)
+        .expect("periodic buffer events");
+    assert!(before.end_ms - before.position_ms > 4000, "{before:?}");
+    assert!(before.start_ms <= before.position_ms, "{before:?}");
+
+    engine.seek_by(3000);
+    let seen = until(&rx, |e| {
+        window(e).is_some_and(|w| w.position_ms >= before.position_ms + 2500)
+    });
+    assert!(seen.last().and_then(window).is_some(), "{seen:?}");
+    let after = within(&rx, Duration::from_secs(2), |_| false);
+    assert!(!after.contains(&EngineEvent::BufferFull), "once per pause");
+}
+
+#[test]
+fn a_stream_that_has_ended_does_not_report_a_full_buffer() {
+    let mut engine = MpvEngine::headless().expect("libmpv starts");
+    let rx = engine.events();
+    engine.play(request(&wav_server(Some(20)))).unwrap();
+    until(&rx, |e| matches!(e, EngineEvent::FirstFrame { .. }));
+    engine.set_paused(true);
+    let seen = within(&rx, Duration::from_secs(3), |_| false);
+    assert!(!seen.contains(&EngineEvent::BufferFull), "{seen:?}");
 }

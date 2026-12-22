@@ -11,12 +11,16 @@ use std::time::Duration;
 use slint::{ComponentHandle, Timer};
 use tolocha_core::identity;
 use tolocha_core::navigator::Navigator;
-use tolocha_core::playback::{Command, EngineError, EngineEvent, Headers, PlaybackEvent, Session};
+use tolocha_core::playback::{
+    Command, EngineError, EngineEvent, Headers, PauseOutcome, PlaybackEvent, Session,
+};
 use tolocha_core::snapshot::PlaylistSnapshot;
 use tolocha_player::{PlayerEngine, VideoSurface};
+use tolocha_ui::controllers::browse::{BrowseEffect, GroupRef};
 use tolocha_ui::controllers::player::{
     DIGIT_TIMEOUT, OVERLAY_TIMEOUT, Player, PlayerEffect, Status,
 };
+use tolocha_ui::input::{Action, InputContext};
 use tolocha_ui::present::{self, NowPlaying};
 use tolocha_ui::video::VideoLayer;
 
@@ -52,6 +56,9 @@ impl std::fmt::Debug for Engine {
 const BENCH_DWELL: std::time::Duration = std::time::Duration::from_millis(500);
 const BENCH_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(11);
 
+/// How long a message over the video stays.
+const NOTICE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(2);
+
 /// A diagnostic mode ends: its report goes to standard output and the app quits.
 fn print_report(report: &str) {
     // Also in the log: on Android there is no stdout, `adb logcat` is where the report is read.
@@ -73,6 +80,9 @@ pub(super) struct Playback {
     session_timer: Timer,
     overlay_timer: Timer,
     digit_timer: Timer,
+    notice_timer: Timer,
+    /// Kept for the whole run and never stored (FR-014).
+    muted: bool,
 }
 
 impl Playback {
@@ -88,6 +98,10 @@ pub(super) struct PlayerState {
     headers: Headers,
     /// Where Back returns to (the list or the search).
     back_to_search: bool,
+    /// The folder the channel was chosen from, where the list returns to (FR-026).
+    folder: Option<GroupRef>,
+    /// The window was already full screen when the player opened.
+    was_fullscreen: bool,
 }
 
 impl Playback {
@@ -134,6 +148,8 @@ impl Playback {
             session_timer: Timer::default(),
             overlay_timer: Timer::default(),
             digit_timer: Timer::default(),
+            notice_timer: Timer::default(),
+            muted: false,
         }
     }
 
@@ -147,21 +163,33 @@ impl Playback {
 impl Ui {
     /// Plays a channel full screen (FR-014), zapping through the selected group.
     pub(super) fn play(&mut self, channel: u32) {
+        if matches!(&self.view, View::Player(_)) {
+            self.play_from_side_list(channel);
+            return;
+        }
         let Some(state) = self.browse.as_mut() else {
             return;
         };
         state.browse.set_resume(None);
+        let folder = state.browse.current_ref();
         let zap = state.browse.zap_list();
         let snapshot = Arc::clone(state.browse.snapshot());
         let headers = self.playlist_headers();
         let back_to_search = matches!(self.view, View::Search(_));
+        let mut player = Player::new(zap, channel);
+        player.set_muted(self.playback.muted);
+        player.set_fullscreen_button(!cfg!(target_os = "android"));
+        let was_fullscreen = self.window().is_some_and(|a| a.window().is_fullscreen());
         self.view = View::Player(Box::new(PlayerState {
-            player: Player::new(zap, channel),
+            player,
             snapshot,
             headers,
             back_to_search,
+            folder,
+            was_fullscreen,
         }));
         self.set_screen(Screen::Player);
+        self.restart_notice_timer();
         self.playback.set_video(true);
         match &self.playback.video {
             Some(video) => video.when_ready(move || {
@@ -173,6 +201,56 @@ impl Ui {
             }),
             None => self.start_channel(channel),
         }
+    }
+
+    /// A channel chosen in the list over the video (FR-024): the player stays, and zapping goes
+    /// on within its folder. The list's snapshot is taken, as a refresh may have moved channels.
+    fn play_from_side_list(&mut self, channel: u32) {
+        let (Some(browse), View::Player(state)) = (self.browse.as_mut(), &mut self.view) else {
+            return;
+        };
+        browse.browse.set_resume(None);
+        state.snapshot = Arc::clone(browse.browse.snapshot());
+        state.folder = browse.browse.current_ref();
+        let zap = browse.browse.zap_list();
+        self.player_do(|p| p.jump(zap, channel));
+    }
+
+    fn open_side_list(&mut self) {
+        let View::Player(state) = &self.view else {
+            return;
+        };
+        let key = state
+            .snapshot
+            .channel(state.player.channel())
+            .map(|c| c.key.clone());
+        let channel = key.and_then(|key| {
+            let browse = self.browse.as_ref()?;
+            identity::resolve(browse.browse.snapshot(), &key)
+        });
+        self.browse_select(|b| {
+            b.enter_side(channel.unwrap_or(0));
+            BrowseEffect::GroupChanged
+        });
+        self.present_player();
+    }
+
+    fn close_side_list(&mut self) {
+        self.browse_select(|b| {
+            b.leave_side();
+            BrowseEffect::GroupChanged
+        });
+        self.present_player();
+    }
+
+    /// Row of the channel on screen in the list over the video.
+    fn playing_row(&self) -> Option<usize> {
+        let View::Player(state) = &self.view else {
+            return None;
+        };
+        let key = &state.snapshot.channel(state.player.channel())?.key;
+        let browse = &self.browse.as_ref()?.browse;
+        browse.row_of_channel(identity::resolve(browse.snapshot(), key)?)
     }
 
     /// The user agent and referrer of the shown playlist (FR-022b).
@@ -218,6 +296,15 @@ impl Ui {
                     None
                 }
                 (Command::Stop, None) => None,
+                (Command::Pause(paused), Some(engine)) => {
+                    engine.set_paused(paused);
+                    None
+                }
+                (Command::SeekBy(ms), Some(engine)) => {
+                    engine.seek_by(ms);
+                    None
+                }
+                (Command::Pause(_) | Command::SeekBy(_), None) => None,
             };
             if let Some(error) = failure {
                 let (more, _) = self.playback.session.on_event(EngineEvent::Failed(error));
@@ -244,12 +331,21 @@ impl Ui {
                 hwdec.as_deref().unwrap_or("no")
             );
         }
+        // Twice a second and nothing on screen depends on it.
+        let buffer_only = matches!(event, EngineEvent::Buffer(_));
         let (commands, fact) = self.playback.session.on_event(event);
         self.run_commands(commands);
-        if let Some(PlaybackEvent::Played { key, name }) = fact {
-            self.on_played(key, &name);
+        match fact {
+            Some(PlaybackEvent::Played { key, name }) => self.on_played(key, &name),
+            Some(PlaybackEvent::ResumedByFullBuffer { .. }) => {
+                self.player_do(Player::resumed_by_full_buffer);
+                self.restart_overlay_timer();
+            }
+            None => {}
         }
-        self.session_changed();
+        if !buffer_only {
+            self.session_changed();
+        }
     }
 
     /// The session state may have changed: update the player and re-arm the session timer.
@@ -308,6 +404,9 @@ impl Ui {
         };
         let now = self.now_playing().unwrap_or_default();
         present::player(&app, &state.player, &now);
+        let row = self.playing_row().and_then(|row| i32::try_from(row).ok());
+        app.global::<PlayerBridge>()
+            .set_playing_row(row.unwrap_or(-1));
     }
 
     fn restart_overlay_timer(&mut self) {
@@ -426,8 +525,44 @@ impl Ui {
         let View::Player(state) = &mut self.view else {
             return;
         };
-        match f(&mut state.player) {
+        let effect = f(&mut state.player);
+        self.apply_player_effect(effect);
+    }
+
+    /// Carries out what the player decided. Apart from [`Ui::player_do`], which is generic and
+    /// cannot call itself.
+    fn apply_player_effect(&mut self, effect: PlayerEffect) {
+        self.restart_notice_timer();
+        match effect {
             PlayerEffect::None => {}
+            PlayerEffect::Seek(direction) => {
+                let (commands, outcome) = self.playback.session.seek(direction);
+                self.run_commands(commands);
+                let View::Player(state) = &mut self.view else {
+                    return;
+                };
+                let effect = state.player.sought(outcome);
+                self.apply_player_effect(effect);
+            }
+            PlayerEffect::TogglePause => {
+                let (commands, outcome) = self.playback.session.toggle_pause();
+                self.run_commands(commands);
+                let View::Player(state) = &mut self.view else {
+                    return;
+                };
+                let effect = state.player.pause_changed(outcome);
+                self.apply_player_effect(effect);
+                if matches!(outcome, PauseOutcome::Resumed(_)) {
+                    self.restart_overlay_timer();
+                }
+            }
+            PlayerEffect::SetMuted(muted) => {
+                self.playback.muted = muted;
+                if let Some(engine) = self.playback.engine.as_mut() {
+                    engine.set_muted(muted);
+                }
+                self.present_player();
+            }
             PlayerEffect::Changed => self.present_player(),
             PlayerEffect::Play(channel) => self.start_channel(channel),
             PlayerEffect::Retry => {
@@ -456,6 +591,9 @@ impl Ui {
                 self.jump_to_number(number);
             }
             PlayerEffect::ToggleFavorite(channel) => {
+                let View::Player(state) = &self.view else {
+                    return;
+                };
                 if let Some(c) = state.snapshot.channel(channel) {
                     let (key, name) = (c.key.clone(), c.name.clone());
                     self.toggle_favorite(key, &name);
@@ -463,7 +601,37 @@ impl Ui {
                 }
             }
             PlayerEffect::ToggleFullscreen => self.toggle_fullscreen(),
+            PlayerEffect::OpenSideList => self.open_side_list(),
+            PlayerEffect::CloseSideList => self.close_side_list(),
+            PlayerEffect::Side(action) => self.side_list_do(action),
             PlayerEffect::Back(channel) => self.leave_player(channel),
+        }
+    }
+
+    /// An action for the list over the video.
+    fn side_list_do(&mut self, action: Action) {
+        let mut exit = false;
+        self.browse_select(|b| {
+            let effect = b.apply(action);
+            exit = effect == BrowseEffect::Exit;
+            effect
+        });
+        if exit {
+            self.player_do(Player::close_side_list);
+        }
+    }
+
+    /// Gives a notice that has just appeared its time on screen.
+    fn restart_notice_timer(&mut self) {
+        let View::Player(state) = &mut self.view else {
+            return;
+        };
+        if state.player.take_new_notice() {
+            self.playback
+                .notice_timer
+                .start(slint::TimerMode::SingleShot, NOTICE_TIMEOUT, || {
+                    with_ui(|ui| ui.player_do(Player::dismiss_notice))
+                });
         }
     }
 
@@ -507,29 +675,37 @@ impl Ui {
             return;
         };
         let back_to_search = state.back_to_search;
+        let folder = state.folder;
+        let was_fullscreen = state.was_fullscreen;
         let key = state.snapshot.channel(channel).map(|c| c.key.clone());
         let commands = self.playback.session.stop();
         self.run_commands(commands);
         self.playback.session_timer.stop();
         self.playback.overlay_timer.stop();
         self.playback.digit_timer.stop();
+        self.playback.notice_timer.stop();
         self.playback.set_video(false);
-        if let Some(app) = self.window()
-            && app.window().is_fullscreen()
-        {
+        // The window goes back to what it was before the channel.
+        if !was_fullscreen && let Some(app) = self.window() {
             app.window().set_fullscreen(false);
         }
         self.view = View::Browse;
         self.set_screen(Screen::Browse);
+        if let Some(state) = self.browse.as_mut() {
+            state.browse.leave_side();
+        }
         // The browse snapshot may have been refreshed meanwhile: find the channel again.
         let current = key.and_then(|key| {
             let state = self.browse.as_ref()?;
             identity::resolve(state.browse.snapshot(), &key)
         });
         if let Some(channel) = current {
-            self.browse_select(|b| b.return_to(channel));
+            self.browse_select(|b| match folder {
+                Some(folder) => b.return_to_in(folder, channel),
+                None => b.return_to(channel),
+            });
         } else {
-            self.browse_select(|_| tolocha_ui::controllers::browse::BrowseEffect::Changed);
+            self.browse_select(|_| BrowseEffect::Changed);
         }
         if back_to_search {
             self.open_search();
@@ -544,26 +720,27 @@ impl Ui {
         }
     }
 
-    /// Whether the player's error panel has the arrow keys.
-    pub(super) fn keypad_open(&self) -> bool {
-        matches!(&self.view, View::Player(s) if s.player.keypad().is_some())
-    }
-
-    pub(super) fn player_error_shown(&self) -> bool {
-        matches!(&self.view, View::Player(state) if state.player.error_shown())
+    /// How keys are read by the player, if it is on screen.
+    pub(super) fn player_input_context(&self) -> Option<InputContext> {
+        match &self.view {
+            View::Player(state) => Some(state.player.input_context()),
+            _ => None,
+        }
     }
 }
 
 /// Connects the player view's pointer callbacks.
 pub(super) fn connect(app: &AppWindow) {
     let bridge = app.global::<PlayerBridge>();
-    bridge.on_control_clicked(|i| {
-        with_ui(|ui| ui.player_do(|p| p.press_control(usize::try_from(i).unwrap_or(0))));
+    bridge.on_control_clicked(|row, column| {
+        let at = |i: i32| usize::try_from(i).unwrap_or(0);
+        with_ui(|ui| ui.player_do(|p| p.press_control(at(row), at(column))));
     });
     bridge.on_keypad_clicked(|i| {
         with_ui(|ui| ui.player_do(|p| p.press_key(usize::try_from(i).unwrap_or(0))));
     });
     bridge.on_pointer_moved(|| with_ui(|ui| ui.player_do(Player::show_overlay)));
+    bridge.on_close_side_list(|| with_ui(|ui| ui.player_do(Player::close_side_list)));
     bridge.on_clicked(|| with_ui(|ui| ui.player_do(Player::toggle_overlay)));
     bridge.on_double_clicked(|| with_ui(|ui| ui.toggle_fullscreen()));
     bridge.on_wheel(|down| with_ui(|ui| ui.player_do(|p| p.step(if down { 1 } else { -1 }))));

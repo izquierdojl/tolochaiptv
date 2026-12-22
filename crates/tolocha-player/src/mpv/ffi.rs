@@ -29,7 +29,66 @@ pub(super) enum MpvEvent {
         value: i64,
     },
     Shutdown,
+    /// Nothing happened for the time given to wait.
+    Idle,
 }
+
+/// What `demuxer-cache-state` says, as far as the engine uses it.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(super) struct CacheState {
+    /// The stretches that can be jumped to, in seconds.
+    pub ranges: Vec<(f64, f64)>,
+    /// The stream has ended or was cut.
+    pub eof: bool,
+    /// Nothing more is being read: the buffer is full, or there is nothing left.
+    pub idle: bool,
+}
+
+pub(super) fn cache_state(mpv: &Mpv) -> Option<CacheState> {
+    let mut node = sys::mpv_node {
+        u: sys::mpv_node__bindgen_ty_1 { int64: 0 },
+        format: sys::mpv_format_MPV_FORMAT_NONE,
+    };
+    // SAFETY: the handle is alive, the name is null terminated and `node` is a valid place for a
+    // result of the format asked for.
+    let code = unsafe {
+        sys::mpv_get_property(
+            mpv.ctx.as_ptr(),
+            c"demuxer-cache-state".as_ptr(),
+            sys::mpv_format_MPV_FORMAT_NODE,
+            (&raw mut node).cast(),
+        )
+    };
+    if code < 0 {
+        return None;
+    }
+    // SAFETY: `node` was filled by the successful call above and is freed after being copied.
+    let state = unsafe {
+        let ranges = map_get(&node, c"seekable-ranges")
+            .filter(|n| n.format == sys::mpv_format_MPV_FORMAT_NODE_ARRAY)
+            .and_then(|n| n.u.list.as_ref())
+            .map(|list| {
+                (0..usize::try_from(list.num).unwrap_or(0))
+                    .filter_map(|i| {
+                        let range = &*list.values.add(i);
+                        Some((map_double(range, c"start")?, map_double(range, c"end")?))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        CacheState {
+            ranges,
+            eof: map_flag(&node, c"eof"),
+            idle: map_flag(&node, c"idle"),
+        }
+    };
+    // SAFETY: frees, once, what mpv allocated for `node`; `state` borrows nothing from it.
+    unsafe { sys::mpv_free_node_contents(&raw mut node) };
+    Some(state)
+}
+
+/// How long [`wait_event`] waits at most.
+const WAIT_SECONDS: f64 = 0.5;
 
 /// Replaces what is playing with `url` and returns the playlist entry id of the new file.
 /// Ids only grow during the life of the mpv core.
@@ -64,33 +123,67 @@ pub(super) fn loadfile(mpv: &Mpv, url: &str, options: &str) -> Result<i64, libmp
 /// # Safety
 /// `node` must be a valid node filled by libmpv and not freed yet.
 unsafe fn map_int(node: &sys::mpv_node, key: &CStr) -> Option<i64> {
+    // SAFETY: the caller's guarantee about `node`.
+    let value = unsafe { map_get(node, key) }?;
+    // SAFETY: the format says which member of the union is set.
+    if value.format == sys::mpv_format_MPV_FORMAT_INT64 {
+        // SAFETY: as above.
+        Some(unsafe { value.u.int64 })
+    } else {
+        None
+    }
+}
+
+/// # Safety
+/// As [`map_get`].
+unsafe fn map_double(node: &sys::mpv_node, key: &CStr) -> Option<f64> {
+    // SAFETY: the caller's guarantee about `node`.
+    let value = unsafe { map_get(node, key) }?;
+    // SAFETY: the format says which member of the union is set.
+    if value.format == sys::mpv_format_MPV_FORMAT_DOUBLE {
+        // SAFETY: as above.
+        Some(unsafe { value.u.double_ })
+    } else {
+        None
+    }
+}
+
+/// # Safety
+/// As [`map_get`].
+unsafe fn map_flag(node: &sys::mpv_node, key: &CStr) -> bool {
+    // SAFETY: the caller's guarantee about `node`.
+    unsafe { map_get(node, key) }.is_some_and(|value| {
+        // SAFETY: the format says which member of the union is set.
+        value.format == sys::mpv_format_MPV_FORMAT_FLAG && unsafe { value.u.flag } != 0
+    })
+}
+
+/// The value under `key` when `node` is a map that has it.
+///
+/// # Safety
+/// `node` must be a valid node filled by libmpv and not freed yet.
+unsafe fn map_get<'a>(node: &'a sys::mpv_node, key: &CStr) -> Option<&'a sys::mpv_node> {
     if node.format != sys::mpv_format_MPV_FORMAT_NODE_MAP {
         return None;
     }
     // SAFETY: a map node holds `list`, with `num` keys and `num` values.
     unsafe {
         let list = node.u.list.as_ref()?;
-        (0..usize::try_from(list.num).ok()?).find_map(|i| {
-            let value = &*list.values.add(i);
-            if CStr::from_ptr(*list.keys.add(i)) == key
-                && value.format == sys::mpv_format_MPV_FORMAT_INT64
-            {
-                Some(value.u.int64)
-            } else {
-                None
-            }
-        })
+        (0..usize::try_from(list.num).ok()?)
+            .find(|&i| CStr::from_ptr(*list.keys.add(i)) == key)
+            .map(|i| &*list.values.add(i))
     }
 }
 
-/// Blocks until the next event the engine uses. Only one thread may wait on `client`, and the
+/// Blocks until the next event the engine uses, or for half a second. Only one thread may wait on `client`, and the
 /// wrapper's own `wait_event` must not be used on it.
 pub(super) fn wait_event(client: &Mpv) -> MpvEvent {
     loop {
         // SAFETY: the handle is alive and only this thread waits on it, so the event and its
         // data stay valid until the next call, after they have been copied out below.
-        let event = unsafe { &*sys::mpv_wait_event(client.ctx.as_ptr(), -1.0) };
+        let event = unsafe { &*sys::mpv_wait_event(client.ctx.as_ptr(), WAIT_SECONDS) };
         match event.event_id {
+            sys::mpv_event_id_MPV_EVENT_NONE => return MpvEvent::Idle,
             sys::mpv_event_id_MPV_EVENT_SHUTDOWN => return MpvEvent::Shutdown,
             sys::mpv_event_id_MPV_EVENT_PLAYBACK_RESTART => return MpvEvent::PlaybackRestart,
             sys::mpv_event_id_MPV_EVENT_VIDEO_RECONFIG => return MpvEvent::VideoReconfig,

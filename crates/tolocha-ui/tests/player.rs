@@ -1,8 +1,12 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use tolocha_core::playback::FailReason;
-use tolocha_ui::controllers::player::{ErrorButton, Player, PlayerEffect, Status};
-use tolocha_ui::input::{Action, Direction};
+use std::time::Duration;
+
+use tolocha_core::playback::{FailReason, PauseOutcome, Seek, SeekOutcome};
+use tolocha_ui::controllers::player::{
+    ErrorButton, Layer, PanelButton, Player, PlayerEffect, PlayerNotice, Status,
+};
+use tolocha_ui::input::{Action, Direction, InputContext};
 
 #[test]
 fn zapping_wraps_within_the_group() {
@@ -113,33 +117,160 @@ fn unsupported_format_only_offers_next() {
     assert_eq!(p.apply(Action::Activate), PlayerEffect::Play(2));
 }
 
+/// Focuses `button` in the open panel with the D-pad and presses it.
+fn press(p: &mut Player, button: PanelButton) -> PlayerEffect {
+    if p.panel_focus().is_none() {
+        p.apply(Action::ShowOverlay);
+    }
+    let rows = p.panel_rows();
+    let row = rows.iter().position(|r| r.contains(&button)).unwrap();
+    while p.panel_focus().unwrap().0 < row {
+        p.apply(Action::MoveFocus(Direction::Down));
+    }
+    while p.panel_focus().unwrap().0 > row {
+        p.apply(Action::MoveFocus(Direction::Up));
+    }
+    let column = rows[row].iter().position(|&b| b == button).unwrap();
+    while p.panel_focus().unwrap().1 < column {
+        p.apply(Action::MoveFocus(Direction::Right));
+    }
+    while p.panel_focus().unwrap().1 > column {
+        p.apply(Action::MoveFocus(Direction::Left));
+    }
+    p.apply(Action::Activate)
+}
+
 #[test]
-fn overlay_buttons_work_with_left_right_and_ok() {
+fn ok_opens_the_panel_with_focus_and_the_pointer_without_it() {
     let mut p = Player::new(vec![1, 2, 3], 2);
-    // Right goes to "next channel", the last button.
-    p.apply(Action::MoveFocus(Direction::Right));
-    assert_eq!(p.control(), Some(4));
-    assert_eq!(p.apply(Action::ShowOverlay), PlayerEffect::Play(3));
-    p.apply(Action::MoveFocus(Direction::Left));
-    assert_eq!(p.control(), Some(3));
-    p.apply(Action::MoveFocus(Direction::Left));
+    assert!(p.overlay());
+    assert_eq!(p.panel_focus(), None, "shown on its own");
+    assert_eq!(p.input_context(), InputContext::Playback);
+    assert_eq!(p.show_overlay(), PlayerEffect::OverlayShown);
+    assert_eq!(p.panel_focus(), None, "shown by the pointer");
+    assert_eq!(p.apply(Action::ShowOverlay), PlayerEffect::OverlayShown);
+    assert!(p.panel_focus().is_some());
+    assert_eq!(p.input_context(), InputContext::Panel);
+}
+
+#[test]
+fn the_panel_has_two_rows_and_up_down_change_row_only_with_focus() {
+    let mut p = Player::new(vec![1, 2, 3], 2);
+    let [first, second] = p.panel_rows();
+    assert_eq!(first.first(), Some(&PanelButton::Back));
+    assert_eq!(first.last(), Some(&PanelButton::Next));
+    assert!(second.contains(&PanelButton::Favorite));
+    assert!(second.contains(&PanelButton::Keypad));
     assert_eq!(
-        p.apply(Action::ShowOverlay),
-        PlayerEffect::ToggleFavorite(3)
+        p.apply(Action::ChannelPrev),
+        PlayerEffect::Play(1),
+        "without focus, up zaps"
     );
-    p.apply(Action::MoveFocus(Direction::Left));
-    assert_eq!(p.apply(Action::ShowOverlay), PlayerEffect::Play(2));
-    p.apply(Action::MoveFocus(Direction::Left));
-    assert_eq!(p.apply(Action::ShowOverlay), PlayerEffect::Back(2));
-    p.hide_overlay();
-    assert_eq!(p.control(), None);
+    p.apply(Action::ShowOverlay);
+    assert_eq!(p.panel_focus().unwrap().0, 0);
+    assert_eq!(
+        p.apply(Action::MoveFocus(Direction::Down)),
+        PlayerEffect::OverlayShown
+    );
+    assert_eq!(p.panel_focus().unwrap().0, 1);
+    assert_eq!(p.channel(), 1, "the channel stays");
+    p.apply(Action::MoveFocus(Direction::Down));
+    assert_eq!(p.panel_focus().unwrap().0, 1, "no third row");
+    assert_eq!(
+        p.apply(Action::ChannelNext),
+        PlayerEffect::Play(2),
+        "Channel+ still zaps"
+    );
+    assert!(p.panel_focus().is_some(), "and the focus stays");
+}
+
+#[test]
+fn changing_row_goes_to_the_closest_button() {
+    let mut p = Player::new(vec![1], 1);
+    p.apply(Action::ShowOverlay);
+    for _ in 0..20 {
+        p.apply(Action::MoveFocus(Direction::Right));
+    }
+    let [first, second] = p.panel_rows();
+    assert_eq!(p.panel_focus(), Some((0, first.len() - 1)));
+    p.apply(Action::MoveFocus(Direction::Down));
+    // Both rows are centred: the end of the longer one is past the end of the shorter one.
+    let expected = if second.len() >= first.len() {
+        (first.len() - 1) + (second.len() - first.len()).div_ceil(2)
+    } else {
+        second.len() - 1
+    };
+    assert_eq!(p.panel_focus(), Some((1, expected)));
+}
+
+#[test]
+fn the_panel_buttons_work_with_the_pointer_and_the_dpad() {
+    let mut p = Player::new(vec![1, 2, 3], 2);
+    assert_eq!(press(&mut p, PanelButton::Next), PlayerEffect::Play(3));
+    assert_eq!(press(&mut p, PanelButton::Previous), PlayerEffect::Play(2));
+    assert_eq!(
+        press(&mut p, PanelButton::Favorite),
+        PlayerEffect::ToggleFavorite(2)
+    );
+    assert_eq!(press(&mut p, PanelButton::Back), PlayerEffect::Back(2));
+    let (row, column) = p.panel_focus().unwrap();
+    assert_eq!(
+        p.press_control(row, column),
+        PlayerEffect::Back(2),
+        "a click"
+    );
+}
+
+#[test]
+fn back_drops_the_panel_focus_before_leaving() {
+    let mut p = Player::new(vec![1], 1);
+    p.apply(Action::ShowOverlay);
+    assert_eq!(p.apply(Action::Back), PlayerEffect::Changed);
+    assert_eq!(p.panel_focus(), None);
+    assert!(!p.overlay());
+    assert_eq!(p.apply(Action::Back), PlayerEffect::Back(1));
+
+    let mut p = Player::new(vec![1], 1);
+    assert_eq!(
+        p.apply(Action::Back),
+        PlayerEffect::Back(1),
+        "a panel without focus does not hold Back"
+    );
+}
+
+#[test]
+fn the_hidden_panel_loses_its_focus() {
+    let mut p = Player::new(vec![1], 1);
+    p.apply(Action::ShowOverlay);
+    assert_eq!(p.hide_overlay(), PlayerEffect::Changed);
+    assert_eq!(p.panel_focus(), None);
+    assert!(!p.overlay());
+    assert_eq!(p.input_context(), InputContext::Playback);
+}
+
+#[test]
+fn the_error_panel_takes_the_focus_from_the_panel() {
+    let mut p = Player::new(vec![1, 2], 1);
+    p.apply(Action::ShowOverlay);
+    p.set_status(Status::Failed(FailReason::Network));
+    assert_eq!(p.layer(), Layer::None);
+    assert_eq!(
+        p.input_context(),
+        InputContext::Panel,
+        "arrows move its buttons"
+    );
+    assert_eq!(
+        p.apply(Action::MoveFocus(Direction::Down)),
+        PlayerEffect::Play(2)
+    );
 }
 
 #[test]
 fn the_keypad_types_a_number_and_ok_commits_it() {
     let mut p = Player::new(vec![1, 2], 1);
-    p.press_control(3);
+    press(&mut p, PanelButton::Keypad);
     assert_eq!(p.keypad(), Some(0));
+    assert_eq!(p.input_context(), InputContext::Panel);
     p.apply(Action::Activate); // "1"
     p.apply(Action::MoveFocus(Direction::Right));
     p.apply(Action::Activate); // "2"
@@ -158,9 +289,229 @@ fn the_keypad_types_a_number_and_ok_commits_it() {
 #[test]
 fn back_closes_the_keypad_first() {
     let mut p = Player::new(vec![1, 2], 1);
-    p.press_control(3);
+    press(&mut p, PanelButton::Keypad);
     p.apply(Action::Activate);
     assert_eq!(p.apply(Action::Back), PlayerEffect::OverlayShown);
     assert_eq!((p.keypad(), p.digits()), (None, ""));
+    assert!(p.panel_focus().is_some(), "back on the panel");
+    assert_eq!(p.apply(Action::Back), PlayerEffect::Changed);
     assert_eq!(p.apply(Action::Back), PlayerEffect::Back(1));
+}
+
+// --- Side list (specification 003, US1) ---
+
+fn with_side_list(channel: u32) -> Player {
+    let mut p = Player::new(vec![1, 2, 3], channel);
+    assert_eq!(p.apply(Action::ToggleSideList), PlayerEffect::OpenSideList);
+    p
+}
+
+#[test]
+fn c_and_close_toggle_the_side_list() {
+    let mut p = with_side_list(1);
+    assert_eq!(p.layer(), Layer::SideList);
+    assert_eq!(p.input_context(), InputContext::SideList);
+    assert!(!p.overlay(), "the panel closes");
+    assert_eq!(p.apply(Action::ToggleSideList), PlayerEffect::CloseSideList);
+    assert_eq!(p.layer(), Layer::None);
+    p.apply(Action::ToggleSideList);
+    assert_eq!(p.close_side_list(), PlayerEffect::CloseSideList);
+    assert_eq!(p.close_side_list(), PlayerEffect::None);
+}
+
+#[test]
+fn the_side_list_takes_the_arrows_ok_back_and_favorite() {
+    let mut p = with_side_list(1);
+    for action in [
+        Action::MoveFocus(Direction::Up),
+        Action::MoveFocus(Direction::Down),
+        Action::MoveFocus(Direction::Left),
+        Action::Activate,
+        Action::Back,
+        Action::ToggleFavorite,
+        Action::ContextMenu,
+    ] {
+        assert_eq!(p.apply(action), PlayerEffect::Side(action));
+    }
+    assert_eq!(p.channel(), 1, "nothing zapped");
+}
+
+#[test]
+fn channel_keys_and_digits_still_change_channel_with_the_side_list() {
+    let mut p = with_side_list(1);
+    assert_eq!(p.apply(Action::ChannelNext), PlayerEffect::Play(2));
+    assert_eq!(p.apply(Action::ChannelPrev), PlayerEffect::Play(1));
+    assert_eq!(p.layer(), Layer::SideList);
+    assert!(!p.overlay());
+    assert_eq!(p.apply(Action::DigitInput(7)), PlayerEffect::DigitTyped);
+    assert_eq!(p.apply(Action::Activate), PlayerEffect::CommitNumber(7));
+}
+
+#[test]
+fn a_channel_chosen_in_the_side_list_zaps_within_its_folder() {
+    let mut p = with_side_list(1);
+    assert_eq!(p.jump(vec![20, 21], 21), PlayerEffect::Play(21));
+    assert_eq!(p.layer(), Layer::SideList);
+    assert_eq!(p.apply(Action::ChannelNext), PlayerEffect::Play(20));
+}
+
+#[test]
+fn the_pointer_and_the_timer_leave_the_side_list_alone() {
+    let mut p = with_side_list(1);
+    assert_eq!(p.show_overlay(), PlayerEffect::None);
+    assert_eq!(p.toggle_overlay(), PlayerEffect::None);
+    p.hide_overlay();
+    assert_eq!(p.layer(), Layer::SideList);
+}
+
+#[test]
+fn the_side_list_opens_from_an_error_and_keeps_the_focus() {
+    let mut p = Player::new(vec![1, 2], 1);
+    p.set_status(Status::Failed(FailReason::Network));
+    assert_eq!(p.apply(Action::ToggleSideList), PlayerEffect::OpenSideList);
+    p.set_status(Status::Loading);
+    p.set_status(Status::Failed(FailReason::Timeout));
+    assert_eq!(p.layer(), Layer::SideList);
+    assert_eq!(
+        p.apply(Action::Activate),
+        PlayerEffect::Side(Action::Activate)
+    );
+}
+
+#[test]
+fn the_panel_has_a_channels_button() {
+    let mut p = Player::new(vec![1], 1);
+    assert!(p.panel_rows()[1].contains(&PanelButton::Channels));
+    assert_eq!(
+        press(&mut p, PanelButton::Channels),
+        PlayerEffect::OpenSideList
+    );
+}
+
+// --- Mute and full screen (specification 003, US2) ---
+
+#[test]
+fn sound_starts_on_and_m_toggles_it() {
+    let mut p = Player::new(vec![1, 2], 1);
+    assert!(!p.muted());
+    assert_eq!(p.notice(), None);
+    assert_eq!(p.apply(Action::ToggleMute), PlayerEffect::SetMuted(true));
+    assert!(p.muted());
+    assert_eq!(p.notice(), Some(PlayerNotice::Muted));
+    assert!(p.take_new_notice());
+    assert!(!p.take_new_notice());
+    assert_eq!(p.apply(Action::ToggleMute), PlayerEffect::SetMuted(false));
+    assert_eq!(p.notice(), None);
+}
+
+#[test]
+fn the_panel_mutes_too_and_shows_the_indicator() {
+    let mut p = Player::new(vec![1], 1);
+    assert_eq!(
+        press(&mut p, PanelButton::Mute),
+        PlayerEffect::SetMuted(true)
+    );
+    p.dismiss_notice();
+    assert!(p.overlay() && p.muted_shown(), "indicator with the panel");
+    p.hide_overlay();
+    assert!(!p.muted_shown());
+}
+
+#[test]
+fn changing_channel_while_muted_says_so_again() {
+    let mut p = Player::new(vec![1, 2], 1);
+    p.set_muted(true);
+    assert_eq!(p.notice(), Some(PlayerNotice::Muted), "on entering");
+    p.dismiss_notice();
+    p.take_new_notice();
+    assert_eq!(p.apply(Action::ChannelNext), PlayerEffect::Play(2));
+    assert_eq!(p.notice(), Some(PlayerNotice::Muted));
+    assert!(p.take_new_notice());
+}
+
+#[test]
+fn the_full_screen_button_is_for_desktop_only() {
+    let mut p = Player::new(vec![1], 1);
+    assert_eq!(
+        press(&mut p, PanelButton::Fullscreen),
+        PlayerEffect::ToggleFullscreen
+    );
+    p.set_fullscreen_button(false);
+    assert!(!p.panel_rows()[1].contains(&PanelButton::Fullscreen));
+}
+
+// --- Pause and jumps (specification 003, US3) ---
+
+fn playing() -> Player {
+    let mut p = Player::new(vec![1, 2], 1);
+    p.set_status(Status::Playing);
+    p.hide_overlay();
+    p
+}
+
+#[test]
+fn left_right_and_space_ask_for_jumps_and_pause() {
+    let mut p = playing();
+    assert_eq!(p.apply(Action::SeekBack), PlayerEffect::Seek(Seek::Back));
+    assert_eq!(
+        p.apply(Action::SeekForward),
+        PlayerEffect::Seek(Seek::Forward)
+    );
+    assert_eq!(p.apply(Action::TogglePause), PlayerEffect::TogglePause);
+    assert_eq!(
+        press(&mut p, PanelButton::SeekBack),
+        PlayerEffect::Seek(Seek::Back)
+    );
+    assert_eq!(press(&mut p, PanelButton::Pause), PlayerEffect::TogglePause);
+}
+
+#[test]
+fn each_jump_says_how_far_behind_live_it_is() {
+    let mut p = playing();
+    p.sought(SeekOutcome::Moved(Duration::from_secs(10)));
+    assert_eq!(p.notice(), Some(PlayerNotice::Behind(10)));
+    assert!(p.take_new_notice());
+    p.sought(SeekOutcome::Limit(Duration::from_secs(48)));
+    assert_eq!(p.notice(), Some(PlayerNotice::Limit(48)));
+    p.sought(SeekOutcome::Unavailable);
+    assert_eq!(p.notice(), Some(PlayerNotice::Unavailable));
+}
+
+#[test]
+fn a_pause_is_shown_and_keeps_the_panel() {
+    let mut p = playing();
+    p.apply(Action::ShowOverlay);
+    p.pause_changed(PauseOutcome::Paused);
+    assert!(p.paused());
+    p.hide_overlay();
+    assert!(p.overlay(), "no auto-hide while paused");
+    p.pause_changed(PauseOutcome::Resumed(Duration::from_secs(3)));
+    assert!(!p.paused());
+    p.hide_overlay();
+    assert!(!p.overlay());
+}
+
+#[test]
+fn a_full_buffer_says_why_it_goes_on() {
+    let mut p = playing();
+    p.pause_changed(PauseOutcome::Paused);
+    p.resumed_by_full_buffer();
+    assert!(!p.paused());
+    assert_eq!(p.notice(), Some(PlayerNotice::Resumed));
+}
+
+#[test]
+fn another_channel_is_not_paused() {
+    let mut p = playing();
+    p.pause_changed(PauseOutcome::Paused);
+    p.apply(Action::ChannelNext);
+    assert!(!p.paused());
+}
+
+#[test]
+fn the_panel_takes_the_focus_on_pause() {
+    let mut p = playing();
+    p.apply(Action::ShowOverlay);
+    let (row, column) = p.panel_focus().unwrap();
+    assert_eq!(p.panel_rows()[row][column], PanelButton::Pause);
 }

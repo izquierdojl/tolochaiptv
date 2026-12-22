@@ -7,6 +7,8 @@ use std::time::{Duration, Instant};
 
 use libmpv2::{Format, Mpv, mpv_end_file_reason, mpv_error};
 
+use tolocha_core::timeshift::Window;
+
 use super::ffi::{self, MpvEvent};
 use super::surface::MpvVideoSurface;
 use crate::{EngineError, EngineEvent, PlayRequest, PlayerEngine};
@@ -27,7 +29,12 @@ const OPTIONS: &[(&str, &str)] = &[
     ("video-sync", "audio"),
     ("deinterlace", "auto"),
     ("cache", "yes"),
-    ("cache-secs", "20"),
+    ("cache-secs", "60"),
+    // One ceiling for what is buffered (research.md R-30): what is not waiting to be seen is kept
+    // to rewind, so the back buffer takes whatever the forward part leaves free.
+    ("demuxer-max-bytes", "48MiB"),
+    ("demuxer-max-back-bytes", "1MiB"),
+    ("demuxer-donate-buffer", "yes"),
     ("cache-pause-initial", "no"),
     ("demuxer-readahead-secs", "5"),
     ("demuxer-lavf-probesize", "524288"),
@@ -45,6 +52,8 @@ const OPTIONS: &[(&str, &str)] = &[
     ("idle", "yes"),
     ("audio-client-name", "TolochaIPTV"),
 ];
+
+const BUFFER_PERIOD: Duration = Duration::from_millis(500);
 
 const PAUSED_FOR_CACHE: u64 = 1;
 const CACHE_BUFFERING: u64 = 2;
@@ -120,6 +129,11 @@ impl MpvEngine {
         move |name| mpv.get_property::<f64>(name).ok()
     }
 
+    /// The value of a property or of an `options/…` entry, as text; for tests and diagnostics.
+    pub fn property(&self, name: &str) -> Option<String> {
+        self.mpv.get_property::<String>(name).ok()
+    }
+
     /// An engine without video or audio output, for tests and diagnostics: streams are opened
     /// and decoded, nothing is shown.
     pub fn headless() -> Result<Self, EngineError> {
@@ -186,6 +200,7 @@ impl PlayerEngine for MpvEngine {
             options.push(format!("referrer={}", escape(referrer)));
         }
         let options = options.join(",");
+        self.set_paused(false);
         self.shared.awaiting_frame.store(false, Ordering::SeqCst);
         *self
             .shared
@@ -199,6 +214,26 @@ impl PlayerEngine for MpvEngine {
         })?;
         self.shared.requested.store(entry, Ordering::SeqCst);
         Ok(())
+    }
+
+    fn set_muted(&mut self, muted: bool) {
+        if let Err(err) = self.mpv.set_property("mute", muted) {
+            log::warn!("libmpv did not take mute={muted}: {err}");
+        }
+    }
+
+    fn set_paused(&mut self, paused: bool) {
+        if let Err(err) = self.mpv.set_property("pause", paused) {
+            log::warn!("libmpv did not take pause={paused}: {err}");
+        }
+    }
+
+    fn seek_by(&mut self, milliseconds: i64) {
+        #[allow(clippy::cast_precision_loss)]
+        let seconds = format!("{:.3}", milliseconds as f64 / 1000.0);
+        if let Err(err) = self.mpv.command("seek", &[&seconds, "relative+exact"]) {
+            log::warn!("mpv seek failed: {err}");
+        }
     }
 
     fn stop(&mut self) {
@@ -231,6 +266,10 @@ struct Tracker {
     entry: i64,
     first_frame_done: bool,
     buffering: bool,
+    /// When the buffer was last published.
+    published: Instant,
+    /// `BufferFull` was sent for this pause.
+    full_sent: bool,
 }
 
 impl Tracker {
@@ -240,6 +279,8 @@ impl Tracker {
             entry: 0,
             first_frame_done: false,
             buffering: false,
+            published: Instant::now(),
+            full_sent: false,
         }
     }
 
@@ -252,6 +293,10 @@ impl Tracker {
             match ffi::wait_event(client) {
                 MpvEvent::Shutdown => return,
                 event => self.on_event(client, event),
+            }
+            if self.published.elapsed() >= BUFFER_PERIOD {
+                self.published = Instant::now();
+                self.publish_buffer(client);
             }
         }
     }
@@ -329,6 +374,38 @@ impl Tracker {
         }
     }
 
+    /// The window the session limits its jumps with, and the end of a pause that filled up.
+    fn publish_buffer(&mut self, client: &Mpv) {
+        if !self.current() || !self.first_frame_done {
+            return;
+        }
+        let Some(state) = ffi::cache_state(client) else {
+            return;
+        };
+        let Ok(position) = client.get_property::<f64>("time-pos") else {
+            return;
+        };
+        let paused = client.get_property::<bool>("pause").unwrap_or(false);
+        // A second of slack: the position may sit just outside a range after a jump.
+        let range = state
+            .ranges
+            .iter()
+            .find(|(start, end)| position >= start - 1.0 && position <= end + 1.0);
+        if let Some(&(start, end)) = range {
+            self.shared.emit(EngineEvent::Buffer(Window {
+                start_ms: milliseconds(start),
+                position_ms: milliseconds(position),
+                end_ms: milliseconds(end),
+            }));
+        }
+        if !paused {
+            self.full_sent = false;
+        } else if state.idle && !state.eof && !self.full_sent {
+            self.full_sent = true;
+            self.shared.emit(EngineEvent::BufferFull);
+        }
+    }
+
     fn restarted(&mut self, client: &Mpv) {
         if self.first_frame_done {
             self.shared.emit(EngineEvent::Playing);
@@ -346,6 +423,11 @@ impl Tracker {
             self.shared.emit(EngineEvent::Playing);
         }
     }
+}
+
+#[allow(clippy::cast_possible_truncation)]
+fn milliseconds(seconds: f64) -> i64 {
+    (seconds * 1000.0).round() as i64
 }
 
 fn map_error(error: &libmpv2::Error) -> EngineError {

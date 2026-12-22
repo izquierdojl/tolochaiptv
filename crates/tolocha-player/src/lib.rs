@@ -18,6 +18,13 @@ pub trait PlayerEngine: Send {
     /// Opens the stream, cancelling whatever was playing.
     fn play(&mut self, request: PlayRequest) -> Result<(), EngineError>;
     fn stop(&mut self);
+    /// Silences the sound without stopping; it stays for the channels played afterwards.
+    fn set_muted(&mut self, muted: bool);
+    /// Stops or goes on; receiving continues until the buffer is full. `play` starts unpaused.
+    fn set_paused(&mut self, paused: bool);
+    /// A relative jump within the buffer. The caller has already limited it: the engine does
+    /// nothing with a jump beyond what it keeps.
+    fn seek_by(&mut self, milliseconds: i64);
     /// Channel where the engine publishes its events; consumed outside the UI thread.
     fn events(&self) -> Receiver<EngineEvent>;
 }

@@ -7,10 +7,12 @@ use std::time::Duration;
 
 use tolocha_core::model::Channel;
 use tolocha_core::playback::{
-    Command, EngineError, EngineEvent, FailReason, Headers, PlaybackEvent, PlaybackState, Session,
+    Command, EngineError, EngineEvent, FailReason, Headers, PauseOutcome, PlaybackEvent,
+    PlaybackState, Seek, SeekOutcome, Session,
 };
 use tolocha_core::ports::Clock;
 use tolocha_core::testing::FakeClock;
+use tolocha_core::timeshift::Window;
 
 const LIST: &str = "#EXTM3U
 #EXTINF:-1,Uno
@@ -183,4 +185,103 @@ fn retry_reopens_the_failed_channel() {
     assert!(matches!(s.state(), PlaybackState::Opening { channel } if *channel == ch.index));
     assert!(s.next_deadline().is_some());
     let _ = clock.monotonic();
+}
+
+// --- Pause and jumps (specification 003, US3) ---
+
+fn buffer(start: i64, position: i64, end: i64) -> EngineEvent {
+    EngineEvent::Buffer(Window {
+        start_ms: start * 1000,
+        position_ms: position * 1000,
+        end_ms: end * 1000,
+    })
+}
+
+/// Playing for a while, with 40 s behind the position and 3 s ahead.
+fn watching() -> (Session, Arc<FakeClock>) {
+    let (mut s, clock) = session();
+    s.play(&channels()[0], &Headers::default());
+    s.on_event(first_frame());
+    s.on_event(buffer(0, 40, 43));
+    (s, clock)
+}
+
+#[test]
+fn seeking_moves_and_reports_the_delay() {
+    let (mut s, _clock) = watching();
+    let (cmds, outcome) = s.seek(Seek::Back);
+    assert_eq!(cmds, [Command::SeekBy(-5000)]);
+    assert_eq!(outcome, SeekOutcome::Moved(Duration::from_secs(5)));
+    let (cmds, outcome) = s.seek(Seek::Forward);
+    assert_eq!(cmds, [Command::SeekBy(5000)]);
+    assert_eq!(outcome, SeekOutcome::Moved(Duration::ZERO));
+    let (cmds, outcome) = s.seek(Seek::Forward);
+    assert!(cmds.is_empty());
+    assert_eq!(outcome, SeekOutcome::Limit(Duration::ZERO));
+}
+
+#[test]
+fn pausing_and_resuming() {
+    let (mut s, clock) = watching();
+    assert_eq!(
+        s.toggle_pause(),
+        (vec![Command::Pause(true)], PauseOutcome::Paused)
+    );
+    clock.advance(Duration::from_secs(8));
+    assert_eq!(
+        s.toggle_pause(),
+        (
+            vec![Command::Pause(false)],
+            PauseOutcome::Resumed(Duration::from_secs(8))
+        )
+    );
+}
+
+#[test]
+fn a_full_buffer_resumes_the_pause() {
+    let (mut s, clock) = watching();
+    s.toggle_pause();
+    clock.advance(Duration::from_secs(30));
+    let (cmds, event) = s.on_event(EngineEvent::BufferFull);
+    assert_eq!(cmds, [Command::Pause(false)]);
+    assert_eq!(
+        event,
+        Some(PlaybackEvent::ResumedByFullBuffer {
+            behind: Duration::from_secs(30)
+        })
+    );
+    assert_eq!(s.on_event(EngineEvent::BufferFull), (Vec::new(), None));
+}
+
+#[test]
+fn nothing_to_pause_or_seek_unless_playing() {
+    let (mut s, clock) = session();
+    s.play(&channels()[0], &Headers::default());
+    assert_eq!(s.seek(Seek::Back), (Vec::new(), SeekOutcome::Unavailable));
+    assert_eq!(s.toggle_pause(), (Vec::new(), PauseOutcome::Unavailable));
+    clock.advance(Duration::from_secs(10));
+    s.tick();
+    assert_eq!(s.seek(Seek::Back), (Vec::new(), SeekOutcome::Unavailable));
+}
+
+#[test]
+fn another_channel_and_a_reconnection_start_live_and_running() {
+    let (mut s, clock) = watching();
+    s.seek(Seek::Back);
+    s.toggle_pause();
+    s.play(&channels()[1], &Headers::default());
+    s.on_event(first_frame());
+    assert_eq!(s.seek(Seek::Forward).1, SeekOutcome::Limit(Duration::ZERO));
+    assert_eq!(s.toggle_pause().1, PauseOutcome::Paused);
+
+    s.on_event(EngineEvent::StreamLost);
+    clock.advance(Duration::from_secs(1));
+    assert_eq!(plays(&s.tick()), 1, "the error path is unchanged");
+    s.on_event(first_frame());
+    s.on_event(buffer(0, 40, 43));
+    assert_eq!(
+        s.toggle_pause().1,
+        PauseOutcome::Paused,
+        "not paused before"
+    );
 }

@@ -6,13 +6,13 @@ import { ContextMenu, MenuBridge, MenuItemKind } from "components/context_menu.s
 import { SearchView, SearchBridge, SearchFocusKind } from "views/search.slint";
 import { PlaylistsView, PlaylistsBridge, PlaylistItem, PlaylistStatus, RefreshKind, AgoUnit } from "views/playlists.slint";
 import { SettingsView, SettingsBridge, SettingsGroup } from "views/settings.slint";
-import { PlayerView, PlayerBridge, PlayerStatus, FailKind } from "views/player.slint";
+import { PlayerView, PlayerBridge, PlayerStatus, FailKind, PanelButton, NoticeKind } from "views/player.slint";
 import { ChannelItem } from "components/channel_row.slint";
 import { Toast } from "components/toast.slint";
 import { ConfirmDialog } from "components/confirm_dialog.slint";
 
 import { PointerBridge } from "components/pointer.slint";
-export { PointerBridge, Theme, FormFactor, WelcomeBridge, FormBridge, FormErrorKind, FormField, BrowseBridge, GroupItem, BrowseColumn, GroupKind, ChannelItem, SearchBridge, SearchFocusKind, MenuBridge, MenuItemKind, PlaylistsBridge, PlaylistItem, PlaylistStatus, RefreshKind, AgoUnit, SettingsBridge, SettingsGroup, PlayerBridge, PlayerStatus, FailKind }
+export { PointerBridge, Theme, FormFactor, WelcomeBridge, FormBridge, FormErrorKind, FormField, BrowseBridge, GroupItem, BrowseColumn, GroupKind, ChannelItem, SearchBridge, SearchFocusKind, MenuBridge, MenuItemKind, PlaylistsBridge, PlaylistItem, PlaylistStatus, RefreshKind, AgoUnit, SettingsBridge, SettingsGroup, PlayerBridge, PlayerStatus, FailKind, PanelButton, NoticeKind }
 
 export enum Screen { loading, welcome, form, browse, search, playlists, settings, player }
 

@@ -14,6 +14,8 @@ fn apply(engine: &mut dyn PlayerEngine, commands: Vec<Command>) {
         match command {
             Command::Play(request) => engine.play(request).unwrap(),
             Command::Stop => engine.stop(),
+            Command::Pause(paused) => engine.set_paused(paused),
+            Command::SeekBy(ms) => engine.seek_by(ms),
         }
     }
 }
@@ -50,4 +52,19 @@ fn session_and_fake_engine_reach_playing() {
         panic!()
     };
     assert_eq!(request.user_agent.as_deref(), Some("UA/1"));
+}
+
+#[test]
+fn mute_is_kept_across_channels() {
+    let snapshot = tolocha_core::m3u::parse(b"#EXTM3U\n#EXTINF:-1,Uno\nhttp://e/1.ts\n").unwrap();
+    let clock = Arc::new(FakeClock::new(tolocha_core::model::Timestamp(0)));
+    let mut session = Session::new(clock, "UA/1");
+    let mut engine = FakeEngine::new();
+    assert!(!engine.muted());
+    engine.set_muted(true);
+    apply(
+        &mut engine,
+        session.play(&snapshot.channels[0], &Headers::default()),
+    );
+    assert!(engine.muted());
 }

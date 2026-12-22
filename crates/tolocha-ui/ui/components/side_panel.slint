@@ -1,0 +1,124 @@
+// Folders and channels over the video (specification 003): one column of the same models the
+// main view draws, so it has its folders, favorites, logos and virtualized rows.
+import { ListView } from "std-widgets.slint";
+import { Theme } from "../theme.slint";
+import { BrowseBridge, BrowseColumn, GroupItem, GroupKind } from "../views/browse.slint";
+import { ChannelRow } from "channel_row.slint";
+import { FocusRow } from "focus_row.slint";
+import { FocusButton } from "focus_button.slint";
+
+export component SidePanel inherits Rectangle {
+    in property <int> playing-row;
+    callback close();
+
+    background: Theme.overlay;
+
+    property <int> group-index: BrowseBridge.group-index;
+    property <int> channel-index: BrowseBridge.channel-index;
+    function group-label(g: GroupItem) -> string {
+        if g.kind == GroupKind.favorites { return @tr("Favorites"); }
+        if g.kind == GroupKind.recent { return @tr("Recently watched"); }
+        return g.ungrouped ? @tr("Ungrouped") : g.name;
+    }
+
+    // Keeps clicks and the wheel from reaching the video behind.
+    TouchArea {
+        scroll-event(event) => { accept }
+    }
+
+    VerticalLayout {
+        padding: Theme.spacing;
+        spacing: Theme.spacing;
+
+        HorizontalLayout {
+            spacing: Theme.spacing;
+            if BrowseBridge.showing-channels: FocusButton {
+                text: "‹ " + @tr("Groups");
+                clicked => { BrowseBridge.back(); }
+            }
+            Text {
+                horizontal-stretch: 1;
+                text: !BrowseBridge.showing-channels ? @tr("Groups")
+                    : root.group-index >= 0 && root.group-index < BrowseBridge.groups.length
+                        ? root.group-label(BrowseBridge.groups[root.group-index]) : "";
+                color: Theme.foreground;
+                font-size: Theme.font-channel;
+                font-weight: Theme.weight-strong;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            FocusButton {
+                text: "✕";
+                accessible-label: @tr("Close");
+                clicked => { root.close(); }
+            }
+        }
+
+        // "Mover" mode of the favorites: a pointer needs a way out of it too.
+        if BrowseBridge.moving: HorizontalLayout {
+            alignment: end;
+            spacing: Theme.spacing;
+            FocusButton {
+                text: @tr("Cancel");
+                clicked => { BrowseBridge.move-done(false); }
+            }
+            FocusButton {
+                text: @tr("Done");
+                primary: true;
+                clicked => { BrowseBridge.move-done(true); }
+            }
+        }
+
+        if !BrowseBridge.showing-channels: Rectangle {
+            vertical-stretch: 1;
+            list := ListView {
+                property <int> focused: root.group-index;
+                init => { self.ensure-row-visible(self.focused, ScrollBehavior.instant); }
+                changed focused => { self.ensure-row-visible(self.focused, ScrollBehavior.instant); }
+                for group[i] in BrowseBridge.groups: FocusRow {
+                    focused: i == root.group-index;
+                    selected: i == root.group-index;
+                    clicked => { BrowseBridge.group-clicked(i); }
+                    HorizontalLayout {
+                        padding-left: 1.5 * Theme.spacing;
+                        padding-right: 1.5 * Theme.spacing;
+                        spacing: Theme.spacing;
+                        Text {
+                            horizontal-stretch: 1;
+                            text: root.group-label(group);
+                            color: Theme.foreground;
+                            font-size: Theme.font-channel;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                        Text {
+                            text: group.count;
+                            color: Theme.muted;
+                            font-size: Theme.font-secondary;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+            }
+        }
+
+        if BrowseBridge.showing-channels: Rectangle {
+            vertical-stretch: 1;
+            rows := ListView {
+                property <int> focused: root.channel-index;
+                init => { self.ensure-row-visible(self.focused, ScrollBehavior.instant); }
+                changed focused => { self.ensure-row-visible(self.focused, ScrollBehavior.instant); }
+                for channel[i] in BrowseBridge.channels: ChannelRow {
+                    item: channel;
+                    playing: i == root.playing-row;
+                    focused: BrowseBridge.column == BrowseColumn.channels && i == root.channel-index;
+                    selected: i == root.channel-index;
+                    lifted: BrowseBridge.moving && i == root.channel-index;
+                    clicked => { BrowseBridge.channel-clicked(i); }
+                    secondary-clicked => { BrowseBridge.channel-menu(i); }
+                    star-clicked => { BrowseBridge.star-clicked(i); }
+                }
+            }
+        }
+    }
+}

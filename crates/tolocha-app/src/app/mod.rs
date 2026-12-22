@@ -525,7 +525,12 @@ fn connect(app: &AppWindow) {
             app.invoke_release_focus();
         }
     });
-    browse.on_back(|| with_ui(|ui| ui.browse_select(|b| b.apply(Action::Back))));
+    // Also the "Groups" button of the list over the video, so it goes through the context.
+    browse.on_back(|| {
+        with_ui(|ui| {
+            ui.dispatch(KeyPress::plain(Key::Back));
+        });
+    });
 }
 
 fn field_from(field: FormField) -> Field {
@@ -737,6 +742,10 @@ impl Ui {
             return false;
         };
         let press = KeyPress { key, shift, ctrl };
+        // Held letters and Space act once; arrows keep repeating, and text is typed.
+        if repeat && matches!(key, Key::Char(_) | Key::Space | Key::Pause) && !self.text_focused() {
+            return true;
+        }
         if key == Key::Enter {
             // A held "OK" must not fire again and again.
             if repeat {
@@ -751,12 +760,22 @@ impl Ui {
         self.dispatch(press)
     }
 
+    /// A text field has the focus: printable keys are typed, not actions.
+    fn text_focused(&self) -> bool {
+        match &self.view {
+            View::Form { form, .. } => form.text_focused(),
+            View::Search(search) => search.text_focused(),
+            _ => false,
+        }
+    }
+
     /// "OK" on a channel row can be held to get the menu, so it waits for the release.
     fn row_has_menu(&self) -> bool {
         self.confirm.is_none()
             && self.menu.is_none()
             && self.notifications.current().is_none_or(|n| !n.is_dialog())
-            && matches!(self.view, View::Browse)
+            && (matches!(self.view, View::Browse)
+                || self.player_input_context() == Some(InputContext::SideList))
             && self.browse.as_ref().is_some_and(|s| {
                 !s.browse.moving()
                     && s.browse.column() == Column::Channels
@@ -809,11 +828,10 @@ impl Ui {
             return true;
         }
         let context = match &self.view {
-            View::Form { form, .. } if form.text_focused() => InputContext::TextInput,
-            View::Search(search) if search.text_focused() => InputContext::TextInput,
-            View::Player(_) if !self.player_error_shown() && !self.keypad_open() => {
-                InputContext::Playback
-            }
+            _ if self.text_focused() => InputContext::TextInput,
+            View::Player(_) => self
+                .player_input_context()
+                .unwrap_or(InputContext::Playback),
             View::Browse if self.browse.as_ref().is_some_and(|s| s.browse.moving()) => {
                 InputContext::Moving
             }
@@ -822,6 +840,13 @@ impl Ui {
         let Some(action) = map_key(press, context) else {
             return false;
         };
+        // Every desktop screen takes it; Android has no windows to speak of (FR-001).
+        if action == Action::ToggleFullscreen {
+            if !cfg!(target_os = "android") {
+                self.toggle_fullscreen();
+            }
+            return true;
+        }
         match &mut self.view {
             View::Loading => false,
             View::Welcome => match action {

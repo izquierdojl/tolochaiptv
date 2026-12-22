@@ -12,6 +12,7 @@ use crate::identity::ChannelKey;
 use crate::model::{Channel, StreamProtocol};
 use crate::ports::Clock;
 use crate::redact::SecretUrl;
+use crate::timeshift::{Timeshift, Window};
 
 /// Time allowed from `play` to the first frame (FR-019).
 pub const OPEN_TIMEOUT: Duration = Duration::from_secs(10);
@@ -95,6 +96,10 @@ pub enum EngineEvent {
     },
     /// A new frame is ready to draw.
     FrameReady,
+    /// What is kept in memory, twice a second.
+    Buffer(Window),
+    /// Paused and nothing more fits; never when the stream was cut.
+    BufferFull,
 }
 
 /// What the app must do with the engine.
@@ -102,6 +107,33 @@ pub enum EngineEvent {
 pub enum Command {
     Play(PlayRequest),
     Stop,
+    Pause(bool),
+    /// A jump of this many milliseconds, already limited to what is buffered.
+    SeekBy(i64),
+}
+
+/// Which way to jump within the buffer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Seek {
+    Back,
+    Forward,
+}
+
+/// What a jump did; the durations are the delay behind live.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SeekOutcome {
+    Moved(Duration),
+    /// There is no more that way.
+    Limit(Duration),
+    /// Nothing is playing.
+    Unavailable,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PauseOutcome {
+    Paused,
+    Resumed(Duration),
+    Unavailable,
 }
 
 /// Why playback stopped with an error (FR-019, FR-022a).
@@ -143,6 +175,8 @@ pub enum PlaybackState {
 pub enum PlaybackEvent {
     /// The channel showed its first frame (history, US5).
     Played { key: ChannelKey, name: String },
+    /// The pause ended by itself (FR-028).
+    ResumedByFullBuffer { behind: Duration },
 }
 
 #[derive(Debug, Clone)]
@@ -168,6 +202,7 @@ pub struct Session {
     state: PlaybackState,
     current: Option<Current>,
     timer: Option<Timer>,
+    timeshift: Timeshift,
 }
 
 impl std::fmt::Debug for Session {
@@ -187,6 +222,7 @@ impl Session {
             state: PlaybackState::Stopped,
             current: None,
             timer: None,
+            timeshift: Timeshift::default(),
         }
     }
 
@@ -204,6 +240,7 @@ impl Session {
     /// Plays a channel, cancelling whatever was playing and every pending timer.
     pub fn play(&mut self, channel: &Channel, playlist: &Headers) -> Vec<Command> {
         self.timer = None;
+        self.timeshift.reset();
         let mut current = Current {
             channel: channel.index,
             key: channel.key.clone(),
@@ -247,6 +284,7 @@ impl Session {
             channel: current.channel,
         };
         self.timer = Some(Timer::OpenTimeout(self.clock.monotonic() + OPEN_TIMEOUT));
+        self.timeshift.reset();
         vec![Command::Play(request)]
     }
 
@@ -254,7 +292,40 @@ impl Session {
         self.timer = None;
         self.current = None;
         self.state = PlaybackState::Stopped;
+        self.timeshift.reset();
         vec![Command::Stop]
+    }
+
+    /// Jumps one step within the buffer (FR-010).
+    pub fn seek(&mut self, direction: Seek) -> (Vec<Command>, SeekOutcome) {
+        if !matches!(self.state, PlaybackState::Playing { .. }) {
+            return (Vec::new(), SeekOutcome::Unavailable);
+        }
+        let jump = match direction {
+            Seek::Back => self.timeshift.rewind(),
+            Seek::Forward => self.timeshift.forward(),
+        };
+        let behind = self.timeshift.behind();
+        match jump {
+            Some(ms) => (vec![Command::SeekBy(ms)], SeekOutcome::Moved(behind)),
+            None => (Vec::new(), SeekOutcome::Limit(behind)),
+        }
+    }
+
+    /// Pauses or goes on (FR-027).
+    pub fn toggle_pause(&mut self) -> (Vec<Command>, PauseOutcome) {
+        if !matches!(self.state, PlaybackState::Playing { .. }) {
+            return (Vec::new(), PauseOutcome::Unavailable);
+        }
+        let now = self.clock.monotonic();
+        if self.timeshift.paused() {
+            self.timeshift.resume(now);
+            let behind = self.timeshift.behind();
+            (vec![Command::Pause(false)], PauseOutcome::Resumed(behind))
+        } else {
+            self.timeshift.pause(now);
+            (vec![Command::Pause(true)], PauseOutcome::Paused)
+        }
     }
 
     /// Handles an engine event.
@@ -299,7 +370,20 @@ impl Session {
                     }
                 }
             }
-            EngineEvent::Opening
+            EngineEvent::Buffer(window) => {
+                self.timeshift.set_window(window);
+                (Vec::new(), None)
+            }
+            EngineEvent::BufferFull if self.timeshift.paused() => {
+                self.timeshift.resume(self.clock.monotonic());
+                let behind = self.timeshift.behind();
+                (
+                    vec![Command::Pause(false)],
+                    Some(PlaybackEvent::ResumedByFullBuffer { behind }),
+                )
+            }
+            EngineEvent::BufferFull
+            | EngineEvent::Opening
             | EngineEvent::Buffering { .. }
             | EngineEvent::VideoParams { .. }
             | EngineEvent::FrameReady => (Vec::new(), None),
@@ -325,6 +409,7 @@ impl Session {
                 }
             },
             Timer::Reconnect(at) if now >= at => {
+                self.timeshift.reset();
                 let request = self.current.as_ref().and_then(|c| c.request.clone());
                 match request {
                     Some(request) => {

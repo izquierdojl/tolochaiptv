@@ -4,9 +4,9 @@
 
 use std::time::Duration;
 
-use tolocha_core::playback::{FailReason, PlaybackState};
+use tolocha_core::playback::{FailReason, PauseOutcome, PlaybackState, Seek, SeekOutcome};
 
-use crate::input::{Action, Direction};
+use crate::input::{Action, Direction, InputContext};
 
 /// The overlay hides after this long without interaction (FR-017).
 pub const OVERLAY_TIMEOUT: Duration = Duration::from_secs(4);
@@ -39,22 +39,50 @@ impl Status {
 /// Buttons of the overlay panel, so zapping, favorites and numbers work with a pointer or a
 /// D-pad alone (SC-008).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum OverlayButton {
+pub enum PanelButton {
     Back,
     Previous,
+    SeekBack,
+    Pause,
+    SeekForward,
+    Next,
+    Channels,
+    Mute,
     Favorite,
     Keypad,
-    Next,
+    /// Desktop only.
+    Fullscreen,
 }
 
-/// Overlay buttons in display order.
-pub const OVERLAY_BUTTONS: [OverlayButton; 5] = [
-    OverlayButton::Back,
-    OverlayButton::Previous,
-    OverlayButton::Favorite,
-    OverlayButton::Keypad,
-    OverlayButton::Next,
-];
+/// A short message over the video.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PlayerNotice {
+    Muted,
+    /// Seconds behind live after a jump; 0 is live.
+    Behind(u32),
+    /// There is no more that way; seconds behind live.
+    Limit(u32),
+    /// Jumping or pausing is not possible now.
+    Unavailable,
+    /// The pause ended because nothing more fitted (FR-028).
+    Resumed,
+}
+
+/// What has the focus over the video (data-model.md "Capas del reproductor"): a single value, so
+/// there is never more than one focused element.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Layer {
+    /// The video, or the error panel when the channel failed.
+    None,
+    Panel {
+        row: usize,
+        column: usize,
+    },
+    /// The on-screen keypad, on this key.
+    Keypad(usize),
+    /// The channel list over the video.
+    SideList,
+}
 
 /// The on-screen keypad, three columns: 1-9, then erase, 0 and OK.
 pub const KEYPAD_COLUMNS: usize = 3;
@@ -85,6 +113,15 @@ pub enum PlayerEffect {
     CommitNumber(u32),
     ToggleFavorite(u32),
     ToggleFullscreen,
+    SetMuted(bool),
+    /// Ask the session and tell [`Player::sought`] what happened.
+    Seek(Seek),
+    /// Ask the session and tell [`Player::pause_changed`] what happened.
+    TogglePause,
+    OpenSideList,
+    CloseSideList,
+    /// The side list has the focus: this action is for it.
+    Side(Action),
     /// Back to the list with this channel focused (FR-018).
     Back(u32),
 }
@@ -95,15 +132,19 @@ pub struct Player {
     zap: Vec<u32>,
     position: usize,
     status: Status,
-    overlay: bool,
+    /// The panel can be seen without having the focus.
+    panel_visible: bool,
+    layer: Layer,
     digits: String,
     /// The typed number matched no channel.
     not_found: Option<u32>,
     error_focus: ErrorButton,
-    /// Focused overlay button, if the user moved to one.
-    control: Option<usize>,
-    /// Focused key of the on-screen keypad while it is open.
-    keypad: Option<usize>,
+    muted: bool,
+    notice: Option<PlayerNotice>,
+    /// The notice has not been given its time on screen yet.
+    new_notice: bool,
+    fullscreen_button: bool,
+    paused: bool,
 }
 
 impl Player {
@@ -113,12 +154,16 @@ impl Player {
             zap: Vec::new(),
             position: 0,
             status: Status::Loading,
-            overlay: true,
+            panel_visible: true,
+            layer: Layer::None,
             digits: String::new(),
             not_found: None,
             error_focus: ErrorButton::Retry,
-            control: None,
-            keypad: None,
+            muted: false,
+            notice: None,
+            new_notice: false,
+            fullscreen_button: true,
+            paused: false,
         };
         player.set_zap(zap, channel);
         player
@@ -142,7 +187,7 @@ impl Player {
         self.status
     }
     pub fn overlay(&self) -> bool {
-        self.overlay
+        self.panel_visible
     }
     pub fn digits(&self) -> &str {
         &self.digits
@@ -153,11 +198,50 @@ impl Player {
     pub fn error_focus(&self) -> Option<ErrorButton> {
         matches!(self.status, Status::Failed(_)).then_some(self.error_focus)
     }
-    pub fn control(&self) -> Option<usize> {
-        self.control
+    pub fn layer(&self) -> Layer {
+        self.layer
+    }
+    /// The panel buttons, row by row, in display order (contracts/input-actions.md).
+    pub fn panel_rows(&self) -> [Vec<PanelButton>; 2] {
+        use PanelButton as B;
+        [
+            vec![
+                B::Back,
+                B::Previous,
+                B::SeekBack,
+                B::Pause,
+                B::SeekForward,
+                B::Next,
+            ],
+            {
+                let mut row = vec![B::Channels, B::Mute, B::Favorite, B::Keypad];
+                if self.fullscreen_button {
+                    row.push(B::Fullscreen);
+                }
+                row
+            },
+        ]
+    }
+    /// Focused panel button as (row, column).
+    pub fn panel_focus(&self) -> Option<(usize, usize)> {
+        match self.layer {
+            Layer::Panel { row, column } => Some((row, column)),
+            _ => None,
+        }
     }
     pub fn keypad(&self) -> Option<usize> {
-        self.keypad
+        match self.layer {
+            Layer::Keypad(key) => Some(key),
+            _ => None,
+        }
+    }
+    /// How keys are read in the player's current state.
+    pub fn input_context(&self) -> InputContext {
+        match self.layer {
+            Layer::None if !self.error_shown() => InputContext::Playback,
+            Layer::None | Layer::Panel { .. } | Layer::Keypad(_) => InputContext::Panel,
+            Layer::SideList => InputContext::SideList,
+        }
     }
     /// An unsupported format cannot be retried, only skipped (FR-022a).
     pub fn can_retry(&self) -> bool {
@@ -181,16 +265,44 @@ impl Player {
             };
         }
         self.status = status;
+        if status != Status::Playing {
+            self.paused = false;
+        }
+        if self.error_shown() && matches!(self.layer, Layer::Panel { .. } | Layer::Keypad(_)) {
+            // Its buttons are hidden now: the error panel takes the focus.
+            self.layer = Layer::None;
+        }
         PlayerEffect::Changed
     }
 
     pub fn apply(&mut self, action: Action) -> PlayerEffect {
-        if let Some(focused) = self.keypad
+        if let Layer::Keypad(focused) = self.layer
             && let Some(effect) = self.apply_keypad(focused, action)
         {
             return effect;
         }
+        if let Layer::Panel { row, column } = self.layer
+            && let Some(effect) = self.apply_panel(row, column, action)
+        {
+            return effect;
+        }
+        if self.layer == Layer::SideList {
+            match action {
+                Action::Activate | Action::Back if !self.digits.is_empty() => {}
+                Action::MoveFocus(_)
+                | Action::Activate
+                | Action::Back
+                | Action::ToggleFavorite
+                | Action::ContextMenu => return PlayerEffect::Side(action),
+                _ => {}
+            }
+        }
         match action {
+            Action::ToggleSideList => self.toggle_side_list(),
+            Action::ToggleMute => self.toggle_mute(),
+            Action::SeekBack => PlayerEffect::Seek(Seek::Back),
+            Action::SeekForward => PlayerEffect::Seek(Seek::Forward),
+            Action::TogglePause => PlayerEffect::TogglePause,
             Action::ChannelPrev | Action::MoveFocus(Direction::Up) => self.step(-1),
             Action::ChannelNext | Action::MoveFocus(Direction::Down) => self.step(1),
             Action::MoveFocus(
@@ -207,12 +319,7 @@ impl Player {
                 ErrorButton::Next => self.step(1),
             },
             Action::Activate if !self.digits.is_empty() => self.commit_digits(),
-            Action::MoveFocus(Direction::Left) if !self.error_shown() => self.move_control(-1),
-            Action::MoveFocus(Direction::Right) if !self.error_shown() => self.move_control(1),
-            Action::ShowOverlay | Action::Activate => match self.control {
-                Some(index) if self.overlay => self.press_control(index),
-                _ => self.show_overlay(),
-            },
+            Action::ShowOverlay | Action::Activate if !self.error_shown() => self.focus_panel(),
             Action::DigitInput(digit) => self.type_digit(digit),
             Action::ToggleFavorite => PlayerEffect::ToggleFavorite(self.channel()),
             Action::ToggleFullscreen => PlayerEffect::ToggleFullscreen,
@@ -225,38 +332,178 @@ impl Player {
         }
     }
 
-    /// Moves the focus along the overlay buttons; the first press only shows them.
-    fn move_control(&mut self, step: i32) -> PlayerEffect {
-        let last = OVERLAY_BUTTONS.len() - 1;
-        self.control = Some(match self.control {
-            Some(index) if self.overlay => {
-                if step < 0 {
-                    index.saturating_sub(1)
-                } else {
-                    (index + 1).min(last)
-                }
-            }
-            _ if step < 0 => 1,
-            _ => last,
+    pub fn toggle_side_list(&mut self) -> PlayerEffect {
+        if self.layer == Layer::SideList {
+            return self.close_side_list();
+        }
+        self.layer = Layer::SideList;
+        self.panel_visible = false;
+        self.not_found = None;
+        PlayerEffect::OpenSideList
+    }
+
+    pub fn close_side_list(&mut self) -> PlayerEffect {
+        if self.layer != Layer::SideList {
+            return PlayerEffect::None;
+        }
+        self.layer = Layer::None;
+        PlayerEffect::CloseSideList
+    }
+
+    pub fn paused(&self) -> bool {
+        self.paused
+    }
+
+    pub fn sought(&mut self, outcome: SeekOutcome) -> PlayerEffect {
+        self.say(match outcome {
+            SeekOutcome::Moved(behind) => PlayerNotice::Behind(seconds(behind)),
+            SeekOutcome::Limit(behind) => PlayerNotice::Limit(seconds(behind)),
+            SeekOutcome::Unavailable => PlayerNotice::Unavailable,
         });
+        PlayerEffect::Changed
+    }
+
+    pub fn pause_changed(&mut self, outcome: PauseOutcome) -> PlayerEffect {
+        match outcome {
+            PauseOutcome::Paused => self.paused = true,
+            PauseOutcome::Resumed(behind) => {
+                self.paused = false;
+                self.say(PlayerNotice::Behind(seconds(behind)));
+            }
+            PauseOutcome::Unavailable => self.say(PlayerNotice::Unavailable),
+        }
+        PlayerEffect::Changed
+    }
+
+    pub fn resumed_by_full_buffer(&mut self) -> PlayerEffect {
+        self.paused = false;
+        self.say(PlayerNotice::Resumed);
+        PlayerEffect::Changed
+    }
+
+    pub fn muted(&self) -> bool {
+        self.muted
+    }
+
+    /// The sound setting of the application run, for a new player (FR-014).
+    pub fn set_muted(&mut self, muted: bool) {
+        self.muted = muted;
+        if muted {
+            self.say(PlayerNotice::Muted);
+        } else if self.notice == Some(PlayerNotice::Muted) {
+            self.notice = None;
+        }
+    }
+
+    fn toggle_mute(&mut self) -> PlayerEffect {
+        self.set_muted(!self.muted);
+        PlayerEffect::SetMuted(self.muted)
+    }
+
+    fn say(&mut self, notice: PlayerNotice) {
+        self.notice = Some(notice);
+        self.new_notice = true;
+    }
+
+    pub fn notice(&self) -> Option<PlayerNotice> {
+        self.notice
+    }
+
+    /// `true` once for each notice: the app then starts its timer.
+    pub fn take_new_notice(&mut self) -> bool {
+        std::mem::take(&mut self.new_notice)
+    }
+
+    pub fn dismiss_notice(&mut self) -> PlayerEffect {
+        match self.notice.take() {
+            Some(_) => PlayerEffect::Changed,
+            None => PlayerEffect::None,
+        }
+    }
+
+    /// The silence indicator: with its notice, and whenever the panel can be seen (FR-015).
+    pub fn muted_shown(&self) -> bool {
+        self.muted && (self.panel_visible || self.notice == Some(PlayerNotice::Muted))
+    }
+
+    pub fn set_fullscreen_button(&mut self, shown: bool) {
+        self.fullscreen_button = shown;
+    }
+
+    /// Opens the panel with the focus on it (FR-005).
+    fn focus_panel(&mut self) -> PlayerEffect {
+        let row = self.panel_rows()[0].clone();
+        let column = row
+            .iter()
+            .position(|&b| b == PanelButton::Pause)
+            .unwrap_or(0);
+        self.layer = Layer::Panel { row: 0, column };
         self.show_overlay()
     }
 
-    /// An overlay button was clicked or activated.
-    pub fn press_control(&mut self, index: usize) -> PlayerEffect {
-        match OVERLAY_BUTTONS.get(index) {
-            Some(OverlayButton::Back) => PlayerEffect::Back(self.channel()),
-            Some(OverlayButton::Previous) => self.step(-1),
-            Some(OverlayButton::Next) => self.step(1),
-            Some(OverlayButton::Favorite) => PlayerEffect::ToggleFavorite(self.channel()),
-            Some(OverlayButton::Keypad) => {
-                self.keypad = Some(0);
+    /// Actions while the panel has the focus; `None` lets them act on the player as usual.
+    fn apply_panel(&mut self, row: usize, column: usize, action: Action) -> Option<PlayerEffect> {
+        let rows = self.panel_rows();
+        let last = rows.get(row)?.len().saturating_sub(1);
+        let (row, column) = match action {
+            Action::MoveFocus(Direction::Left | Direction::Previous) => {
+                (row, column.saturating_sub(1))
+            }
+            Action::MoveFocus(Direction::Right | Direction::Next) => (row, (column + 1).min(last)),
+            Action::MoveFocus(Direction::Up | Direction::Down) => {
+                let other = usize::from(action == Action::MoveFocus(Direction::Down));
+                if other == row {
+                    (row, column)
+                } else {
+                    let to = rows.get(other)?.len();
+                    (other, closest(column, last + 1, to))
+                }
+            }
+            Action::Activate | Action::ShowOverlay if self.digits.is_empty() => {
+                return Some(self.press_control(row, column));
+            }
+            Action::Back if self.digits.is_empty() => {
+                self.layer = Layer::None;
+                self.panel_visible = false;
+                self.not_found = None;
+                return Some(PlayerEffect::Changed);
+            }
+            _ => return None,
+        };
+        self.layer = Layer::Panel { row, column };
+        Some(self.show_overlay())
+    }
+
+    /// A panel button was clicked or activated.
+    pub fn press_control(&mut self, row: usize, column: usize) -> PlayerEffect {
+        let Some(button) = self
+            .panel_rows()
+            .get(row)
+            .and_then(|r| r.get(column))
+            .copied()
+        else {
+            return PlayerEffect::None;
+        };
+        // The keyboard goes on from the button that was clicked.
+        self.layer = Layer::Panel { row, column };
+        match button {
+            PanelButton::Back => PlayerEffect::Back(self.channel()),
+            PanelButton::Previous => self.step(-1),
+            PanelButton::Next => self.step(1),
+            PanelButton::Favorite => PlayerEffect::ToggleFavorite(self.channel()),
+            PanelButton::Channels => self.toggle_side_list(),
+            PanelButton::SeekBack => PlayerEffect::Seek(Seek::Back),
+            PanelButton::Pause => PlayerEffect::TogglePause,
+            PanelButton::SeekForward => PlayerEffect::Seek(Seek::Forward),
+            PanelButton::Mute => self.toggle_mute(),
+            PanelButton::Fullscreen => PlayerEffect::ToggleFullscreen,
+            PanelButton::Keypad => {
+                self.layer = Layer::Keypad(0);
                 self.digits.clear();
                 self.not_found = None;
-                self.overlay = true;
+                self.panel_visible = true;
                 PlayerEffect::Changed
             }
-            None => PlayerEffect::None,
         }
     }
 
@@ -277,32 +524,32 @@ impl Player {
                 return Some(PlayerEffect::Changed);
             }
             Action::Back => {
-                self.keypad = None;
                 self.digits.clear();
+                self.close_keypad();
                 return Some(PlayerEffect::OverlayShown);
             }
             _ => {
-                self.keypad = None;
+                self.layer = Layer::None;
                 return None;
             }
         };
-        self.keypad = Some(moved);
+        self.layer = Layer::Keypad(moved);
         Some(PlayerEffect::Changed)
     }
 
     /// A keypad key was clicked or activated. Nothing is committed by time: the user presses
     /// OK, as moving with a D-pad is slow.
     pub fn press_key(&mut self, key: usize) -> PlayerEffect {
-        if self.keypad.is_none() {
+        if self.keypad().is_none() {
             return PlayerEffect::None;
         }
-        self.keypad = Some(key.min(KEYPAD_OK));
+        self.layer = Layer::Keypad(key.min(KEYPAD_OK));
         match key {
             KEYPAD_ERASE => {
                 self.digits.pop();
             }
             KEYPAD_OK => {
-                self.keypad = None;
+                self.layer = Layer::None;
                 return self.commit_digits();
             }
             _ => {
@@ -330,32 +577,55 @@ impl Player {
 
     fn started(&mut self) -> PlayerEffect {
         self.status = Status::Loading;
-        self.overlay = true;
+        self.paused = false;
+        if self.muted {
+            self.say(PlayerNotice::Muted);
+        }
+        self.panel_visible = self.layer != Layer::SideList;
         self.digits.clear();
         self.not_found = None;
-        self.keypad = None;
+        if matches!(self.layer, Layer::Keypad(_)) {
+            self.layer = Layer::None;
+        }
         PlayerEffect::Play(self.channel())
     }
 
+    /// Back from the keypad to the button that opened it.
+    fn close_keypad(&mut self) {
+        let row = self.panel_rows()[1].clone();
+        let column = row
+            .iter()
+            .position(|&b| b == PanelButton::Keypad)
+            .unwrap_or(0);
+        self.layer = Layer::Panel { row: 1, column };
+    }
+
     pub fn show_overlay(&mut self) -> PlayerEffect {
-        self.overlay = true;
+        // The panel stays away while something else is over the video.
+        if self.layer == Layer::SideList {
+            return PlayerEffect::None;
+        }
+        self.panel_visible = true;
         PlayerEffect::OverlayShown
     }
 
     /// The overlay timer fired.
     pub fn hide_overlay(&mut self) -> PlayerEffect {
         // The keypad stays until the user confirms or closes it.
-        if !self.overlay || self.keypad.is_some() {
+        // A paused picture keeps its controls.
+        if !self.panel_visible || self.keypad().is_some() || self.paused {
             return PlayerEffect::None;
         }
-        self.overlay = false;
-        self.control = None;
+        self.panel_visible = false;
+        if matches!(self.layer, Layer::Panel { .. }) {
+            self.layer = Layer::None;
+        }
         self.not_found = None;
         PlayerEffect::Changed
     }
 
     pub fn toggle_overlay(&mut self) -> PlayerEffect {
-        if self.overlay {
+        if self.panel_visible {
             self.hide_overlay()
         } else {
             self.show_overlay()
@@ -368,7 +638,7 @@ impl Player {
         }
         self.digits.push(char::from(b'0' + digit));
         self.not_found = None;
-        self.overlay = true;
+        self.panel_visible = true;
         PlayerEffect::DigitTyped
     }
 
@@ -391,7 +661,23 @@ impl Player {
     /// No channel has that number: say so in the overlay.
     pub fn not_found_number(&mut self, number: u32) -> PlayerEffect {
         self.not_found = Some(number);
-        self.overlay = true;
+        self.panel_visible = true;
         PlayerEffect::OverlayShown
     }
+}
+
+/// The button of a row of `to` buttons horizontally closest to `column` of a row of `from`, both
+/// rows being centred.
+fn closest(column: usize, from: usize, to: usize) -> usize {
+    // Twice the distance from the centre of the row, to stay in integers.
+    let offset = 2 * column as i64 + 1 - from as i64;
+    let target = (offset + to as i64) / 2;
+    usize::try_from(target)
+        .unwrap_or(0)
+        .min(to.saturating_sub(1))
+}
+
+/// Rounded to the nearest second, for the notices.
+fn seconds(behind: Duration) -> u32 {
+    u32::try_from((behind.as_millis() + 500) / 1000).unwrap_or(u32::MAX)
 }

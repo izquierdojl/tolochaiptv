@@ -125,6 +125,8 @@ pub struct Browse {
     /// Compact layout only: the channels screen is showing.
     showing_channels: bool,
     moving: Option<Moving>,
+    /// The single column over the video is in use; holds the layout to go back to.
+    side: Option<bool>,
 }
 
 impl Browse {
@@ -157,6 +159,7 @@ impl Browse {
             compact,
             showing_channels: false,
             moving: None,
+            side: None,
         };
         browse.groups = browse.build_groups();
         browse
@@ -164,6 +167,7 @@ impl Browse {
 
     /// Replaces the snapshot (after a refresh), keeping the selected group when it still exists.
     pub fn set_snapshot(&mut self, snapshot: Arc<PlaylistSnapshot>) {
+        let focused = self.focused_target().map(|t| t.key);
         let current = self.current_group().map(|g| g.name.clone());
         let special = self
             .current_ref()
@@ -180,7 +184,68 @@ impl Browse {
                 })
             })
             .unwrap_or(0);
+        // The same channel keeps the focus wherever it moved to within the group.
+        if let Some(row) = focused.and_then(|key| self.row_of(&key)) {
+            self.channel = row;
+        }
         self.clamp_channel();
+    }
+
+    fn row_of(&self, key: &ChannelKey) -> Option<usize> {
+        match self.rows() {
+            Rows::Range(range) => range
+                .clone()
+                .position(|i| self.snapshot.channel(i).is_some_and(|c| &c.key == key)),
+            Rows::Entries(entries) => entries.iter().position(|e| &e.key == key),
+        }
+    }
+
+    /// The single column shown over the video (specification 003): folders or channels, without
+    /// top bar nor "Continuar". Opens on the current folder, focused on `channel`.
+    pub fn enter_side(&mut self, channel: u32) -> BrowseEffect {
+        if self.side.is_none() {
+            self.side = Some(self.compact);
+        }
+        self.compact = true;
+        self.resume = None;
+        self.moving = None;
+        self.showing_channels = false;
+        self.column = Column::Groups;
+        self.return_to(channel)
+    }
+
+    /// Back to the layout of the main view.
+    pub fn leave_side(&mut self) {
+        if let Some(compact) = self.side.take() {
+            self.moving = None;
+            self.set_compact(compact);
+            self.showing_channels = compact && self.column == Column::Channels;
+        }
+    }
+
+    pub fn side(&self) -> bool {
+        self.side.is_some()
+    }
+
+    /// Focuses `channel` in `folder`, the one it was chosen from, or wherever it now is.
+    pub fn return_to_in(&mut self, folder: GroupRef, channel: u32) -> BrowseEffect {
+        if let Some(position) = self.groups.iter().position(|&g| g == folder) {
+            self.set_group(position);
+        }
+        match self.return_to(channel) {
+            BrowseEffect::Changed => BrowseEffect::GroupChanged,
+            other => other,
+        }
+    }
+
+    /// Row of `channel` in the shown group.
+    pub fn row_of_channel(&self, channel: u32) -> Option<usize> {
+        match self.rows() {
+            Rows::Range(range) => range
+                .contains(&channel)
+                .then(|| (channel - range.start) as usize),
+            Rows::Entries(entries) => entries.iter().position(|e| e.channel == Some(channel)),
+        }
     }
 
     /// Sets the resolved favorites and history. Keeps the selected group and, inside a special
@@ -240,6 +305,11 @@ impl Browse {
     }
 
     pub fn set_compact(&mut self, compact: bool) {
+        // Over the video the list is a single column, whatever the window does.
+        if let Some(layout) = &mut self.side {
+            *layout = compact;
+            return;
+        }
         self.compact = compact;
         if !compact {
             self.showing_channels = false;
@@ -305,13 +375,7 @@ impl Browse {
     /// Back from the player (FR-018): focuses `channel` in the selected group if it is there,
     /// otherwise in its playlist group.
     pub fn return_to(&mut self, channel: u32) -> BrowseEffect {
-        let row = match self.rows() {
-            Rows::Range(range) => range
-                .contains(&channel)
-                .then(|| (channel - range.start) as usize),
-            Rows::Entries(entries) => entries.iter().position(|e| e.channel == Some(channel)),
-        };
-        match row {
+        match self.row_of_channel(channel) {
             Some(row) => {
                 self.channel = row;
                 self.column = Column::Channels;
@@ -667,6 +731,10 @@ impl Browse {
                 BrowseEffect::Changed
             }
             (Column::TopBar | Column::Resume, _) => BrowseEffect::None,
+            // Nothing is above the list over the video.
+            (Column::Groups, Direction::Up) if self.group == 0 && self.side.is_some() => {
+                BrowseEffect::None
+            }
             (Column::Groups, Direction::Up) if self.group == 0 => self.above_content(),
             (Column::Groups, Direction::Up) => self.set_group(self.group - 1),
             (Column::Groups, Direction::Down) => {
@@ -674,6 +742,19 @@ impl Browse {
             }
             (Column::Groups, Direction::Right | Direction::Next) if !self.compact => {
                 self.enter_channels()
+            }
+            (Column::Channels, Direction::Up) if self.side.is_some() && self.channel == 0 => {
+                BrowseEffect::None
+            }
+            (Column::Channels, Direction::Right | Direction::Next) if self.side.is_some() => {
+                BrowseEffect::None
+            }
+            (Column::Groups, Direction::Right | Direction::Next) if self.side.is_some() => {
+                self.activate_group();
+                BrowseEffect::Changed
+            }
+            (Column::Channels, Direction::Left | Direction::Previous) if self.side.is_some() => {
+                self.back()
             }
             (Column::Channels, Direction::Up) if self.channel == 0 => self.above_content(),
             (Column::Channels, Direction::Up) => {
