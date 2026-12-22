@@ -291,7 +291,8 @@ datos.
 
 - **FR-016**: El sistema DEBE listar las pistas de audio y de subtítulos de la transmisión con su idioma
   y nombre si se conocen y, si no, con un número de orden, y marcar la activa.
-- **FR-017**: Los usuarios DEBEN poder cambiar de pista sin que el canal se reinicie. La elección se
+- **FR-017**: Los usuarios DEBEN poder cambiar de pista sin que el canal se reinicie. Al cambiar de audio, la
+  reproducción vuelve al directo y el búfer empieza de nuevo; los subtítulos no lo alteran. La elección se
   mantiene en las reconexiones.
 - **FR-018**: Los subtítulos DEBEN estar desactivados en los canales sin una elección recordada.
 - **FR-029**: El sistema DEBE recordar por canal, entre sesiones, la pista de audio y los subtítulos
