@@ -11,6 +11,20 @@
 
 Nunca se fuerza una subida (`--force`) a `main` ni a `dev`.
 
+## Protección de `main`
+
+La regla `main` del repositorio (Settings → Rules) no tiene excepciones, tampoco para
+administradores:
+
+- Solo se cambia mediante pull request (sin aprobaciones obligatorias).
+- No admite subidas forzadas ni borrado.
+- Para fusionar tienen que pasar `Only from dev`, `Linux (fmt, clippy, tests, coverage)` y
+  `cargo-deny (licenses, advisories)`.
+
+`Only from dev` (`.github/workflows/main-guard.yml`) falla si la PR no viene de la rama `dev` de
+este repositorio. Una corrección urgente también pasa por `dev`. Si se cambia el nombre de uno de
+esos trabajos, hay que cambiarlo también en la regla.
+
 ## Qué versión toca
 
 El proyecto sigue [Versionado Semántico](https://semver.org/lang/es/). Mientras la versión
@@ -42,8 +56,9 @@ antes de abrir la PR hacia `main`.
 - Subir a `dev`: nada.
 - Pull request en borrador: nada (los trabajos aparecen como omitidos).
 - Pull request lista para revisión: todos los workflows, y de nuevo con cada subida mientras siga
-  lista. No se lanzan si la PR entera solo toca documentación (`**/*.md`, `docs/`, `specs/`,
-  `.specify/`, `.claude/` y `LICENSE`).
+  lista. Si la PR entera solo toca documentación (`**/*.md`, `docs/`, `specs/`, `.specify/`,
+  `.claude/` y `LICENSE`), solo se ejecuta la CI.
+- `Only from dev` se ejecuta en toda PR hacia `main`, también en borrador; tarda segundos.
 - Las versiones (etiqueta `v*`) y el fuzz semanal no dependen de lo anterior.
 
 Los fallos propios de Windows, la cobertura y `cargo-deny` solo se ven en la pull request.

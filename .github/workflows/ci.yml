@@ -2,16 +2,11 @@ name: CI
 
 # Day to day work goes to dev and runs nothing there (checks are run locally). main only receives
 # dev through a pull request, which is where every workflow runs, once it is not a draft.
+# No paths filter here: the ruleset of main requires the Linux and cargo-deny jobs, and a
+# required check that never reports would block the pull request for ever.
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
-    paths-ignore:
-      - "**/*.md"
-      - "docs/**"
-      - "specs/**"
-      - ".specify/**"
-      - ".claude/**"
-      - "LICENSE"
 
 # A newer push to the same branch or pull request makes the running one pointless.
 concurrency:
