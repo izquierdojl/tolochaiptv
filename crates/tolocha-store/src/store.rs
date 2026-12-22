@@ -7,8 +7,8 @@ use std::sync::Arc;
 use rusqlite::{OptionalExtension, Row, params};
 use tolocha_core::identity::ChannelKey;
 use tolocha_core::model::{
-    Favorite, HistoryEntry, Language, LoadError, LoadOutcome, PlaylistId, PlaylistName,
-    RefreshPolicy, Settings, StartupChannel, Timestamp,
+    CertificateProblem, Favorite, HistoryEntry, Language, LoadError, LoadOutcome, PlaylistId,
+    PlaylistName, RefreshPolicy, Settings, StartupChannel, Timestamp,
 };
 use tolocha_core::ports::{Clock, PlaylistDraft, Store, StoreError, StoredPlaylist, StoredSource};
 use tolocha_core::redact::{RedactedUrl, SecretUrl};
@@ -102,6 +102,7 @@ fn outcome_to_str(o: &LoadOutcome) -> String {
                 LoadError::Unreachable => "unreachable".to_owned(),
                 LoadError::Timeout => "timeout".to_owned(),
                 LoadError::HttpStatus(code) => format!("http:{code}"),
+                LoadError::Certificate(problem) => format!("cert:{}", certificate_name(*problem)),
                 LoadError::NotM3u {
                     looks_like_stream: true,
                 } => "notm3u:stream".to_owned(),
@@ -115,6 +116,25 @@ fn outcome_to_str(o: &LoadOutcome) -> String {
             format!("failed|{reason}|{}", at.0)
         }
     }
+}
+
+fn certificate_name(problem: CertificateProblem) -> &'static str {
+    match problem {
+        CertificateProblem::Expired => "expired",
+        CertificateProblem::UnknownIssuer => "issuer",
+        CertificateProblem::NameMismatch => "name",
+        CertificateProblem::Other => "other",
+    }
+}
+
+fn certificate_from_name(name: &str) -> Option<CertificateProblem> {
+    Some(match name {
+        "expired" => CertificateProblem::Expired,
+        "issuer" => CertificateProblem::UnknownIssuer,
+        "name" => CertificateProblem::NameMismatch,
+        "other" => CertificateProblem::Other,
+        _ => return None,
+    })
 }
 
 fn outcome_from_str(s: &str) -> Option<LoadOutcome> {
@@ -138,6 +158,9 @@ fn outcome_from_str(s: &str) -> Option<LoadOutcome> {
                 "empty" => LoadError::Empty,
                 "io" => LoadError::Io,
                 "cancelled" => LoadError::Cancelled,
+                other if other.starts_with("cert:") => {
+                    LoadError::Certificate(certificate_from_name(other.strip_prefix("cert:")?)?)
+                }
                 other => LoadError::HttpStatus(other.strip_prefix("http:")?.parse().ok()?),
             };
             Some(LoadOutcome::Failed {

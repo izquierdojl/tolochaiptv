@@ -1,0 +1,26 @@
+name: Main guard
+
+# main only receives dev. GitHub rules cannot restrict the source branch of a pull request, so
+# this check does it, and the ruleset of main requires it. No paths filter and no draft
+# condition: a required check that never reports would block the pull request for ever.
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review, edited]
+
+permissions: {}
+
+jobs:
+  only_from_dev:
+    name: Only from dev
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check the source branch
+        env:
+          HEAD_REF: ${{ github.head_ref }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+        run: |
+          if [ "$HEAD_REF" != dev ] || [ "$HEAD_REPO" != "$GITHUB_REPOSITORY" ]; then
+            echo "::error::main only accepts pull requests from the dev branch of $GITHUB_REPOSITORY"
+            exit 1
+          fi

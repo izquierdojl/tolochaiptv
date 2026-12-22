@@ -7,6 +7,44 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-22
+
+### Added
+
+- Android: las credenciales (usuario, contraseña o token de las listas) se guardan cifradas con una
+  clave del Android Keystore, en lugar de en un archivo privado.
+- Las credenciales que una versión anterior dejó en `secrets.json` pasan solas al almacén seguro del
+  sistema (Android, Linux y Windows) cuando este responde; el archivo se borra solo si todas se
+  han comprobado.
+- Mensajes específicos cuando el certificado HTTPS de un servidor no es válido (caducado, de otro
+  servidor, autofirmado o de una autoridad no reconocida); la aplicación no ofrece continuar.
+- Diagnóstico: `--mem` (memoria propia cada 5 s, en Linux y Android) y `--video-sync` (modo de
+  sincronización del vídeo; con `--fps` registra los contadores de temporización). Los nombres de
+  los campos de las líneas de medida son estables dentro de una versión menor.
+- `--display-fps` pasa a mpv la tasa de refresco de la pantalla para `--video-sync display-resample`;
+  en Android se lee del sistema.
+- Android: las opciones de diagnóstico se pasan con el extra `tolocha.args` del intent y los
+  resultados salen por `logcat` (etiqueta `TolochaIPTV`).
+- Android: el APK de lanzamiento se firma con la clave del proyecto (secretos de GitHub); sin la
+  clave, o en un pull request, se construye el de depuración. `versionCode` crece con la versión.
+- Guía para Android y Android TV (`docs/android.md`) y script que genera la batería de canales de
+  prueba (`scripts/make-battery.sh`).
+
+### Changed
+
+- Android: solo se admiten dispositivos de 64 bits (ARM de 64 bits y x86_64). ARM de 32 bits queda
+  descartado.
+- Los informes de `--bench-startup` y `--bench-zap` también se registran con el prefijo `bench`.
+- CI: las subidas a `dev` y los pull requests en borrador no ejecutan ningún workflow, y los pull
+  requests que solo tocan documentación tampoco.
+- CI: el fuzzing semanal dura 15 minutos en lugar de una hora.
+
+### Fixed
+
+- El botón «Añadir lista» de la gestión de listas abre el formulario aunque ya haya listas.
+- `fuzz.yml` tenía `workflow_dispatch` dentro del bloque `concurrency` y GitHub lo rechazaba en cada
+  push.
+
 ## [0.1.0] - 2026-12-21
 
 ### Added

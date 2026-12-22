@@ -15,6 +15,7 @@ bench = false
 [dependencies]
 blake3.workspace = true
 keyring-core.workspace = true
+log.workspace = true
 postcard.workspace = true
 rusqlite.workspace = true
 serde_json.workspace = true

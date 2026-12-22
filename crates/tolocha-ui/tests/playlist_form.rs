@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 
 use tolocha_core::library::AddError;
-use tolocha_core::model::{LoadError, PlaylistSource};
+use tolocha_core::model::{CertificateProblem, LoadError, PlaylistSource};
 use tolocha_ui::controllers::playlist_form::{FormError, FormState, PlaylistForm, SourceKind};
 use tolocha_ui::file_picker::{FilePicker, PickedFile};
 
@@ -203,5 +203,28 @@ mod navigation {
         assert!(!form.text_focused());
         assert_eq!(form.apply(Action::Back), FormEffect::CancelLoad);
         assert_eq!(form.apply(mv(Direction::Down)), FormEffect::None);
+    }
+}
+
+/// T025, FR-010: a refused certificate has its own error (not "could not be reached"), the
+/// form stays editable with what was typed, and nothing offers to go on.
+#[test]
+fn a_refused_certificate_is_its_own_error_and_keeps_the_input() {
+    for problem in [
+        CertificateProblem::Expired,
+        CertificateProblem::UnknownIssuer,
+        CertificateProblem::NameMismatch,
+        CertificateProblem::Other,
+    ] {
+        let mut form = filled_form();
+        form.submit().unwrap();
+        form.failed(&AddError::Load(LoadError::Certificate(problem)));
+        assert_eq!(form.error(), Some(FormError::Certificate(problem)));
+        assert_ne!(form.error(), Some(FormError::Unreachable));
+        assert_eq!(form.state(), FormState::Editing);
+        assert_eq!(
+            form.url(),
+            "https://user:secret@example.com/list.m3u?token=abc"
+        );
     }
 }

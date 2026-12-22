@@ -11,7 +11,7 @@ lugar de repetirlos.
 | Todo | Rust 1.100.1 (lo instala `rust-toolchain.toml`), `cargo-deny`, `cargo-llvm-cov` |
 | Linux | libmpv ≥ 0.38 con cabeceras (`libmpv-dev`/`mpv-libs-devel`), Mesa/EGL, `pkg-config` |
 | Fuzzing | toolchain nightly y `cargo-fuzz` |
-| Android | SDK y NDK r30, `cargo-ndk` 4.1, JDK 17, `rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android`; libmpv generado por `platform/android/scripts/build-libmpv.sh` |
+| Android | SDK y NDK r30, `cargo-ndk` 4.1, JDK 17, `rustup target add aarch64-linux-android x86_64-linux-android`; libmpv generado por `platform/android/scripts/build-libmpv.sh` |
 | Pruebas manuales | Equipo de referencia (mini-PC x86 de gama media y TV box Android de 2 GB), TV de 40" o más, mando D-pad, teclado y ratón |
 
 Listas de prueba: `crates/tolocha-core/tests/fixtures/` (sucias) y `huge_50k.m3u`, generada con

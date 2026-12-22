@@ -11,6 +11,8 @@ publish = false
 [dependencies]
 tolocha-core.workspace = true
 ureq.workspace = true
+# The errors that ureq reports for a certificate it refuses; the TLS provider is ureq's.
+rustls = { version = "0.23", default-features = false, features = ["std"] }
 
 # Linux and Windows verify TLS with the system roots; Android uses the bundled webpki roots
 # (research.md R-05).

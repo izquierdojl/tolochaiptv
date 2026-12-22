@@ -398,6 +398,8 @@ impl Clock for FakeClock {
 pub struct MemSecretStore {
     kind: SecretBackend,
     secrets: Mutex<HashMap<PlaylistId, SecretUrl>>,
+    /// `put` fails with [`SecretError::Unavailable`] (a keystore that stopped answering).
+    failing: bool,
 }
 
 impl MemSecretStore {
@@ -405,6 +407,15 @@ impl MemSecretStore {
         Self {
             kind,
             secrets: Mutex::default(),
+            failing: false,
+        }
+    }
+
+    /// A store that cannot save secrets.
+    pub fn failing(kind: SecretBackend) -> Self {
+        Self {
+            failing: true,
+            ..Self::new(kind)
         }
     }
 }
@@ -415,6 +426,9 @@ impl SecretStore for MemSecretStore {
     }
 
     fn put(&self, id: PlaylistId, url: &SecretUrl) -> Result<(), SecretError> {
+        if self.failing {
+            return Err(SecretError::Unavailable);
+        }
         lock(&self.secrets).insert(id, url.clone());
         Ok(())
     }

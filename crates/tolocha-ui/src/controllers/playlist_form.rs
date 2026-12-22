@@ -5,7 +5,8 @@
 
 use tolocha_core::library::{AddError, ManageError, NewPlaylist, PlaylistEdit, propose_name};
 use tolocha_core::model::{
-    LoadError, PlaylistId, PlaylistName, PlaylistNameError, PlaylistSource, RefreshPolicy,
+    CertificateProblem, LoadError, PlaylistId, PlaylistName, PlaylistNameError, PlaylistSource,
+    RefreshPolicy,
 };
 use tolocha_core::ports::{StoredPlaylist, StoredSource};
 use tolocha_core::redact::SecretUrl;
@@ -74,6 +75,8 @@ pub enum FormError {
     Empty,
     Unreadable,
     Storage,
+    /// The server's certificate was refused. There is no way to go on anyway (FR-010).
+    Certificate(CertificateProblem),
 }
 
 impl FormError {
@@ -82,6 +85,7 @@ impl FormError {
             LoadError::Unreachable => Self::Unreachable,
             LoadError::Timeout => Self::Timeout,
             LoadError::HttpStatus(code) => Self::HttpStatus(*code),
+            LoadError::Certificate(problem) => Self::Certificate(*problem),
             LoadError::NotM3u {
                 looks_like_stream: true,
             } => Self::LooksLikeStream,

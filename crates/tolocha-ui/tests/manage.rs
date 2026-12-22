@@ -92,6 +92,22 @@ fn row_actions() {
 }
 
 #[test]
+fn pointer_add_opens_the_form_wherever_the_focus_is() {
+    // On the active row, where the view opens.
+    let mut v = PlaylistsView::new(vec![row(1, false), row(2, true)]);
+    assert_eq!(v.select_add(), PlaylistsEffect::Add);
+    assert_eq!(v.focused(), PlaylistsFocus::Add);
+
+    // On a row button: it must not run that button.
+    let mut v = PlaylistsView::new(vec![row(1, true)]);
+    for _ in 0..4 {
+        v.apply(mv(Direction::Right));
+    }
+    assert_eq!(v.select_add(), PlaylistsEffect::Add);
+    assert_eq!(v.focused(), PlaylistsFocus::Add);
+}
+
+#[test]
 fn rows_update_keeps_focus_by_id() {
     let mut v = PlaylistsView::new(vec![row(1, false), row(2, true), row(3, false)]);
     v.set_rows(vec![row(2, true), row(3, false)]);

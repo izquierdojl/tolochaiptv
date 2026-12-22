@@ -6,6 +6,7 @@
 use std::io::{self, Read};
 use std::time::Duration;
 
+use tolocha_core::model::CertificateProblem;
 use tolocha_core::ports::{CancelToken, FetchError, FetchRequest, Fetcher};
 use ureq::Agent;
 
@@ -124,12 +125,45 @@ fn is_transient(err: &FetchError) -> bool {
     match err {
         FetchError::Unreachable | FetchError::Timeout => true,
         FetchError::HttpStatus(code) => matches!(code, 408 | 429 | 500..=599),
-        FetchError::Io | FetchError::Cancelled => false,
+        // A refused certificate does not get better by asking again.
+        FetchError::Io | FetchError::Cancelled | FetchError::Certificate(_) => false,
     }
+}
+
+/// Why `rustls` refused the certificate, if the error is about the certificate. Other TLS
+/// failures (an old protocol version, a closed handshake) are not.
+fn certificate_problem(err: &rustls::Error) -> Option<CertificateProblem> {
+    use rustls::CertificateError as C;
+    let rustls::Error::InvalidCertificate(why) = err else {
+        return None;
+    };
+    Some(match why {
+        C::Expired | C::ExpiredContext { .. } | C::NotValidYet | C::NotValidYetContext { .. } => {
+            CertificateProblem::Expired
+        }
+        C::UnknownIssuer => CertificateProblem::UnknownIssuer,
+        C::NotValidForName | C::NotValidForNameContext { .. } => CertificateProblem::NameMismatch,
+        // A self-signed certificate (the default of `openssl req -x509` is a CA one) is a CA
+        // presented as the server. The verifier only hands it over as an opaque error, so it is
+        // recognised by its name.
+        C::Other(_) if format!("{why:?}").contains("CaUsedAsEndEntity") => {
+            CertificateProblem::UnknownIssuer
+        }
+        _ => CertificateProblem::Other,
+    })
 }
 
 fn map_error(err: ureq::Error) -> FetchError {
     match err {
+        ureq::Error::Rustls(tls) => {
+            certificate_problem(&tls).map_or(FetchError::Unreachable, FetchError::Certificate)
+        }
+        // The handshake runs while reading or writing, so its failure may come inside an `Io`.
+        ureq::Error::Io(io) if io.get_ref().is_some_and(|e| e.is::<rustls::Error>()) => io
+            .get_ref()
+            .and_then(|e| e.downcast_ref::<rustls::Error>())
+            .and_then(certificate_problem)
+            .map_or(FetchError::Unreachable, FetchError::Certificate),
         ureq::Error::StatusCode(code) => FetchError::HttpStatus(code),
         ureq::Error::Timeout(_) => FetchError::Timeout,
         ureq::Error::HostNotFound | ureq::Error::ConnectionFailed => FetchError::Unreachable,
@@ -169,5 +203,110 @@ impl<R: Read> Read for CancellableReader<R> {
             return Err(io::Error::new(io::ErrorKind::Interrupted, "cancelled"));
         }
         self.inner.read(buf)
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+mod tests {
+    use rustls::CertificateError;
+
+    use super::*;
+
+    fn certificate(error: CertificateError) -> rustls::Error {
+        rustls::Error::InvalidCertificate(error)
+    }
+
+    /// How the failure of the handshake reaches us when it happens while reading or writing.
+    fn wrapped(error: rustls::Error) -> ureq::Error {
+        ureq::Error::Io(io::Error::new(io::ErrorKind::InvalidData, error))
+    }
+
+    #[test]
+    fn a_refused_certificate_says_why() {
+        let cases = [
+            (CertificateError::Expired, CertificateProblem::Expired),
+            (CertificateError::NotValidYet, CertificateProblem::Expired),
+            (
+                CertificateError::UnknownIssuer,
+                CertificateProblem::UnknownIssuer,
+            ),
+            (
+                CertificateError::NotValidForName,
+                CertificateProblem::NameMismatch,
+            ),
+            (CertificateError::BadSignature, CertificateProblem::Other),
+            (CertificateError::Revoked, CertificateProblem::Other),
+        ];
+        for (error, problem) in cases {
+            let direct = map_error(ureq::Error::Rustls(certificate(error.clone())));
+            assert_eq!(direct, FetchError::Certificate(problem), "{error:?}");
+            let inside_io = map_error(wrapped(certificate(error.clone())));
+            assert_eq!(
+                inside_io,
+                FetchError::Certificate(problem),
+                "{error:?} in io"
+            );
+        }
+    }
+
+    #[test]
+    fn a_certificate_authority_presented_as_the_server_is_a_self_signed_one() {
+        #[derive(Debug)]
+        struct CaUsedAsEndEntity;
+        impl std::fmt::Display for CaUsedAsEndEntity {
+            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str("a CA certificate was used as an end entity")
+            }
+        }
+        impl std::error::Error for CaUsedAsEndEntity {}
+        let other = |e: Box<dyn std::error::Error + Send + Sync>| {
+            certificate(CertificateError::Other(rustls::OtherError(e.into())))
+        };
+        assert_eq!(
+            map_error(ureq::Error::Rustls(other(Box::new(CaUsedAsEndEntity)))),
+            FetchError::Certificate(CertificateProblem::UnknownIssuer)
+        );
+        let unrelated = io::Error::other("something else");
+        assert_eq!(
+            map_error(ureq::Error::Rustls(other(Box::new(unrelated)))),
+            FetchError::Certificate(CertificateProblem::Other)
+        );
+    }
+
+    #[test]
+    fn other_tls_failures_are_not_certificate_problems() {
+        let alert = rustls::Error::AlertReceived(rustls::AlertDescription::ProtocolVersion);
+        assert_eq!(
+            map_error(ureq::Error::Rustls(alert.clone())),
+            FetchError::Unreachable
+        );
+        assert_eq!(map_error(wrapped(alert)), FetchError::Unreachable);
+        assert_eq!(
+            map_error(ureq::Error::Rustls(rustls::Error::HandshakeNotComplete)),
+            FetchError::Unreachable
+        );
+    }
+
+    #[test]
+    fn network_errors_keep_their_mapping() {
+        assert_eq!(
+            map_error(ureq::Error::HostNotFound),
+            FetchError::Unreachable
+        );
+        assert_eq!(
+            map_error(ureq::Error::StatusCode(404)),
+            FetchError::HttpStatus(404)
+        );
+        let reset = io::Error::from(io::ErrorKind::ConnectionReset);
+        assert_eq!(map_error(ureq::Error::Io(reset)), FetchError::Unreachable);
+        let other = io::Error::from(io::ErrorKind::InvalidData);
+        assert_eq!(map_error(ureq::Error::Io(other)), FetchError::Io);
+    }
+
+    #[test]
+    fn a_refused_certificate_is_never_retried() {
+        let certificate = FetchError::Certificate(CertificateProblem::UnknownIssuer);
+        assert!(!is_transient(&certificate));
     }
 }

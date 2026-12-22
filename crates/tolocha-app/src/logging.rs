@@ -20,6 +20,9 @@ struct Sink {
 }
 
 struct Logger {
+    /// On Android stderr goes nowhere: the lines also go to logcat.
+    #[cfg(target_os = "android")]
+    logcat: android_logger::AndroidLogger,
     level: LevelFilter,
     path: Option<PathBuf>,
     sink: Mutex<Sink>,
@@ -54,6 +57,8 @@ impl Log for Logger {
             record.args()
         );
         let _ = std::io::stderr().write_all(line.as_bytes());
+        #[cfg(target_os = "android")]
+        self.logcat.log(record);
         let mut sink = self.sink.lock().unwrap_or_else(PoisonError::into_inner);
         if sink.written + line.len() as u64 > MAX_LOG_BYTES {
             self.rotate(&mut sink);
@@ -93,6 +98,12 @@ pub fn init(dir: Option<&Path>, level: LevelFilter) {
         .and_then(|f| f.metadata().ok())
         .map_or(0, |m| m.len());
     let logger = Logger {
+        #[cfg(target_os = "android")]
+        logcat: android_logger::AndroidLogger::new(
+            android_logger::Config::default()
+                .with_tag("TolochaIPTV")
+                .with_max_level(level),
+        ),
         level,
         path,
         sink: Mutex::new(Sink { file, written }),

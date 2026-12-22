@@ -1,9 +1,22 @@
 name: Benchmarks
 
+# Heavy: only for what is about to reach main.
 on:
   pull_request:
-  push:
     branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths-ignore:
+      - "**/*.md"
+      - "docs/**"
+      - "specs/**"
+      - ".specify/**"
+      - ".claude/**"
+      - "LICENSE"
+
+# A newer push to the same branch or pull request makes the running one pointless.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -16,6 +29,8 @@ env:
 jobs:
   criterion:
     name: Criterion 10 % regression gate
+    # A draft pull request runs nothing; marking it ready for review starts the run.
+    if: github.event.pull_request.draft != true
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -41,6 +56,8 @@ jobs:
 
   startup:
     name: Start-up and idle memory (50k channels)
+    # A draft pull request runs nothing; marking it ready for review starts the run.
+    if: github.event.pull_request.draft != true
     runs-on: ubuntu-latest
     container: debian:trixie
     steps:

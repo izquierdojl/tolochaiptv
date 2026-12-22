@@ -5,7 +5,8 @@ use std::path::PathBuf;
 
 use tolocha_core::identity::ChannelKey;
 use tolocha_core::model::{
-    Favorite, LoadError, LoadOutcome, PlaylistId, PlaylistName, RefreshPolicy, Timestamp,
+    CertificateProblem, Favorite, LoadError, LoadOutcome, PlaylistId, PlaylistName, RefreshPolicy,
+    Timestamp,
 };
 use tolocha_core::ports::{PlaylistDraft, Store, StoreError, StoredSource};
 use tolocha_core::redact::{RedactedUrl, SecretUrl};
@@ -164,6 +165,10 @@ fn every_load_error_round_trips() {
         LoadError::Empty,
         LoadError::Io,
         LoadError::Cancelled,
+        LoadError::Certificate(CertificateProblem::Expired),
+        LoadError::Certificate(CertificateProblem::UnknownIssuer),
+        LoadError::Certificate(CertificateProblem::NameMismatch),
+        LoadError::Certificate(CertificateProblem::Other),
     ] {
         let outcome = LoadOutcome::Failed {
             reason,

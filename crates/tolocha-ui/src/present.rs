@@ -3,6 +3,7 @@
 use std::rc::Rc;
 
 use slint::{ComponentHandle, ModelRc, VecModel};
+use tolocha_core::model::CertificateProblem;
 
 use crate::controllers::browse::{Browse, Column, GroupRef};
 use crate::controllers::confirm::{Confirm, ConfirmKind};
@@ -77,6 +78,12 @@ fn form_error(error: Option<FormError>) -> (FormErrorKind, u16) {
         FormError::Empty => FormErrorKind::Empty,
         FormError::Unreadable => FormErrorKind::Unreadable,
         FormError::Storage => FormErrorKind::Storage,
+        FormError::Certificate(CertificateProblem::Expired) => FormErrorKind::CertExpired,
+        FormError::Certificate(CertificateProblem::UnknownIssuer) => {
+            FormErrorKind::CertUnknownIssuer
+        }
+        FormError::Certificate(CertificateProblem::NameMismatch) => FormErrorKind::CertNameMismatch,
+        FormError::Certificate(CertificateProblem::Other) => FormErrorKind::CertOther,
     };
     (kind, 0)
 }

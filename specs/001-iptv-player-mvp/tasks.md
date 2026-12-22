@@ -52,10 +52,10 @@ bloquean además la UI de reproducción (US2).
 
 ### Spikes (research.md, "Spikes obligatorios")
 
-- [ ] T011 Spike S-1: prototype mpv render API under a Slint window with a semi-transparent overlay (FemtoVG on Linux X11/Wayland; Skia GLES on Android), saving/restoring GL state around `render`; record results in `specs/001-iptv-player-mvp/research.md` (section Spikes) using a throwaway example `crates/tolocha-player/examples/spike_underlay.rs`
-- [ ] T012 [P] Spike S-2: measure `video-sync=display-resample` with `report_swap` and `display-fps-override` at 50/60 Hz for 30 min on Linux; record go/no-go in `specs/001-iptv-player-mvp/research.md`
-- [ ] T013 [P] Spike S-3: on the 2 GB Android TV box, check `hwdec-current` with `hwdec=mediacodec,mediacodec-copy` inside Slint's EGL context and memory at 1080p; record result in `specs/001-iptv-player-mvp/research.md`
-- [ ] T014 [P] Spike S-4: cross-compile `ureq`+rustls (aws-lc-rs, fallback ring) and `keyring-core`+`android-native-keyring-store` with cargo-ndk; APK imports a file via SAF, downloads an HTTPS list, stores a secret and checks whether focusing a Slint `TextInput` opens the system keyboard on Android TV; record result in `specs/001-iptv-player-mvp/research.md`
+- [X] T011 Spike S-1: prototype mpv render API under a Slint window with a semi-transparent overlay (FemtoVG on Linux X11/Wayland; Skia GLES on Android), saving/restoring GL state around `render`; record results in `specs/001-iptv-player-mvp/research.md` (section Spikes) validated on the application itself instead of a throwaway example (Linux X11/Wayland, Android emulator); 60 fps at 1080p and Android TV hardware moved to specification 002
+- (trasladada a la especificación 002) T012 [P] Spike S-2: measure `video-sync=display-resample` with `report_swap` and `display-fps-override` at 50/60 Hz for 30 min on Linux; record go/no-go in `specs/001-iptv-player-mvp/research.md`
+- (trasladada a la especificación 002) T013 [P] Spike S-3: on the 2 GB Android TV box, check `hwdec-current` with `hwdec=mediacodec,mediacodec-copy` inside Slint's EGL context and memory at 1080p; record result in `specs/001-iptv-player-mvp/research.md`
+- [X] T014 [P] Spike S-4: cross-compile `ureq`+rustls (aws-lc-rs, fallback ring) and `keyring-core`+`android-native-keyring-store` with cargo-ndk; APK imports a file via SAF, downloads an HTTPS list, stores a secret and checks whether focusing a Slint `TextInput` opens the system keyboard on Android TV; record result in `specs/001-iptv-player-mvp/research.md`. **Done**: cross-compilation, SAF import, HTTP download and system keyboard (emulator). **Moved to specification 002**: HTTPS download on Android and `keyring-core` + `android-native-keyring-store`
 
 ### Núcleo: tipos y puertos (TDD)
 
@@ -293,10 +293,10 @@ errores claros, volver sin perder la posición y logos en caché.
 - [X] T114 Add diagnostic mode `--bench-startup` (time to channel list visible, RSS at idle; JSON output) in `crates/tolocha-app/src/diagnostics.rs`, add a step to `.github/workflows/bench.yml` that runs it 10× under `xvfb-run` with the 50k fixture on base and PR and fails if the median exceeds the budgets (1 s, 180 MB private) or 110 % of base, and profile private memory to stay < 180 MB idle / < 250 MB 1080p (SC-002, SC-007; constitution I)
 - [X] T115 [P] Create Flatpak manifest `platform/linux/flatpak/io.github.izquierdojl.TolochaIPTV.yml` (freedesktop 25.08, `codecs-extra`, mpv/libplacebo/libass modules, `--device=dri`), `.desktop` and metainfo (research.md R-15)
 - [X] T116 [P] Create AppImage recipe `platform/linux/appimage/build.sh` bundling libmpv/FFmpeg and excluding GL/EGL/VA/NVIDIA libraries
-- [ ] T117 [P] Create release workflow `.github/workflows/release.yml` (AppImage, Flatpak bundle, APK/AAB for three ABIs, Windows zip best-effort, GPL source offer and license texts of mpv/FFmpeg)
+- [X] T117 [P] Create release workflow `.github/workflows/release.yml` (AppImage, Flatpak bundle, APK/AAB for three ABIs, Windows zip best-effort, GPL source offer and license texts of mpv/FFmpeg). **Done** with: AppImage, Flatpak, deb, rpm, msi and a debug APK for `arm64-v8a` and `x86_64`. **Moved to specification 002**: release signing (the AAB is out of scope: only the APK is published on GitHub). `armeabi-v7a` (32-bit) is dropped by decision of the user
 - [X] T118 [P] Write user documentation `README.md` (Spanish; install, usage, keyboard/remote shortcuts, privacy, license GPLv3) and `docs/uso.md`
 - [X] T119 Update `CHANGELOG.md` with the 0.1.0 entry and set workspace version `0.1.0` in `Cargo.toml`
-- [ ] T120 Run quickstart.md validation (sections 1–5) on Linux X11, Linux Wayland and the Android TV reference box; record results and the input parity matrix in `specs/001-iptv-player-mvp/validation.md`
+- (trasladada a la especificación 002) T120 Run quickstart.md validation (sections 1–5) on Linux X11, Linux Wayland and the Android TV reference box; record results and the input parity matrix in `specs/001-iptv-player-mvp/validation.md`
 
 ---
 
@@ -398,3 +398,15 @@ Task: "Define PlayerEngine and FakeEngine in crates/tolocha-player/src/lib.rs"
 - Commit por tarea o grupo lógico con Conventional Commits en inglés; cada PR referencia
   `specs/001-iptv-player-mvp/spec.md`.
 - Si un spike falla, se para y se actualizan research.md y plan.md antes de continuar con US2.
+
+## Trasladado a la especificación 002
+
+El MVP se cierra con la versión 0.1.0 (pre-release, 2026-12-21) implementada. Lo que exige
+hardware real o una clave de firma pasa a `specs/002-android-tv-hardening`: T012 (S-2), T013 (S-3),
+T120, la descarga HTTPS y el almacén de claves en Android, la firma de la versión (el AAB queda fuera). ARM de 32 bits se descarta.
+
+**Estado en la especificación 002** (2026-12-21): el almacén de claves de Android, la verificación de
+HTTPS (rechazo explícito de certificados no válidos) y la firma del APK de lanzamiento (parte de T014
+y T117) están hechos y verificados en el emulador. T012 (S-2) tiene ya el código para medirlo
+(`--video-sync`, `--display-fps`) y T013 (S-3) y T120 esperan las medidas en la caja y las cuatro
+plataformas; se siguen en `specs/002-android-tv-hardening/tasks.md`.

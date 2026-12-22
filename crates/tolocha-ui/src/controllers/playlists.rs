@@ -117,6 +117,12 @@ impl PlaylistsView {
         };
     }
 
+    /// Pointer: the "add playlist" button was clicked.
+    pub fn select_add(&mut self) -> PlaylistsEffect {
+        self.focused = PlaylistsFocus::Add;
+        self.activate()
+    }
+
     /// Pointer: a row was clicked.
     pub fn select_row(&mut self, row: usize) -> PlaylistsEffect {
         match self.rows.get(row) {

@@ -1,5 +1,5 @@
-//! Android. The app keeps everything in its private storage. The system keystore is not
-//! connected yet.
+//! Android. The app keeps everything in its private storage; credentials go to the Android
+//! Keystore (research.md R-21).
 
 use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
@@ -64,9 +64,16 @@ pub fn dirs() -> Dirs {
     }
 }
 
-/// Without it, credentials go to a file in the private storage of the app.
+/// Credentials in SharedPreferences, encrypted with a key that never leaves the Android
+/// Keystore. If it fails to start, they go to a file in the private storage of the app.
 pub fn keyring_store() -> Option<Arc<CredentialStore>> {
-    None
+    match android_native_keyring_store::Store::new() {
+        Ok(store) => Some(store),
+        Err(err) => {
+            log::warn!("the Android keystore is not available: {err}");
+            None
+        }
+    }
 }
 
 /// The document picker of Android (SAF), through `TolochaActivity.pickPlaylist`.
@@ -85,8 +92,11 @@ impl FilePicker for AndroidFilePicker {
     }
 }
 
-/// Blocks until the user picks a document or cancels. Must run off the UI thread.
-fn pick() -> jni::errors::Result<Option<PickedFile>> {
+/// Runs `f` with the running `TolochaActivity` on the current thread (attached to the JVM if it
+/// is not yet). `None` before [`init`].
+fn with_activity<T>(
+    f: impl FnOnce(&mut jni::Env<'_>, &JObject<'_>) -> jni::errors::Result<T>,
+) -> jni::errors::Result<Option<T>> {
     let Some(&activity) = ACTIVITY.get() else {
         return Ok(None);
     };
@@ -95,9 +105,16 @@ fn pick() -> jni::errors::Result<Option<PickedFile>> {
         // keeps it for the life of the process), so it is a valid object on every thread.
         #[allow(unsafe_code)]
         let activity = unsafe { JObject::from_raw(env, activity as jni::sys::jobject) };
+        f(env, &activity).map(Some)
+    })
+}
+
+/// Blocks until the user picks a document or cancels. Must run off the UI thread.
+fn pick() -> jni::errors::Result<Option<PickedFile>> {
+    Ok(with_activity(|env, activity| {
         let answer = env
             .call_method(
-                &activity,
+                activity,
                 jni_str!("pickPlaylist"),
                 jni_sig!(() -> JString),
                 &[],
@@ -108,7 +125,82 @@ fn pick() -> jni::errors::Result<Option<PickedFile>> {
         }
         let answer = env.cast_local::<JString>(answer)?.try_to_string(env)?;
         Ok(parse_answer(&answer))
-    })
+    })?
+    .flatten())
+}
+
+/// The refresh rate of the default display, from `WindowManager.getDefaultDisplay()`.
+pub fn display_refresh_rate() -> Option<f64> {
+    let read = with_activity(|env, activity| {
+        let windows = env
+            .call_method(
+                activity,
+                jni_str!("getWindowManager"),
+                jni_sig!(() -> android.view.WindowManager),
+                &[],
+            )?
+            .l()?;
+        let display = env
+            .call_method(
+                &windows,
+                jni_str!("getDefaultDisplay"),
+                jni_sig!(() -> android.view.Display),
+                &[],
+            )?
+            .l()?;
+        env.call_method(
+            &display,
+            jni_str!("getRefreshRate"),
+            jni_sig!(() -> float),
+            &[],
+        )?
+        .f()
+    });
+    match read {
+        Ok(rate) => rate.map(f64::from).filter(|r| *r > 0.0),
+        Err(err) => {
+            log::warn!("could not read the display rate: {err}");
+            None
+        }
+    }
+}
+
+/// The text of the `tolocha.args` extra of the intent that started the activity, with the
+/// diagnostic options (contracts/diagnostics.md): `adb shell am start … --es tolocha.args "--mem"`.
+pub fn intent_args() -> Option<String> {
+    let read = with_activity(|env, activity| {
+        let intent = env
+            .call_method(
+                activity,
+                jni_str!("getIntent"),
+                jni_sig!(() -> android.content.Intent),
+                &[],
+            )?
+            .l()?;
+        if intent.is_null() {
+            return Ok(None);
+        }
+        let key = env.new_string("tolocha.args")?;
+        let value = env
+            .call_method(
+                &intent,
+                jni_str!("getStringExtra"),
+                jni_sig!((JString) -> JString),
+                &[jni::JValue::Object(&key)],
+            )?
+            .l()?;
+        if value.is_null() {
+            return Ok(None);
+        }
+        Ok(Some(env.cast_local::<JString>(value)?.try_to_string(env)?))
+    });
+    match read {
+        Ok(text) => text.flatten(),
+        Err(err) => {
+            log::warn!("could not read the intent options: {err}");
+            None
+        }
+    }
 }
 
 /// `"<stored path>\t<original name>"`.
