@@ -36,6 +36,7 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
   descartado.
 - Los informes de `--bench-startup` y `--bench-zap` también se registran con el prefijo `bench`.
 - CI: los cambios que solo tocan documentación ya no lanzan los workflows.
+- CI: el fuzzing semanal dura 15 minutos en lugar de una hora.
 
 ### Fixed
 
