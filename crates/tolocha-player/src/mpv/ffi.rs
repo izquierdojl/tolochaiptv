@@ -45,6 +45,62 @@ pub(super) struct CacheState {
 }
 
 pub(super) fn cache_state(mpv: &Mpv) -> Option<CacheState> {
+    with_node(mpv, c"demuxer-cache-state", |node| {
+        // SAFETY: `node` is valid while this closure runs.
+        unsafe {
+            let ranges = list_of(node, c"seekable-ranges")
+                .iter()
+                .filter_map(|range| {
+                    Some((map_double(range, c"start")?, map_double(range, c"end")?))
+                })
+                .collect();
+            CacheState {
+                ranges,
+                eof: map_flag(node, c"eof"),
+                idle: map_flag(node, c"idle"),
+            }
+        }
+    })
+}
+
+/// An entry of `track-list`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(super) struct RawTrack {
+    pub id: i64,
+    /// `video`, `audio` or `sub`.
+    pub kind: String,
+    pub language: Option<String>,
+    pub title: Option<String>,
+    pub codec: Option<String>,
+    pub selected: bool,
+}
+
+pub(super) fn track_list(mpv: &Mpv) -> Option<Vec<RawTrack>> {
+    with_node(mpv, c"track-list", |node| {
+        if node.format != sys::mpv_format_MPV_FORMAT_NODE_ARRAY {
+            return Vec::new();
+        }
+        // SAFETY: an array node holds `list`; everything is valid while this closure runs.
+        unsafe {
+            items(node)
+                .iter()
+                .filter_map(|track| {
+                    Some(RawTrack {
+                        id: map_int(track, c"id")?,
+                        kind: map_string(track, c"type")?,
+                        language: map_string(track, c"lang"),
+                        title: map_string(track, c"title"),
+                        codec: map_string(track, c"codec"),
+                        selected: map_flag(track, c"selected"),
+                    })
+                })
+                .collect()
+        }
+    })
+}
+
+/// Reads a property as a node and hands it to `read`, which copies what it needs.
+fn with_node<T>(mpv: &Mpv, name: &CStr, read: impl FnOnce(&sys::mpv_node) -> T) -> Option<T> {
     let mut node = sys::mpv_node {
         u: sys::mpv_node__bindgen_ty_1 { int64: 0 },
         format: sys::mpv_format_MPV_FORMAT_NONE,
@@ -54,7 +110,7 @@ pub(super) fn cache_state(mpv: &Mpv) -> Option<CacheState> {
     let code = unsafe {
         sys::mpv_get_property(
             mpv.ctx.as_ptr(),
-            c"demuxer-cache-state".as_ptr(),
+            name.as_ptr(),
             sys::mpv_format_MPV_FORMAT_NODE,
             (&raw mut node).cast(),
         )
@@ -62,29 +118,10 @@ pub(super) fn cache_state(mpv: &Mpv) -> Option<CacheState> {
     if code < 0 {
         return None;
     }
-    // SAFETY: `node` was filled by the successful call above and is freed after being copied.
-    let state = unsafe {
-        let ranges = map_get(&node, c"seekable-ranges")
-            .filter(|n| n.format == sys::mpv_format_MPV_FORMAT_NODE_ARRAY)
-            .and_then(|n| n.u.list.as_ref())
-            .map(|list| {
-                (0..usize::try_from(list.num).unwrap_or(0))
-                    .filter_map(|i| {
-                        let range = &*list.values.add(i);
-                        Some((map_double(range, c"start")?, map_double(range, c"end")?))
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
-        CacheState {
-            ranges,
-            eof: map_flag(&node, c"eof"),
-            idle: map_flag(&node, c"idle"),
-        }
-    };
-    // SAFETY: frees, once, what mpv allocated for `node`; `state` borrows nothing from it.
+    let value = read(&node);
+    // SAFETY: frees, once, what mpv allocated for `node`; `value` borrows nothing from it.
     unsafe { sys::mpv_free_node_contents(&raw mut node) };
-    Some(state)
+    Some(value)
 }
 
 /// How long [`wait_event`] waits at most.
@@ -156,6 +193,49 @@ unsafe fn map_flag(node: &sys::mpv_node, key: &CStr) -> bool {
         // SAFETY: the format says which member of the union is set.
         value.format == sys::mpv_format_MPV_FORMAT_FLAG && unsafe { value.u.flag } != 0
     })
+}
+
+/// The entries of an array or map node.
+///
+/// # Safety
+/// `node` must be a valid array or map node filled by libmpv and not freed yet.
+unsafe fn items(node: &sys::mpv_node) -> &[sys::mpv_node] {
+    // SAFETY: the caller's guarantee: the node holds `list`, with `num` values.
+    unsafe {
+        match node.u.list.as_ref() {
+            Some(list) if list.num > 0 => {
+                std::slice::from_raw_parts(list.values, usize::try_from(list.num).unwrap_or(0))
+            }
+            _ => &[],
+        }
+    }
+}
+
+/// The entries of the array under `key`; empty when there is none.
+///
+/// # Safety
+/// As [`map_get`].
+unsafe fn list_of<'a>(node: &'a sys::mpv_node, key: &CStr) -> &'a [sys::mpv_node] {
+    // SAFETY: the caller's guarantee about `node`, and the format says it is an array.
+    unsafe {
+        match map_get(node, key) {
+            Some(value) if value.format == sys::mpv_format_MPV_FORMAT_NODE_ARRAY => items(value),
+            _ => &[],
+        }
+    }
+}
+
+/// # Safety
+/// As [`map_get`].
+unsafe fn map_string(node: &sys::mpv_node, key: &CStr) -> Option<String> {
+    // SAFETY: the caller's guarantee about `node`.
+    let value = unsafe { map_get(node, key) }?;
+    if value.format != sys::mpv_format_MPV_FORMAT_STRING {
+        return None;
+    }
+    // SAFETY: a string node holds a null-terminated string.
+    let text = unsafe { CStr::from_ptr(value.u.string) };
+    Some(text.to_string_lossy().into_owned())
 }
 
 /// The value under `key` when `node` is a map that has it.

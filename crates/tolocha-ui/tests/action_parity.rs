@@ -283,6 +283,9 @@ fn every_panel_button_is_reachable_with_a_dpad() {
                 PanelButton::Pause => assert_eq!(effect, PlayerEffect::TogglePause),
                 PanelButton::SeekForward => assert_eq!(effect, PlayerEffect::Seek(Seek::Forward)),
                 PanelButton::Mute => assert_eq!(effect, PlayerEffect::SetMuted(true)),
+                PanelButton::Audio | PanelButton::Subtitles => {
+                    assert_eq!(p.input_context(), C::TrackMenu);
+                }
                 PanelButton::Fullscreen => assert_eq!(effect, PlayerEffect::ToggleFullscreen),
             }
         }

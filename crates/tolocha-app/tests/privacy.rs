@@ -75,6 +75,7 @@ fn play_an_unreachable_stream() {
             protocol: tolocha_core::model::StreamProtocol::Http,
             user_agent: None,
             referrer: None,
+            tracks: tolocha_core::tracks::TrackChoice::default(),
         })
         .unwrap();
     loop {

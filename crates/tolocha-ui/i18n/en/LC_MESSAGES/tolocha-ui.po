@@ -633,3 +633,47 @@ msgstr "{} s behind live"
 msgctxt "PlayerView"
 msgid "Paused"
 msgstr "Paused"
+
+msgctxt "PanelRow"
+msgid "Audio"
+msgstr "Audio"
+
+msgctxt "PanelRow"
+msgid "Subtitles"
+msgstr "Subtitles"
+
+msgctxt "TrackMenu"
+msgid "Audio"
+msgstr "Audio"
+
+msgctxt "TrackMenu"
+msgid "Subtitles"
+msgstr "Subtitles"
+
+msgctxt "TrackMenu"
+msgid "Off"
+msgstr "Off"
+
+msgctxt "TrackMenu"
+msgid "Track {}"
+msgstr "Track {}"
+
+msgctxt "TrackMenu"
+msgid "Close"
+msgstr "Close"
+
+msgctxt "TrackMenu"
+msgid "This channel has no audio"
+msgstr "This channel has no audio"
+
+msgctxt "TrackMenu"
+msgid "There are no other audio tracks"
+msgstr "There are no other audio tracks"
+
+msgctxt "TrackMenu"
+msgid "This channel has no subtitles"
+msgstr "This channel has no subtitles"
+
+msgctxt "TrackMenu"
+msgid "Not available now"
+msgstr "Not available now"

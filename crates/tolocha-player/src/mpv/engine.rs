@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 use libmpv2::{Format, Mpv, mpv_end_file_reason, mpv_error};
 
 use tolocha_core::timeshift::Window;
+use tolocha_core::tracks::{Track, TrackKind};
 
 use super::ffi::{self, MpvEvent};
 use super::surface::MpvVideoSurface;
@@ -199,6 +200,17 @@ impl PlayerEngine for MpvEngine {
         if let Some(referrer) = &request.referrer {
             options.push(format!("referrer={}", escape(referrer)));
         }
+        // Per file, so that nothing picked on a channel reaches the next one (R-35).
+        let audio = request.tracks.audio.as_ref();
+        match audio.and_then(|a| a.language.as_deref()) {
+            Some(language) => options.push(format!("alang={}", escape(language))),
+            None => options.push("alang=".to_owned()),
+        }
+        match audio.filter(|a| a.language.is_none() && a.title.is_none()) {
+            Some(by_position) => options.push(format!("aid={}", by_position.ordinal)),
+            None => options.push("aid=auto".to_owned()),
+        }
+        options.push("sid=no".to_owned());
         let options = options.join(",");
         self.set_paused(false);
         self.shared.awaiting_frame.store(false, Ordering::SeqCst);
@@ -236,6 +248,25 @@ impl PlayerEngine for MpvEngine {
         }
     }
 
+    fn select_audio(&mut self, id: Option<i64>) {
+        let value = id.map_or_else(|| "auto".to_owned(), |id| id.to_string());
+        if let Err(err) = self.mpv.set_property("aid", value.as_str()) {
+            log::warn!("libmpv did not take the audio track: {err}");
+            return;
+        }
+        // Only the active track is kept: without this the change waits for the buffer (R-33).
+        if let Err(err) = self.mpv.command("drop-buffers", &[]) {
+            log::warn!("mpv drop-buffers failed: {err}");
+        }
+    }
+
+    fn select_subtitles(&mut self, id: Option<i64>) {
+        let value = id.map_or_else(|| "no".to_owned(), |id| id.to_string());
+        if let Err(err) = self.mpv.set_property("sid", value.as_str()) {
+            log::warn!("libmpv did not take the subtitle track: {err}");
+        }
+    }
+
     fn stop(&mut self) {
         self.shared.awaiting_frame.store(false, Ordering::SeqCst);
         if let Err(err) = self.mpv.command("stop", &[]) {
@@ -270,6 +301,8 @@ struct Tracker {
     published: Instant,
     /// `BufferFull` was sent for this pause.
     full_sent: bool,
+    /// The last list of tracks published for this file.
+    tracks: Vec<Track>,
 }
 
 impl Tracker {
@@ -281,6 +314,7 @@ impl Tracker {
             buffering: false,
             published: Instant::now(),
             full_sent: false,
+            tracks: Vec::new(),
         }
     }
 
@@ -297,6 +331,7 @@ impl Tracker {
             if self.published.elapsed() >= BUFFER_PERIOD {
                 self.published = Instant::now();
                 self.publish_buffer(client);
+                self.publish_tracks(client);
             }
         }
     }
@@ -307,6 +342,8 @@ impl Tracker {
             if self.current() {
                 self.first_frame_done = false;
                 self.buffering = false;
+                self.full_sent = false;
+                self.tracks.clear();
                 self.shared.emit(EngineEvent::Opening);
             }
             return;
@@ -406,12 +443,28 @@ impl Tracker {
         }
     }
 
+    /// Publishes the tracks when they or the selection change.
+    fn publish_tracks(&mut self, client: &Mpv) {
+        if !self.current() || !self.first_frame_done {
+            return;
+        }
+        let Some(raw) = ffi::track_list(client) else {
+            return;
+        };
+        let tracks = offered(raw);
+        if tracks != self.tracks {
+            self.tracks.clone_from(&tracks);
+            self.shared.emit(EngineEvent::Tracks(tracks));
+        }
+    }
+
     fn restarted(&mut self, client: &Mpv) {
         if self.first_frame_done {
             self.shared.emit(EngineEvent::Playing);
             return;
         }
         self.first_frame_done = true;
+        self.publish_tracks(client);
         let has_video = client.get_property::<String>("video-format").is_ok();
         if has_video && self.shared.surface_attached.load(Ordering::SeqCst) {
             // Measured on the render thread, after the frame is drawn (research.md R-04).
@@ -423,6 +476,32 @@ impl Tracker {
             self.shared.emit(EngineEvent::Playing);
         }
     }
+}
+
+/// The audio and subtitle tracks that can be shown, numbered within their kind. Teletext needs
+/// a library that is not packaged, so it is not offered (R-34).
+fn offered(raw: Vec<ffi::RawTrack>) -> Vec<Track> {
+    let (mut audio, mut subtitles) = (0, 0);
+    raw.into_iter()
+        .filter_map(|track| {
+            let (kind, count) = match track.kind.as_str() {
+                "audio" => (TrackKind::Audio, &mut audio),
+                "sub" if track.codec.as_deref() != Some("dvb_teletext") => {
+                    (TrackKind::Subtitle, &mut subtitles)
+                }
+                _ => return None,
+            };
+            *count += 1;
+            Some(Track {
+                id: track.id,
+                kind,
+                ordinal: *count,
+                language: track.language.filter(|l| !l.is_empty()),
+                title: track.title.filter(|t| !t.is_empty()),
+                selected: track.selected,
+            })
+        })
+        .collect()
 }
 
 #[allow(clippy::cast_possible_truncation)]
@@ -447,6 +526,27 @@ mod tests {
     use libmpv2::{Error, mpv_error};
 
     use super::*;
+
+    #[test]
+    fn teletext_and_video_are_not_offered() {
+        let raw = |id, kind: &str, codec: &str| ffi::RawTrack {
+            id,
+            kind: kind.to_owned(),
+            codec: Some(codec.to_owned()),
+            ..ffi::RawTrack::default()
+        };
+        let tracks = offered(vec![
+            raw(1, "video", "h264"),
+            raw(1, "sub", "dvb_teletext"),
+            raw(2, "sub", "dvb_subtitle"),
+            raw(1, "audio", "aac"),
+        ]);
+        let seen: Vec<_> = tracks.iter().map(|t| (t.kind, t.id, t.ordinal)).collect();
+        assert_eq!(
+            seen,
+            [(TrackKind::Subtitle, 2, 1), (TrackKind::Audio, 1, 1)]
+        );
+    }
 
     /// A stream the device cannot decode ends as a failure with a reason that the UI can tell the
     /// user, never as silence or a black screen.

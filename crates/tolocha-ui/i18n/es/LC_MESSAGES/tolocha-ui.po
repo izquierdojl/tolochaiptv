@@ -635,3 +635,47 @@ msgstr "A {} s del directo"
 msgctxt "PlayerView"
 msgid "Paused"
 msgstr "En pausa"
+
+msgctxt "PanelRow"
+msgid "Audio"
+msgstr "Audio"
+
+msgctxt "PanelRow"
+msgid "Subtitles"
+msgstr "Subtítulos"
+
+msgctxt "TrackMenu"
+msgid "Audio"
+msgstr "Audio"
+
+msgctxt "TrackMenu"
+msgid "Subtitles"
+msgstr "Subtítulos"
+
+msgctxt "TrackMenu"
+msgid "Off"
+msgstr "Desactivados"
+
+msgctxt "TrackMenu"
+msgid "Track {}"
+msgstr "Pista {}"
+
+msgctxt "TrackMenu"
+msgid "Close"
+msgstr "Cerrar"
+
+msgctxt "TrackMenu"
+msgid "This channel has no audio"
+msgstr "Este canal no tiene audio"
+
+msgctxt "TrackMenu"
+msgid "There are no other audio tracks"
+msgstr "No hay otras pistas de audio"
+
+msgctxt "TrackMenu"
+msgid "This channel has no subtitles"
+msgstr "Este canal no tiene subtítulos"
+
+msgctxt "TrackMenu"
+msgid "Not available now"
+msgstr "No disponible ahora"

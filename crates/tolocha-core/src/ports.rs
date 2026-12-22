@@ -15,6 +15,7 @@ use crate::model::{
 };
 use crate::redact::{RedactedUrl, SecretUrl};
 use crate::snapshot::PlaylistSnapshot;
+use crate::tracks::TrackChoice;
 
 /// Cooperative cancellation shared between the requester and a worker.
 #[derive(Debug, Clone, Default)]
@@ -171,6 +172,15 @@ pub trait Store: Send + Sync {
         id: PlaylistId,
         group_norm: &str,
         hidden: bool,
+    ) -> Result<(), StoreError>;
+
+    /// The tracks chosen for a channel; the default when nothing was.
+    fn track_choice(&self, id: PlaylistId, key: &ChannelKey) -> Result<TrackChoice, StoreError>;
+    fn set_track_choice(
+        &self,
+        id: PlaylistId,
+        key: &ChannelKey,
+        choice: &TrackChoice,
     ) -> Result<(), StoreError>;
 
     fn settings(&self) -> Result<Settings, StoreError>;

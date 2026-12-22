@@ -10,11 +10,13 @@ use std::time::Duration;
 
 use slint::{ComponentHandle, Timer};
 use tolocha_core::identity;
+use tolocha_core::model::PlaylistId;
 use tolocha_core::navigator::Navigator;
 use tolocha_core::playback::{
     Command, EngineError, EngineEvent, Headers, PauseOutcome, PlaybackEvent, Session,
 };
 use tolocha_core::snapshot::PlaylistSnapshot;
+use tolocha_core::tracks::{TrackChoice, TrackKind};
 use tolocha_player::{PlayerEngine, VideoSurface};
 use tolocha_ui::controllers::browse::{BrowseEffect, GroupRef};
 use tolocha_ui::controllers::player::{
@@ -100,6 +102,8 @@ pub(super) struct PlayerState {
     back_to_search: bool,
     /// The folder the channel was chosen from, where the list returns to (FR-026).
     folder: Option<GroupRef>,
+    /// Whose remembered tracks apply.
+    playlist: PlaylistId,
     /// The window was already full screen when the player opened.
     was_fullscreen: bool,
 }
@@ -172,6 +176,7 @@ impl Ui {
         };
         state.browse.set_resume(None);
         let folder = state.browse.current_ref();
+        let playlist = state.playlist;
         let zap = state.browse.zap_list();
         let snapshot = Arc::clone(state.browse.snapshot());
         let headers = self.playlist_headers();
@@ -186,6 +191,7 @@ impl Ui {
             headers,
             back_to_search,
             folder,
+            playlist,
             was_fullscreen,
         }));
         self.set_screen(Screen::Player);
@@ -278,7 +284,19 @@ impl Ui {
             return;
         };
         log::info!("playing channel #{channel}");
-        let commands = self.playback.session.play(c, &state.headers);
+        // What the user chose here the last time (FR-029).
+        let choice = self
+            .services
+            .store
+            .track_choice(state.playlist, &c.key)
+            .unwrap_or_else(|err| {
+                log::warn!("could not read the chosen tracks: {err}");
+                TrackChoice::default()
+            });
+        let commands = self
+            .playback
+            .session
+            .play_with_tracks(c, &state.headers, choice);
         self.run_commands(commands);
         self.session_changed();
         self.restart_overlay_timer();
@@ -304,7 +322,21 @@ impl Ui {
                     engine.seek_by(ms);
                     None
                 }
-                (Command::Pause(_) | Command::SeekBy(_), None) => None,
+                (Command::SelectAudio(id), Some(engine)) => {
+                    engine.select_audio(id);
+                    None
+                }
+                (Command::SelectSubtitles(id), Some(engine)) => {
+                    engine.select_subtitles(id);
+                    None
+                }
+                (
+                    Command::Pause(_)
+                    | Command::SeekBy(_)
+                    | Command::SelectAudio(_)
+                    | Command::SelectSubtitles(_),
+                    None,
+                ) => None,
             };
             if let Some(error) = failure {
                 let (more, _) = self.playback.session.on_event(EngineEvent::Failed(error));
@@ -330,6 +362,10 @@ impl Ui {
                 if *interlaced { " interlaced" } else { "" },
                 hwdec.as_deref().unwrap_or("no")
             );
+        }
+        if let EngineEvent::Tracks(tracks) = &event {
+            let tracks = tracks.clone();
+            self.player_do(|p| p.set_tracks(tracks));
         }
         // Twice a second and nothing on screen depends on it.
         let buffer_only = matches!(event, EngineEvent::Buffer(_));
@@ -556,6 +592,8 @@ impl Ui {
                     self.restart_overlay_timer();
                 }
             }
+            PlayerEffect::SelectAudio(id) => self.choose_track(TrackKind::Audio, Some(id)),
+            PlayerEffect::SelectSubtitles(id) => self.choose_track(TrackKind::Subtitle, id),
             PlayerEffect::SetMuted(muted) => {
                 self.playback.muted = muted;
                 if let Some(engine) = self.playback.engine.as_mut() {
@@ -606,6 +644,37 @@ impl Ui {
             PlayerEffect::Side(action) => self.side_list_do(action),
             PlayerEffect::Back(channel) => self.leave_player(channel),
         }
+    }
+
+    /// The user picked a track: it is used and remembered for the channel.
+    fn choose_track(&mut self, kind: TrackKind, id: Option<i64>) {
+        let View::Player(state) = &self.view else {
+            return;
+        };
+        let track = id.and_then(|id| {
+            state
+                .player
+                .tracks()
+                .iter()
+                .find(|t| t.kind == kind && t.id == id)
+        });
+        let commands = match (kind, track) {
+            (TrackKind::Audio, Some(track)) => self.playback.session.select_audio(track),
+            (TrackKind::Audio, None) => Vec::new(),
+            (TrackKind::Subtitle, track) => self.playback.session.select_subtitles(track),
+        };
+        if !commands.is_empty()
+            && let Some(channel) = state.snapshot.channel(state.player.channel())
+            && let Some(choice) = self.playback.session.choice()
+            && let Err(err) =
+                self.services
+                    .store
+                    .set_track_choice(state.playlist, &channel.key, choice)
+        {
+            log::warn!("could not remember the chosen track: {err}");
+        }
+        self.run_commands(commands);
+        self.present_player();
     }
 
     /// An action for the list over the video.
@@ -740,6 +809,10 @@ pub(super) fn connect(app: &AppWindow) {
         with_ui(|ui| ui.player_do(|p| p.press_key(usize::try_from(i).unwrap_or(0))));
     });
     bridge.on_pointer_moved(|| with_ui(|ui| ui.player_do(Player::show_overlay)));
+    bridge.on_menu_clicked(|i| {
+        with_ui(|ui| ui.player_do(|p| p.choose(usize::try_from(i).unwrap_or(0))));
+    });
+    bridge.on_close_menu(|| with_ui(|ui| ui.player_do(Player::close_menu)));
     bridge.on_close_side_list(|| with_ui(|ui| ui.player_do(Player::close_side_list)));
     bridge.on_clicked(|| with_ui(|ui| ui.player_do(Player::toggle_overlay)));
     bridge.on_double_clicked(|| with_ui(|ui| ui.toggle_fullscreen()));

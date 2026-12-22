@@ -16,6 +16,8 @@ fn apply(engine: &mut dyn PlayerEngine, commands: Vec<Command>) {
             Command::Stop => engine.stop(),
             Command::Pause(paused) => engine.set_paused(paused),
             Command::SeekBy(ms) => engine.seek_by(ms),
+            Command::SelectAudio(id) => engine.select_audio(id),
+            Command::SelectSubtitles(id) => engine.select_subtitles(id),
         }
     }
 }

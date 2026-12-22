@@ -4,13 +4,15 @@ import { Theme, FormFactor } from "../theme.slint";
 import { FocusButton } from "../components/focus_button.slint";
 import { PointerBridge } from "../components/pointer.slint";
 import { SidePanel } from "../components/side_panel.slint";
+import { TrackMenu } from "../components/track_menu.slint";
+import { TrackEntry, TrackMenuKind, TrackMessage } from "../components/track_types.slint";
 
 export enum PlayerStatus { loading, playing, reconnecting, failed }
 export enum FailKind { timeout, network, http, decode, unsupported, internal }
 // The buttons of the panel (contracts/input-actions.md, "Panel").
 export enum NoticeKind { none, behind, limit, unavailable, resumed }
 
-export enum PanelButton { back, previous, seek-back, pause, seek-forward, next, channels, mute, favorite, keypad, fullscreen }
+export enum PanelButton { back, previous, seek-back, pause, seek-forward, next, channels, audio, subtitles, mute, favorite, keypad, fullscreen }
 
 export global PlayerBridge {
     in property <string> channel-name;
@@ -47,6 +49,13 @@ export global PlayerBridge {
     in property <NoticeKind> notice: NoticeKind.none;
     in property <int> notice-seconds;
     callback close-side-list();
+    // The audio or subtitle menu.
+    in property <TrackMenuKind> menu: TrackMenuKind.none;
+    in property <[TrackEntry]> menu-entries;
+    in property <int> menu-focus;
+    in property <TrackMessage> menu-message: TrackMessage.none;
+    callback menu-clicked(entry: int);
+    callback close-menu();
     callback clicked();
     callback double-clicked();
     callback wheel(down: bool);
@@ -82,6 +91,8 @@ component PanelRow inherits Rectangle {
         if button == PanelButton.previous { return @tr("Previous channel"); }
         if button == PanelButton.next { return @tr("Next channel"); }
         if button == PanelButton.channels { return @tr("Channels"); }
+        if button == PanelButton.audio { return @tr("Audio"); }
+        if button == PanelButton.subtitles { return @tr("Subtitles"); }
         if button == PanelButton.seek-back { return "⏪ 5 s"; }
         if button == PanelButton.pause { return PlayerBridge.paused ? @tr("Resume") : @tr("Pause"); }
         if button == PanelButton.seek-forward { return "5 s ⏩"; }
@@ -346,6 +357,17 @@ export component PlayerView inherits Rectangle {
             color: Theme.foreground;
             font-size: Theme.font-channel;
         }
+    }
+
+    if PlayerBridge.menu != TrackMenuKind.none: TrackMenu {
+        width: min(parent.width - 4 * Theme.spacing, Theme.tv ? 640px : 380px);
+        height: min(parent.height - 4 * Theme.spacing, self.wanted-height);
+        kind: PlayerBridge.menu;
+        entries: PlayerBridge.menu-entries;
+        current: PlayerBridge.menu-focus;
+        message: PlayerBridge.menu-message;
+        chosen(entry) => { PlayerBridge.menu-clicked(entry); }
+        close => { PlayerBridge.close-menu(); }
     }
 
     // Above everything, so an error message never covers it.

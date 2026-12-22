@@ -13,6 +13,8 @@ pub enum Call {
     SetMuted(bool),
     SetPaused(bool),
     SeekBy(i64),
+    SelectAudio(Option<i64>),
+    SelectSubtitles(Option<i64>),
 }
 
 #[derive(Debug, Default)]
@@ -100,6 +102,14 @@ impl PlayerEngine for FakeEngine {
 
     fn seek_by(&mut self, milliseconds: i64) {
         self.lock().calls.push(Call::SeekBy(milliseconds));
+    }
+
+    fn select_audio(&mut self, id: Option<i64>) {
+        self.lock().calls.push(Call::SelectAudio(id));
+    }
+
+    fn select_subtitles(&mut self, id: Option<i64>) {
+        self.lock().calls.push(Call::SelectSubtitles(id));
     }
 
     fn events(&self) -> Receiver<EngineEvent> {

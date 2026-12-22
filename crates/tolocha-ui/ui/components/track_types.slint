@@ -1,0 +1,12 @@
+// What the track menu shows (specification 003).
+export enum TrackMenuKind { none, audio, subtitles }
+export enum TrackMessage { none, no-audio, single-audio, no-subtitles, unavailable }
+
+export struct TrackEntry {
+    // Language and title; empty when the stream says neither.
+    label: string,
+    ordinal: int,
+    // "No subtitles".
+    off: bool,
+    selected: bool,
+}

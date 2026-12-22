@@ -6,6 +6,8 @@ use std::time::Duration;
 
 use tolocha_core::playback::{FailReason, PauseOutcome, PlaybackState, Seek, SeekOutcome};
 
+use tolocha_core::tracks::{Track, TrackKind};
+
 use crate::input::{Action, Direction, InputContext};
 
 /// The overlay hides after this long without interaction (FR-017).
@@ -47,6 +49,8 @@ pub enum PanelButton {
     SeekForward,
     Next,
     Channels,
+    Audio,
+    Subtitles,
     Mute,
     Favorite,
     Keypad,
@@ -82,6 +86,33 @@ pub enum Layer {
     Keypad(usize),
     /// The channel list over the video.
     SideList,
+    /// The audio or subtitle menu, on this entry.
+    TrackMenu {
+        kind: TrackKind,
+        index: usize,
+    },
+}
+
+/// A choice of the track menu.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MenuEntry {
+    /// No subtitles.
+    Off { selected: bool },
+    Track {
+        id: i64,
+        ordinal: u32,
+        selected: bool,
+    },
+}
+
+/// What a track menu has to say besides its entries (FR-016, FR-019).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MenuMessage {
+    NoAudio,
+    SingleAudio,
+    NoSubtitles,
+    /// The channel is not playing yet, so its tracks are not known.
+    Unavailable,
 }
 
 /// The on-screen keypad, three columns: 1-9, then erase, 0 and OK.
@@ -118,6 +149,8 @@ pub enum PlayerEffect {
     Seek(Seek),
     /// Ask the session and tell [`Player::pause_changed`] what happened.
     TogglePause,
+    SelectAudio(i64),
+    SelectSubtitles(Option<i64>),
     OpenSideList,
     CloseSideList,
     /// The side list has the focus: this action is for it.
@@ -145,6 +178,8 @@ pub struct Player {
     new_notice: bool,
     fullscreen_button: bool,
     paused: bool,
+    /// The tracks of the channel on screen.
+    tracks: Vec<Track>,
 }
 
 impl Player {
@@ -164,6 +199,7 @@ impl Player {
             new_notice: false,
             fullscreen_button: true,
             paused: false,
+            tracks: Vec::new(),
         };
         player.set_zap(zap, channel);
         player
@@ -214,7 +250,14 @@ impl Player {
                 B::Next,
             ],
             {
-                let mut row = vec![B::Channels, B::Mute, B::Favorite, B::Keypad];
+                let mut row = vec![
+                    B::Channels,
+                    B::Audio,
+                    B::Subtitles,
+                    B::Mute,
+                    B::Favorite,
+                    B::Keypad,
+                ];
                 if self.fullscreen_button {
                     row.push(B::Fullscreen);
                 }
@@ -241,6 +284,7 @@ impl Player {
             Layer::None if !self.error_shown() => InputContext::Playback,
             Layer::None | Layer::Panel { .. } | Layer::Keypad(_) => InputContext::Panel,
             Layer::SideList => InputContext::SideList,
+            Layer::TrackMenu { .. } => InputContext::TrackMenu,
         }
     }
     /// An unsupported format cannot be retried, only skipped (FR-022a).
@@ -286,6 +330,11 @@ impl Player {
         {
             return effect;
         }
+        if let Layer::TrackMenu { kind, index } = self.layer
+            && let Some(effect) = self.apply_menu(kind, index, action)
+        {
+            return effect;
+        }
         if self.layer == Layer::SideList {
             match action {
                 Action::Activate | Action::Back if !self.digits.is_empty() => {}
@@ -300,6 +349,8 @@ impl Player {
         match action {
             Action::ToggleSideList => self.toggle_side_list(),
             Action::ToggleMute => self.toggle_mute(),
+            Action::OpenAudioMenu => self.toggle_menu(TrackKind::Audio),
+            Action::OpenSubtitleMenu => self.toggle_menu(TrackKind::Subtitle),
             Action::SeekBack => PlayerEffect::Seek(Seek::Back),
             Action::SeekForward => PlayerEffect::Seek(Seek::Forward),
             Action::TogglePause => PlayerEffect::TogglePause,
@@ -348,6 +399,143 @@ impl Player {
         }
         self.layer = Layer::None;
         PlayerEffect::CloseSideList
+    }
+
+    pub fn tracks(&self) -> &[Track] {
+        &self.tracks
+    }
+
+    pub fn set_tracks(&mut self, tracks: Vec<Track>) -> PlayerEffect {
+        self.tracks = tracks;
+        let last = self.menu_entries().len().saturating_sub(1);
+        if let Layer::TrackMenu { index, .. } = &mut self.layer {
+            *index = (*index).min(last);
+        }
+        PlayerEffect::Changed
+    }
+
+    /// The entries of the open menu; none when there is nothing to choose from.
+    pub fn menu_entries(&self) -> Vec<MenuEntry> {
+        let Layer::TrackMenu { kind, .. } = self.layer else {
+            return Vec::new();
+        };
+        self.entries(kind)
+    }
+
+    fn entries(&self, kind: TrackKind) -> Vec<MenuEntry> {
+        let tracks: Vec<MenuEntry> = self
+            .tracks
+            .iter()
+            .filter(|t| t.kind == kind)
+            .map(|t| MenuEntry::Track {
+                id: t.id,
+                ordinal: t.ordinal,
+                selected: t.selected,
+            })
+            .collect();
+        if kind == TrackKind::Audio || tracks.is_empty() {
+            return tracks;
+        }
+        let selected = !self.tracks.iter().any(|t| t.kind == kind && t.selected);
+        std::iter::once(MenuEntry::Off { selected })
+            .chain(tracks)
+            .collect()
+    }
+
+    pub fn menu_message(&self) -> Option<MenuMessage> {
+        let Layer::TrackMenu { kind, .. } = self.layer else {
+            return None;
+        };
+        let count = self.tracks.iter().filter(|t| t.kind == kind).count();
+        if self.tracks.is_empty() && self.status != Status::Playing {
+            return Some(MenuMessage::Unavailable);
+        }
+        match (kind, count) {
+            (TrackKind::Audio, 0) => Some(MenuMessage::NoAudio),
+            (TrackKind::Audio, 1) => Some(MenuMessage::SingleAudio),
+            (TrackKind::Subtitle, 0) => Some(MenuMessage::NoSubtitles),
+            _ => None,
+        }
+    }
+
+    /// Opens the menu of one kind of track, or closes it if it is the open one.
+    pub fn toggle_menu(&mut self, kind: TrackKind) -> PlayerEffect {
+        if matches!(self.layer, Layer::TrackMenu { kind: open, .. } if open == kind) {
+            return self.close_menu();
+        }
+        let over_list = self.layer == Layer::SideList;
+        let index = self
+            .entries(kind)
+            .iter()
+            .position(|e| {
+                matches!(
+                    e,
+                    MenuEntry::Off { selected: true } | MenuEntry::Track { selected: true, .. }
+                )
+            })
+            .unwrap_or(0);
+        self.layer = Layer::TrackMenu { kind, index };
+        self.panel_visible = false;
+        self.not_found = None;
+        if over_list {
+            PlayerEffect::CloseSideList
+        } else {
+            PlayerEffect::Changed
+        }
+    }
+
+    pub fn close_menu(&mut self) -> PlayerEffect {
+        if !matches!(self.layer, Layer::TrackMenu { .. }) {
+            return PlayerEffect::None;
+        }
+        self.layer = Layer::None;
+        PlayerEffect::Changed
+    }
+
+    /// An entry of the menu was clicked or activated.
+    pub fn choose(&mut self, entry: usize) -> PlayerEffect {
+        let Layer::TrackMenu { kind, .. } = self.layer else {
+            return PlayerEffect::None;
+        };
+        let Some(&chosen) = self.entries(kind).get(entry) else {
+            return PlayerEffect::None;
+        };
+        self.layer = Layer::None;
+        match (kind, chosen) {
+            // Changing the audio goes back to live, running (R-33).
+            (TrackKind::Audio, MenuEntry::Track { id, selected, .. }) => {
+                if selected {
+                    return PlayerEffect::Changed;
+                }
+                self.paused = false;
+                PlayerEffect::SelectAudio(id)
+            }
+            (_, MenuEntry::Track { id, .. }) => PlayerEffect::SelectSubtitles(Some(id)),
+            (_, MenuEntry::Off { .. }) => PlayerEffect::SelectSubtitles(None),
+        }
+    }
+
+    /// Actions while a track menu is open; `None` lets them act on the player as usual.
+    fn apply_menu(
+        &mut self,
+        kind: TrackKind,
+        index: usize,
+        action: Action,
+    ) -> Option<PlayerEffect> {
+        let last = self.entries(kind).len().saturating_sub(1);
+        let index = match action {
+            Action::MoveFocus(Direction::Up | Direction::Previous) => index.saturating_sub(1),
+            Action::MoveFocus(Direction::Down | Direction::Next) => (index + 1).min(last),
+            Action::Activate => return Some(self.choose(index)),
+            Action::Back => return Some(self.close_menu()),
+            Action::ChannelPrev | Action::ChannelNext => {
+                self.layer = Layer::None;
+                return None;
+            }
+            _ => return None,
+        };
+        self.layer = Layer::TrackMenu { kind, index };
+        Some(PlayerEffect::Changed)
     }
 
     pub fn paused(&self) -> bool {
@@ -496,6 +684,8 @@ impl Player {
             PanelButton::Pause => PlayerEffect::TogglePause,
             PanelButton::SeekForward => PlayerEffect::Seek(Seek::Forward),
             PanelButton::Mute => self.toggle_mute(),
+            PanelButton::Audio => self.toggle_menu(TrackKind::Audio),
+            PanelButton::Subtitles => self.toggle_menu(TrackKind::Subtitle),
             PanelButton::Fullscreen => PlayerEffect::ToggleFullscreen,
             PanelButton::Keypad => {
                 self.layer = Layer::Keypad(0);
@@ -578,6 +768,10 @@ impl Player {
     fn started(&mut self) -> PlayerEffect {
         self.status = Status::Loading;
         self.paused = false;
+        self.tracks.clear();
+        if matches!(self.layer, Layer::TrackMenu { .. }) {
+            self.layer = Layer::None;
+        }
         if self.muted {
             self.say(PlayerNotice::Muted);
         }
@@ -602,7 +796,7 @@ impl Player {
 
     pub fn show_overlay(&mut self) -> PlayerEffect {
         // The panel stays away while something else is over the video.
-        if self.layer == Layer::SideList {
+        if matches!(self.layer, Layer::SideList | Layer::TrackMenu { .. }) {
             return PlayerEffect::None;
         }
         self.panel_visible = true;
@@ -625,6 +819,9 @@ impl Player {
     }
 
     pub fn toggle_overlay(&mut self) -> PlayerEffect {
+        if matches!(self.layer, Layer::TrackMenu { .. }) {
+            return self.close_menu();
+        }
         if self.panel_visible {
             self.hide_overlay()
         } else {

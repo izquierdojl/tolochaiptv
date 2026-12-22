@@ -13,6 +13,7 @@ use tolocha_core::playback::{
 use tolocha_core::ports::Clock;
 use tolocha_core::testing::FakeClock;
 use tolocha_core::timeshift::Window;
+use tolocha_core::tracks::{SubtitleChoice, Track, TrackChoice, TrackKind};
 
 const LIST: &str = "#EXTM3U
 #EXTINF:-1,Uno
@@ -284,4 +285,114 @@ fn another_channel_and_a_reconnection_start_live_and_running() {
         PauseOutcome::Paused,
         "not paused before"
     );
+}
+
+// --- Tracks (specification 003, US4 and US5) ---
+
+fn track(id: i64, kind: TrackKind, ordinal: u32, language: &str, selected: bool) -> Track {
+    Track {
+        id,
+        kind,
+        ordinal,
+        language: Some(language.to_owned()),
+        title: None,
+        selected,
+    }
+}
+
+/// Spanish and English audio, one subtitle; `audio` is the id that sounds.
+fn tracks(audio: i64) -> Vec<Track> {
+    vec![
+        track(1, TrackKind::Audio, 1, "spa", audio == 1),
+        track(2, TrackKind::Audio, 2, "eng", audio == 2),
+        track(1, TrackKind::Subtitle, 1, "spa", false),
+    ]
+}
+
+fn english_and_subtitles() -> TrackChoice {
+    TrackChoice {
+        audio: Some(tracks(2)[1].reference()),
+        subtitles: Some(SubtitleChoice::Track(tracks(2)[2].reference())),
+    }
+}
+
+fn open_with(choice: TrackChoice) -> (Session, Arc<FakeClock>) {
+    let (mut s, clock) = session();
+    let cmds = s.play_with_tracks(&channels()[0], &Headers::default(), choice.clone());
+    let Command::Play(request) = &cmds[0] else {
+        panic!()
+    };
+    assert_eq!(request.tracks, choice, "the engine opens with it");
+    s.on_event(first_frame());
+    (s, clock)
+}
+
+#[test]
+fn the_remembered_tracks_are_applied_once_they_are_known() {
+    let (mut s, _clock) = open_with(english_and_subtitles());
+    let (cmds, _) = s.on_event(EngineEvent::Tracks(tracks(1)));
+    assert_eq!(
+        cmds,
+        [
+            Command::SelectAudio(Some(2)),
+            Command::SelectSubtitles(Some(1))
+        ]
+    );
+    assert_eq!(s.on_event(EngineEvent::Tracks(tracks(2))).0, []);
+    assert_eq!(
+        s.on_event(EngineEvent::Tracks(tracks(1))).0,
+        [],
+        "only once"
+    );
+}
+
+#[test]
+fn a_remembered_audio_that_is_gone_falls_back_to_the_default() {
+    let mut choice = english_and_subtitles();
+    choice.subtitles = Some(SubtitleChoice::Off);
+    let (mut s, _clock) = open_with(choice);
+    let french = vec![track(1, TrackKind::Audio, 1, "fra", false)];
+    assert_eq!(
+        s.on_event(EngineEvent::Tracks(french)).0,
+        [Command::SelectAudio(None)]
+    );
+}
+
+#[test]
+fn choosing_audio_returns_to_live_and_survives_a_reconnection() {
+    let (mut s, clock) = open_with(TrackChoice::default());
+    s.on_event(EngineEvent::Tracks(tracks(1)));
+    s.on_event(buffer(0, 40, 43));
+    s.seek(Seek::Back);
+    s.toggle_pause();
+    assert_eq!(
+        s.select_audio(&tracks(1)[1]),
+        [Command::SelectAudio(Some(2)), Command::Pause(false)]
+    );
+    assert_eq!(s.seek(Seek::Back).1, SeekOutcome::Limit(Duration::ZERO));
+    assert_eq!(
+        s.select_subtitles(Some(&tracks(1)[2])),
+        [Command::SelectSubtitles(Some(1))]
+    );
+    s.on_event(EngineEvent::StreamLost);
+    clock.advance(Duration::from_secs(1));
+    let cmds = s.tick();
+    let Command::Play(request) = &cmds[0] else {
+        panic!()
+    };
+    assert_eq!(request.tracks, english_and_subtitles());
+    assert_eq!(s.choice(), Some(&english_and_subtitles()));
+    s.on_event(first_frame());
+    assert_eq!(
+        s.on_event(EngineEvent::Tracks(tracks(2))).0,
+        [Command::SelectSubtitles(Some(1))],
+        "applied again after reconnecting"
+    );
+}
+
+#[test]
+fn subtitles_can_be_turned_off() {
+    let (mut s, _clock) = open_with(TrackChoice::default());
+    assert_eq!(s.select_subtitles(None), [Command::SelectSubtitles(None)]);
+    assert_eq!(s.choice().unwrap().subtitles, Some(SubtitleChoice::Off));
 }

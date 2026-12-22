@@ -150,19 +150,19 @@ comprobar que se recuerda.
 
 ### Tests for User Story 4 (escribir primero, deben fallar)
 
-- [ ] T036 [P] [US4] Write `crates/tolocha-core/tests/tracks.rs` covering `data-model.md` `Track.id`, `Track.kind`, `Track.ordinal`, `Track.language`, `Track.title`, `Track.selected`, `TrackChoice.audio`, `TrackChoice.subtitles`, `TrackRef.language`, `TrackRef.title`, `TrackRef.ordinal` and the three matching rules in order, with no match leaving the stored choice untouched
-- [ ] T037 [P] [US4] Write `crates/tolocha-store/tests/tracks.rs`: migration 0002 keeps existing data, `data-model.md` `track_choices.playlist_id`, `track_choices.key`, `track_choices.audio_lang`, `track_choices.audio_title`, `track_choices.audio_ordinal`, `track_choices.sub_mode`, `track_choices.sub_lang`, `track_choices.sub_title`, `track_choices.sub_ordinal` round-trip, cascade delete and survival of a playlist refresh (FR-030)
-- [ ] T038 [P] [US4] Add tests against a local multi-audio source in `crates/tolocha-player/tests/mpv_engine.rs`: `Tracks` event, remembered audio applied on open as per-file `loadfile` options that do not leak to the next channel, `select_audio` drops the buffer and returns to live without reopening
+- [X] T036 [P] [US4] Write `crates/tolocha-core/tests/tracks.rs` covering `data-model.md` `Track.id`, `Track.kind`, `Track.ordinal`, `Track.language`, `Track.title`, `Track.selected`, `TrackChoice.audio`, `TrackChoice.subtitles`, `TrackRef.language`, `TrackRef.title`, `TrackRef.ordinal` and the three matching rules in order, with no match leaving the stored choice untouched
+- [X] T037 [P] [US4] Write `crates/tolocha-store/tests/tracks.rs`: migration 0002 keeps existing data, `data-model.md` `track_choices.playlist_id`, `track_choices.key`, `track_choices.audio_lang`, `track_choices.audio_title`, `track_choices.audio_ordinal`, `track_choices.sub_mode`, `track_choices.sub_lang`, `track_choices.sub_title`, `track_choices.sub_ordinal` round-trip, cascade delete and survival of a playlist refresh (FR-030)
+- [X] T038 [P] [US4] Add tests against a local multi-audio source in `crates/tolocha-player/tests/mpv_engine.rs`: `Tracks` event, remembered audio applied on open as per-file `loadfile` options that do not leak to the next channel, `select_audio` drops the buffer and returns to live without reopening
 
 ### Implementation for User Story 4
 
-- [ ] T039 [US4] Implement `Track`, `TrackRef`, `TrackChoice` and the matching in `crates/tolocha-core/src/tracks.rs`, exported in `crates/tolocha-core/src/lib.rs` (depends on T036)
-- [ ] T040 [US4] Add `Store::track_choice` / `set_track_choice` in `crates/tolocha-core/src/ports.rs` and `crates/tolocha-core/src/testing.rs`, create `crates/tolocha-store/src/migrations/0002_track_choices.sql` and implement it in `crates/tolocha-store/src/db.rs` and `crates/tolocha-store/src/store.rs` (depends on T037, T039)
-- [ ] T041 [US4] Add `PlayRequest.tracks`, the `Tracks` event and the audio selection command to `crates/tolocha-core/src/playback.rs`: reconnections keep the current choice and an audio change resets the timeshift if present; cover it in `crates/tolocha-core/tests/playback.rs` (FR-017) (depends on T039)
-- [ ] T042 [US4] Add `select_audio` to `crates/tolocha-player/src/lib.rs` and `crates/tolocha-player/src/fake.rs`, and implement in `crates/tolocha-player/src/mpv/engine.rs` and `crates/tolocha-player/src/mpv/ffi.rs` the `track-list` reading, `alang`/`aid` per file, `aid` + `drop-buffers` and `aid=auto` fallback (R-33, R-35) (depends on T038, T041)
-- [ ] T043 [US4] Add tests in `crates/tolocha-ui/tests/player.rs` and implement `Player.layer` = `TrackMenu` (audio) in `crates/tolocha-ui/src/controllers/player.rs`: `A` toggles, the menu updates when tracks change, Channel± closes it and zaps, messages for a single track and for "Este canal no tiene audio" (FR-016, FR-019) (depends on T041)
-- [ ] T044 [US4] Create `crates/tolocha-ui/ui/components/track_menu.slint`, place it in `crates/tolocha-ui/ui/views/player.slint`, add the audio button to row 2 and the names (language, title or ordinal) in `crates/tolocha-ui/src/present.rs` and `crates/tolocha-ui/ui/app.slint` (depends on T043)
-- [ ] T045 [US4] In `crates/tolocha-app/src/app/player.rs` read the choice before playing, check it when `Tracks` arrives and save it only when the user picks in the menu (R-35, FR-029) (depends on T040, T042, T044)
+- [X] T039 [US4] Implement `Track`, `TrackRef`, `TrackChoice` and the matching in `crates/tolocha-core/src/tracks.rs`, exported in `crates/tolocha-core/src/lib.rs` (depends on T036)
+- [X] T040 [US4] Add `Store::track_choice` / `set_track_choice` in `crates/tolocha-core/src/ports.rs` and `crates/tolocha-core/src/testing.rs`, create `crates/tolocha-store/src/migrations/0002_track_choices.sql` and implement it in `crates/tolocha-store/src/db.rs` and `crates/tolocha-store/src/store.rs` (depends on T037, T039)
+- [X] T041 [US4] Add `PlayRequest.tracks`, the `Tracks` event and the audio selection command to `crates/tolocha-core/src/playback.rs`: reconnections keep the current choice and an audio change resets the timeshift if present; cover it in `crates/tolocha-core/tests/playback.rs` (FR-017) (depends on T039)
+- [X] T042 [US4] Add `select_audio` to `crates/tolocha-player/src/lib.rs` and `crates/tolocha-player/src/fake.rs`, and implement in `crates/tolocha-player/src/mpv/engine.rs` and `crates/tolocha-player/src/mpv/ffi.rs` the `track-list` reading, `alang`/`aid` per file, `aid` + `drop-buffers` and `aid=auto` fallback (R-33, R-35) (depends on T038, T041)
+- [X] T043 [US4] Add tests in `crates/tolocha-ui/tests/player.rs` and implement `Player.layer` = `TrackMenu` (audio) in `crates/tolocha-ui/src/controllers/player.rs`: `A` toggles, the menu updates when tracks change, Channel± closes it and zaps, messages for a single track and for "Este canal no tiene audio" (FR-016, FR-019) (depends on T041)
+- [X] T044 [US4] Create `crates/tolocha-ui/ui/components/track_menu.slint`, place it in `crates/tolocha-ui/ui/views/player.slint`, add the audio button to row 2 and the names (language, title or ordinal) in `crates/tolocha-ui/src/present.rs` and `crates/tolocha-ui/ui/app.slint` (depends on T043)
+- [X] T045 [US4] In `crates/tolocha-app/src/app/player.rs` read the choice before playing, check it when `Tracks` arrives and save it only when the user picks in the menu (R-35, FR-029) (depends on T040, T042, T044)
 
 **Checkpoint**: US4 funciona y la elección sobrevive al reinicio.
 
@@ -177,14 +177,14 @@ almacén).
 
 ### Tests for User Story 5 (escribir primero, deben fallar)
 
-- [ ] T046 [P] [US5] Add tests in `crates/tolocha-player/tests/mpv_engine.rs`: `sid=no` by default on every channel, `select_subtitles` with and without id, buffer kept, teletext and other undecodable tracks not reported (R-34)
-- [ ] T047 [P] [US5] Add tests in `crates/tolocha-ui/tests/player.rs`: `S` toggles the menu with "Desactivados" first, active one marked, "Este canal no tiene subtítulos", remembered `TrackChoice.subtitles` (`data-model.md`) applied, including off
+- [X] T046 [P] [US5] Add tests in `crates/tolocha-player/tests/mpv_engine.rs`: `sid=no` by default on every channel, `select_subtitles` with and without id, buffer kept, teletext and other undecodable tracks not reported (R-34)
+- [X] T047 [P] [US5] Add tests in `crates/tolocha-ui/tests/player.rs`: `S` toggles the menu with "Desactivados" first, active one marked, "Este canal no tiene subtítulos", remembered `TrackChoice.subtitles` (`data-model.md`) applied, including off
 
 ### Implementation for User Story 5
 
-- [ ] T048 [US5] Add the subtitle selection command to `crates/tolocha-core/src/playback.rs` and `select_subtitles` to `crates/tolocha-player/src/lib.rs`, `crates/tolocha-player/src/fake.rs` and `crates/tolocha-player/src/mpv/engine.rs`, filtering undecodable formats (depends on T046)
-- [ ] T049 [US5] Implement the subtitle variant of the menu in `crates/tolocha-ui/src/controllers/player.rs`, its button in `crates/tolocha-ui/ui/views/player.slint` and its texts in `crates/tolocha-ui/src/present.rs` (depends on T047)
-- [ ] T050 [US5] Apply the remembered choice when `Tracks` arrives and save it on selection in `crates/tolocha-app/src/app/player.rs` (depends on T048, T049)
+- [X] T048 [US5] Add the subtitle selection command to `crates/tolocha-core/src/playback.rs` and `select_subtitles` to `crates/tolocha-player/src/lib.rs`, `crates/tolocha-player/src/fake.rs` and `crates/tolocha-player/src/mpv/engine.rs`, filtering undecodable formats (depends on T046)
+- [X] T049 [US5] Implement the subtitle variant of the menu in `crates/tolocha-ui/src/controllers/player.rs`, its button in `crates/tolocha-ui/ui/views/player.slint` and its texts in `crates/tolocha-ui/src/present.rs` (depends on T047)
+- [X] T050 [US5] Apply the remembered choice when `Tracks` arrives and save it on selection in `crates/tolocha-app/src/app/player.rs` (depends on T048, T049)
 - [ ] T051 [US5] Check DVB subtitles over MPEG-TS on Linux and text-subtitle fonts on the Android emulator; if libass finds no fonts, generate a `fonts.conf` pointing at the system font folder (never `sub-fonts-dir`) in `crates/tolocha-app/src/platform/android.rs`, and record both results in `specs/003-player-controls/validation.md` (R-34) (depends on T050)
 
 **Checkpoint**: US4 y US5 completas.

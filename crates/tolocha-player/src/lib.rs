@@ -25,6 +25,10 @@ pub trait PlayerEngine: Send {
     /// A relative jump within the buffer. The caller has already limited it: the engine does
     /// nothing with a jump beyond what it keeps.
     fn seek_by(&mut self, milliseconds: i64);
+    /// Changes the audio track (`None`: the default one) and drops what was buffered.
+    fn select_audio(&mut self, id: Option<i64>);
+    /// Shows a subtitle track, or none.
+    fn select_subtitles(&mut self, id: Option<i64>);
     /// Channel where the engine publishes its events; consumed outside the UI thread.
     fn events(&self) -> Receiver<EngineEvent>;
 }

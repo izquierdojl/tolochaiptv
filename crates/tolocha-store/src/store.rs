@@ -13,6 +13,7 @@ use tolocha_core::model::{
 use tolocha_core::ports::{Clock, PlaylistDraft, Store, StoreError, StoredPlaylist, StoredSource};
 use tolocha_core::redact::{RedactedUrl, SecretUrl};
 use tolocha_core::snapshot::PlaylistSnapshot;
+use tolocha_core::tracks::{SubtitleChoice, TrackChoice, TrackRef};
 
 use crate::db::{Db, DbError};
 use crate::logos::FsLogoCache;
@@ -456,6 +457,74 @@ impl Store for SqliteStore {
                 )?;
             }
             tx.commit()
+        })
+    }
+
+    fn track_choice(&self, id: PlaylistId, key: &ChannelKey) -> Result<TrackChoice, StoreError> {
+        let key = key.to_string();
+        self.call(move |c| {
+            c.query_row(
+                "SELECT audio_lang, audio_title, audio_ordinal, sub_mode, sub_lang, sub_title, \
+                 sub_ordinal FROM track_choices WHERE playlist_id = ?1 AND key = ?2",
+                params![id.0, key],
+                |r| {
+                    let audio = r.get::<_, Option<u32>>(2)?;
+                    let audio = match audio {
+                        Some(ordinal) => Some(TrackRef {
+                            language: r.get(0)?,
+                            title: r.get(1)?,
+                            ordinal,
+                        }),
+                        None => None,
+                    };
+                    let subtitles = match r.get::<_, Option<String>>(3)?.as_deref() {
+                        Some("off") => Some(SubtitleChoice::Off),
+                        Some("track") => Some(SubtitleChoice::Track(TrackRef {
+                            language: r.get(4)?,
+                            title: r.get(5)?,
+                            ordinal: r.get::<_, Option<u32>>(6)?.unwrap_or(1),
+                        })),
+                        _ => None,
+                    };
+                    Ok(TrackChoice { audio, subtitles })
+                },
+            )
+            .optional()
+        })
+        .map(Option::unwrap_or_default)
+    }
+
+    fn set_track_choice(
+        &self,
+        id: PlaylistId,
+        key: &ChannelKey,
+        choice: &TrackChoice,
+    ) -> Result<(), StoreError> {
+        let (key, choice) = (key.to_string(), choice.clone());
+        self.call(move |c| {
+            let audio = choice.audio.as_ref();
+            let (mode, sub) = match &choice.subtitles {
+                None => (None, None),
+                Some(SubtitleChoice::Off) => (Some("off"), None),
+                Some(SubtitleChoice::Track(track)) => (Some("track"), Some(track)),
+            };
+            c.execute(
+                "INSERT OR REPLACE INTO track_choices (playlist_id, key, audio_lang, audio_title, \
+                 audio_ordinal, sub_mode, sub_lang, sub_title, sub_ordinal) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+                params![
+                    id.0,
+                    key,
+                    audio.and_then(|a| a.language.as_deref()),
+                    audio.and_then(|a| a.title.as_deref()),
+                    audio.map(|a| a.ordinal),
+                    mode,
+                    sub.and_then(|s| s.language.as_deref()),
+                    sub.and_then(|s| s.title.as_deref()),
+                    sub.map(|s| s.ordinal),
+                ],
+            )
+            .map(|_| ())
         })
     }
 

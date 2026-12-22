@@ -1,0 +1,89 @@
+// The audio or subtitle menu over the video (specification 003, US4 and US5).
+import { ListView } from "std-widgets.slint";
+import { Theme } from "../theme.slint";
+import { TrackEntry, TrackMenuKind, TrackMessage } from "track_types.slint";
+import { FocusRow } from "focus_row.slint";
+import { FocusButton } from "focus_button.slint";
+
+export component TrackMenu inherits Rectangle {
+    in property <TrackMenuKind> kind;
+    in property <[TrackEntry]> entries;
+    in property <int> current;
+    in property <TrackMessage> message;
+    callback chosen(entry: int);
+    callback close();
+
+    property <length> row-height: max(Theme.row-height, Theme.touch-min);
+
+    out property <length> wanted-height: layout.preferred-height;
+    background: Theme.overlay;
+    border-radius: Theme.radius-card;
+
+    TouchArea {
+        scroll-event(event) => { accept }
+    }
+
+    layout := VerticalLayout {
+        padding: Theme.spacing;
+        spacing: Theme.spacing;
+
+        HorizontalLayout {
+            spacing: Theme.spacing;
+            Text {
+                horizontal-stretch: 1;
+                text: root.kind == TrackMenuKind.audio ? @tr("Audio") : @tr("Subtitles");
+                color: Theme.foreground;
+                font-size: Theme.font-channel;
+                font-weight: Theme.weight-strong;
+                vertical-alignment: center;
+            }
+            FocusButton {
+                text: "✕";
+                accessible-label: @tr("Close");
+                clicked => { root.close(); }
+            }
+        }
+
+        if root.message != TrackMessage.none: Text {
+            text: root.message == TrackMessage.no-audio ? @tr("This channel has no audio")
+                : root.message == TrackMessage.single-audio ? @tr("There are no other audio tracks")
+                : root.message == TrackMessage.no-subtitles ? @tr("This channel has no subtitles")
+                : @tr("Not available now");
+            color: Theme.muted;
+            font-size: Theme.font-secondary;
+            wrap: word-wrap;
+        }
+
+        if root.entries.length > 0: ListView {
+            vertical-stretch: 1;
+            min-height: root.row-height;
+            preferred-height: root.entries.length * root.row-height;
+            property <int> focused: root.current;
+            init => { self.ensure-row-visible(self.focused, ScrollBehavior.instant); }
+            changed focused => { self.ensure-row-visible(self.focused, ScrollBehavior.instant); }
+            for entry[i] in root.entries: FocusRow {
+                focused: i == root.current;
+                selected: entry.selected;
+                clicked => { root.chosen(i); }
+                accessible-role: AccessibleRole.button;
+                accessible-label: name.text;
+                accessible-action-default => { root.chosen(i); }
+                HorizontalLayout {
+                    padding-left: 1.5 * Theme.spacing;
+                    padding-right: 1.5 * Theme.spacing;
+                    spacing: Theme.spacing;
+                    name := Text {
+                        horizontal-stretch: 1;
+                        text: (entry.selected ? "● " : "○ ")
+                            + (entry.off ? @tr("Off") : entry.label != "" ? entry.label : @tr("Track {}", entry.ordinal));
+                        color: Theme.foreground;
+                        font-size: Theme.font-channel;
+                        font-weight: entry.selected ? Theme.weight-strong : Theme.weight-regular;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                }
+            }
+        }
+    }
+}

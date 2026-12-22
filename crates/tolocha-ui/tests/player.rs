@@ -3,8 +3,10 @@
 use std::time::Duration;
 
 use tolocha_core::playback::{FailReason, PauseOutcome, Seek, SeekOutcome};
+use tolocha_core::tracks::{Track, TrackKind};
 use tolocha_ui::controllers::player::{
-    ErrorButton, Layer, PanelButton, Player, PlayerEffect, PlayerNotice, Status,
+    ErrorButton, Layer, MenuEntry, MenuMessage, PanelButton, Player, PlayerEffect, PlayerNotice,
+    Status,
 };
 use tolocha_ui::input::{Action, Direction, InputContext};
 
@@ -514,4 +516,141 @@ fn the_panel_takes_the_focus_on_pause() {
     p.apply(Action::ShowOverlay);
     let (row, column) = p.panel_focus().unwrap();
     assert_eq!(p.panel_rows()[row][column], PanelButton::Pause);
+}
+
+// --- Track menus (specification 003, US4 and US5) ---
+
+fn track(id: i64, kind: TrackKind, selected: bool) -> Track {
+    Track {
+        id,
+        kind,
+        ordinal: u32::try_from(id).unwrap(),
+        language: None,
+        title: None,
+        selected,
+    }
+}
+
+fn with_tracks() -> Player {
+    let mut p = playing();
+    p.set_tracks(vec![
+        track(1, TrackKind::Audio, false),
+        track(2, TrackKind::Audio, true),
+        track(1, TrackKind::Subtitle, false),
+        track(2, TrackKind::Subtitle, false),
+    ]);
+    p
+}
+
+fn menu(p: &Player) -> (TrackKind, usize) {
+    match p.layer() {
+        Layer::TrackMenu { kind, index } => (kind, index),
+        other => panic!("no menu: {other:?}"),
+    }
+}
+
+#[test]
+fn a_opens_the_audio_menu_on_the_active_track_and_closes_it() {
+    let mut p = with_tracks();
+    p.apply(Action::OpenAudioMenu);
+    assert_eq!(menu(&p), (TrackKind::Audio, 1));
+    assert_eq!(p.input_context(), InputContext::TrackMenu);
+    assert!(!p.overlay());
+    assert_eq!(
+        p.menu_entries(),
+        [
+            MenuEntry::Track {
+                id: 1,
+                ordinal: 1,
+                selected: false
+            },
+            MenuEntry::Track {
+                id: 2,
+                ordinal: 2,
+                selected: true
+            },
+        ]
+    );
+    assert_eq!(p.menu_message(), None);
+    p.apply(Action::OpenAudioMenu);
+    assert_eq!(p.layer(), Layer::None);
+}
+
+#[test]
+fn choosing_a_track_closes_the_menu() {
+    let mut p = with_tracks();
+    p.apply(Action::OpenAudioMenu);
+    p.apply(Action::MoveFocus(Direction::Up));
+    assert_eq!(p.apply(Action::Activate), PlayerEffect::SelectAudio(1));
+    assert_eq!(p.layer(), Layer::None);
+}
+
+#[test]
+fn the_subtitle_menu_starts_with_off() {
+    let mut p = with_tracks();
+    p.apply(Action::OpenSubtitleMenu);
+    assert_eq!(menu(&p), (TrackKind::Subtitle, 0));
+    assert_eq!(p.menu_entries()[0], MenuEntry::Off { selected: true });
+    assert_eq!(
+        p.apply(Action::Activate),
+        PlayerEffect::SelectSubtitles(None)
+    );
+    p.apply(Action::OpenSubtitleMenu);
+    for _ in 0..5 {
+        p.apply(Action::MoveFocus(Direction::Down));
+    }
+    assert_eq!(menu(&p).1, 2, "stops at the end");
+    assert_eq!(
+        p.apply(Action::Activate),
+        PlayerEffect::SelectSubtitles(Some(2))
+    );
+}
+
+#[test]
+fn a_menu_says_when_there_is_nothing_to_choose() {
+    let mut p = playing();
+    p.set_tracks(vec![track(1, TrackKind::Audio, true)]);
+    p.apply(Action::OpenAudioMenu);
+    assert_eq!(p.menu_message(), Some(MenuMessage::SingleAudio));
+    p.apply(Action::OpenSubtitleMenu);
+    assert_eq!(p.menu_message(), Some(MenuMessage::NoSubtitles));
+    assert!(p.menu_entries().is_empty());
+    p.set_tracks(Vec::new());
+    p.apply(Action::OpenAudioMenu);
+    assert_eq!(p.menu_message(), Some(MenuMessage::NoAudio));
+}
+
+#[test]
+fn channel_keys_close_the_menu_and_zap() {
+    let mut p = with_tracks();
+    p.apply(Action::OpenAudioMenu);
+    assert_eq!(p.apply(Action::ChannelNext), PlayerEffect::Play(2));
+    assert_eq!(p.layer(), Layer::None);
+    p.apply(Action::OpenAudioMenu);
+    assert_eq!(
+        p.menu_message(),
+        Some(MenuMessage::Unavailable),
+        "the tracks of the old channel are gone"
+    );
+}
+
+#[test]
+fn back_the_video_and_the_buttons_close_or_open_the_menu() {
+    let mut p = with_tracks();
+    assert_eq!(press(&mut p, PanelButton::Subtitles), PlayerEffect::Changed);
+    assert_eq!(menu(&p).0, TrackKind::Subtitle);
+    assert_eq!(p.apply(Action::Back), PlayerEffect::Changed);
+    assert_eq!(p.layer(), Layer::None);
+    press(&mut p, PanelButton::Audio);
+    p.toggle_overlay();
+    assert_eq!(p.layer(), Layer::None, "a click on the video closes it");
+}
+
+#[test]
+fn a_menu_replaces_the_side_list() {
+    let mut p = with_side_list(1);
+    assert_eq!(p.apply(Action::OpenAudioMenu), PlayerEffect::CloseSideList);
+    assert!(matches!(p.layer(), Layer::TrackMenu { .. }));
+    assert_eq!(p.apply(Action::ToggleSideList), PlayerEffect::OpenSideList);
+    assert_eq!(p.layer(), Layer::SideList);
 }
