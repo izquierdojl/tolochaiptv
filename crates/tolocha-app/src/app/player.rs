@@ -13,14 +13,15 @@ use tolocha_core::identity;
 use tolocha_core::model::PlaylistId;
 use tolocha_core::navigator::Navigator;
 use tolocha_core::playback::{
-    Command, EngineError, EngineEvent, Headers, PauseOutcome, PlaybackEvent, SeekOutcome, Session,
+    Command, EngineError, EngineEvent, Headers, PauseOutcome, PlaybackEvent, PlaybackState,
+    SeekOutcome, Session,
 };
 use tolocha_core::snapshot::PlaylistSnapshot;
 use tolocha_core::tracks::{TrackChoice, TrackKind};
 use tolocha_player::{PlayerEngine, VideoSurface};
 use tolocha_ui::controllers::browse::{BrowseEffect, GroupRef};
 use tolocha_ui::controllers::player::{
-    DIGIT_TIMEOUT, OVERLAY_TIMEOUT, Player, PlayerEffect, Status, SystemStats,
+    DIGIT_TIMEOUT, OVERLAY_TIMEOUT, Player, PlayerEffect, Status, SystemStats, VideoState,
 };
 use tolocha_ui::input::{Action, InputContext};
 use tolocha_ui::present::{self, NowPlaying};
@@ -79,9 +80,10 @@ fn print_report(report: &str) {
 pub(super) struct Playback {
     engine: Option<Box<dyn PlayerEngine>>,
     timing: Option<Timing>,
-    session: Session,
+    pub(super) session: Session,
     video: Option<VideoLayer>,
     session_timer: Timer,
+    countdown_timer: Timer,
     overlay_timer: Timer,
     digit_timer: Timer,
     notice_timer: Timer,
@@ -90,6 +92,8 @@ pub(super) struct Playback {
     awake: ScreenAwake,
     /// Runs while the information is visible.
     system: Option<SystemWatch>,
+    /// The key being handled comes from holding it.
+    pub(super) key_repeat: bool,
 }
 
 impl Playback {
@@ -100,7 +104,7 @@ impl Playback {
 
 /// The player view.
 pub(super) struct PlayerState {
-    player: Player,
+    pub(super) player: Player,
     snapshot: Arc<PlaylistSnapshot>,
     headers: Headers,
     /// Where Back returns to (the list or the search).
@@ -155,12 +159,14 @@ impl Playback {
             session: Session::new(Arc::new(SystemClock), DEFAULT_USER_AGENT),
             video,
             session_timer: Timer::default(),
+            countdown_timer: Timer::default(),
             overlay_timer: Timer::default(),
             digit_timer: Timer::default(),
             notice_timer: Timer::default(),
             muted: false,
             awake: ScreenAwake::default(),
             system: None,
+            key_repeat: false,
         }
     }
 
@@ -171,11 +177,6 @@ impl Playback {
         }
         self.system =
             enabled.then(|| SystemWatch::start(|stats| post(move |ui| ui.on_system_stats(stats))));
-    }
-
-    /// After anything that may start, pause or stop the session (FR-033).
-    fn update_awake(&mut self) {
-        self.awake.set(self.session.needs_screen());
     }
 
     fn set_video(&self, active: bool) {
@@ -297,13 +298,17 @@ impl Ui {
             .unwrap_or_default()
     }
 
-    fn start_channel(&mut self, channel: u32) {
+    pub(super) fn start_channel(&mut self, channel: u32) {
         let View::Player(state) = &self.view else {
             return;
         };
         let Some(c) = state.snapshot.channel(channel) else {
             return;
         };
+        // Where it was left is needed first; it arrives in a moment.
+        if self.progress.wait_for(state.playlist, channel) {
+            return;
+        }
         log::info!("playing channel #{channel}");
         // What the user chose here the last time (FR-029).
         let choice = self
@@ -314,10 +319,18 @@ impl Ui {
                 log::warn!("could not read the chosen tracks: {err}");
                 TrackChoice::default()
             });
+        // What was watched until now belongs to the playlist it was playing from.
+        self.playback.session.save_now();
+        let updates_belong_to = state.playlist;
+        let headers = state.headers.clone();
+        let c = c.clone();
+        self.drain_progress();
+        self.progress.playing(updates_belong_to);
+        let saved = self.progress.open(&c.key);
         let commands = self
             .playback
             .session
-            .play_with_tracks(c, &state.headers, choice);
+            .play_entry(&c, &headers, choice, saved);
         self.run_commands(commands);
         self.session_changed();
         self.restart_overlay_timer();
@@ -339,6 +352,10 @@ impl Ui {
                     engine.set_paused(paused);
                     None
                 }
+                (Command::SeekTo(ms), Some(engine)) => {
+                    engine.seek_to(ms);
+                    None
+                }
                 (Command::SeekBy(ms), Some(engine)) => {
                     engine.seek_by(ms);
                     None
@@ -354,6 +371,7 @@ impl Ui {
                 (
                     Command::Pause(_)
                     | Command::SeekBy(_)
+                    | Command::SeekTo(_)
                     | Command::SelectAudio(_)
                     | Command::SelectSubtitles(_),
                     None,
@@ -364,7 +382,8 @@ impl Ui {
                 queue.extend(more);
             }
         }
-        self.playback.update_awake();
+        self.update_awake();
+        self.drain_progress();
     }
 
     fn on_system_stats(&mut self, mut stats: SystemStats) {
@@ -403,10 +422,17 @@ impl Ui {
             self.player_do(|p| p.set_stats_data(stats, behind));
             return;
         }
-        // Twice a second and nothing on screen depends on it.
+        // Twice a second; only the bar of a video depends on it.
+        if let EngineEvent::Media(media) = event
+            && let View::Player(state) = &self.view
+            && let Some(channel) = state.snapshot.channel(state.player.channel())
+        {
+            self.progress.found(&channel.key, media);
+        }
         let buffer_only = matches!(event, EngineEvent::Buffer(_));
         let (commands, fact) = self.playback.session.on_event(event);
         self.run_commands(commands);
+        self.drain_progress();
         match fact {
             Some(PlaybackEvent::Played { key, name }) => self.on_played(key, &name),
             Some(PlaybackEvent::ResumedByFullBuffer { .. }) => {
@@ -416,20 +442,68 @@ impl Ui {
             Some(PlaybackEvent::JumpIgnored) => {
                 self.player_do(|p| p.sought(SeekOutcome::Unavailable));
             }
-            None => {}
+            Some(PlaybackEvent::Resumed { position_ms }) => {
+                self.player_do(|p| p.resumed_from(position_ms));
+            }
+            Some(PlaybackEvent::CannotResume) => self.player_do(Player::cannot_resume),
+            // Read from the state by `session_changed`, which `tick` reaches too.
+            Some(PlaybackEvent::Finished) | None => {}
         }
         if !buffer_only {
+            self.session_changed();
+        } else if self.sync_video() {
+            self.present_player();
+        }
+    }
+
+    /// Gives the player what the session knows about the video; `true` if it changed.
+    fn sync_video(&mut self) -> bool {
+        let video = self.playback.session.video().map(|t| VideoState {
+            duration_ms: t.duration_ms(),
+            shown_ms: t.shown_ms(),
+            loaded: t.loaded(),
+            pending: t.pending(),
+        });
+        match &mut self.view {
+            View::Player(state) => state.player.set_video(video) != PlayerEffect::None,
+            _ => false,
+        }
+    }
+
+    /// Carries out a jump of the user in a video and says where it goes.
+    fn jump(&mut self, commands: Vec<Command>) {
+        self.run_commands(commands);
+        self.session_changed();
+        self.player_do(Player::jumped);
+    }
+
+    /// An arrow was let go.
+    pub(super) fn player_arrow_released(&mut self) {
+        let View::Player(state) = &self.view else {
+            return;
+        };
+        let on_bar = state.player.input_context() == InputContext::Bar;
+        let commands = self.playback.session.release(on_bar);
+        if !commands.is_empty() {
+            self.run_commands(commands);
             self.session_changed();
         }
     }
 
     /// The session state may have changed: update the player and re-arm the session timer.
     fn session_changed(&mut self) {
-        self.playback.update_awake();
+        self.update_awake();
+        self.drain_progress();
+        if let PlaybackState::Ended { channel } = *self.playback.session.state() {
+            self.playback.session_timer.stop();
+            self.video_ended(channel);
+            return;
+        }
         let status = Status::from_session(self.playback.session.state());
         if let (View::Player(state), Some(status)) = (&mut self.view, status) {
             state.player.set_status(status);
         }
+        self.sync_video();
         self.present_player();
         if matches!(status, Some(Status::Failed(_))) {
             self.bench_outcome(None);
@@ -445,6 +519,69 @@ impl Ui {
             }
             None => self.playback.session_timer.stop(),
         }
+    }
+
+    /// The end of a video: its options, with the countdown if another video follows (FR-031).
+    fn video_ended(&mut self, channel: u32) {
+        // The zap measure goes on by itself and needs no options.
+        if self.bench.is_some() {
+            self.bench_outcome(None);
+            self.leave_player(channel);
+            return;
+        }
+        let View::Player(state) = &self.view else {
+            return;
+        };
+        if state.player.channel() != channel {
+            return;
+        }
+        // Whether it is a video is known without connecting (R-51).
+        let next = state.player.following().filter(|&next| {
+            state
+                .snapshot
+                .channel(next)
+                .is_some_and(|c| self.progress.is_video(&c.key, &c.url))
+        });
+        self.player_do(|p| p.ended(next));
+    }
+
+    /// The screen stays on while playing and during the countdown (FR-020, FR-033).
+    fn update_awake(&mut self) {
+        let counting = self.counting_down();
+        self.playback
+            .awake
+            .set(counting || self.playback.session.needs_screen());
+    }
+
+    fn counting_down(&self) -> bool {
+        matches!(&self.view, View::Player(s) if s.player.countdown().is_some())
+    }
+
+    /// Runs the countdown timer while there is one.
+    fn sync_countdown(&mut self) {
+        let counting = self.counting_down();
+        if !counting {
+            self.playback.countdown_timer.stop();
+        } else if !self.playback.countdown_timer.running() {
+            self.playback.countdown_timer.start(
+                slint::TimerMode::Repeated,
+                Duration::from_secs(1),
+                || {
+                    with_ui(|ui| {
+                        ui.player_do(Player::tick_countdown);
+                        ui.sync_countdown();
+                    });
+                },
+            );
+        }
+        self.update_awake();
+    }
+
+    /// The app is no longer on screen: nothing starts with nobody in front.
+    #[cfg_attr(not(target_os = "android"), allow(dead_code))]
+    pub(super) fn background(&mut self) {
+        self.save_progress_now();
+        self.player_do(Player::cancel_countdown);
     }
 
     fn session_tick(&mut self) {
@@ -480,6 +617,13 @@ impl Ui {
         };
         let now = self.now_playing().unwrap_or_default();
         present::player(&app, &state.player, &now);
+        let next = state
+            .player
+            .next_channel()
+            .and_then(|next| state.snapshot.channel(next))
+            .map(|c| c.name.as_str())
+            .unwrap_or_default();
+        app.global::<PlayerBridge>().set_next_name(next.into());
         let row = self.playing_row().and_then(|row| i32::try_from(row).ok());
         app.global::<PlayerBridge>()
             .set_playing_row(row.unwrap_or(-1));
@@ -608,6 +752,11 @@ impl Ui {
     /// Carries out what the player decided. Apart from [`Ui::player_do`], which is generic and
     /// cannot call itself.
     fn apply_player_effect(&mut self, effect: PlayerEffect) {
+        self.run_player_effect(effect);
+        self.sync_countdown();
+    }
+
+    fn run_player_effect(&mut self, effect: PlayerEffect) {
         self.restart_notice_timer();
         match effect {
             PlayerEffect::None => {}
@@ -619,6 +768,35 @@ impl Ui {
                 };
                 let effect = state.player.sought(outcome);
                 self.apply_player_effect(effect);
+            }
+            PlayerEffect::Step { direction, on_bar } => {
+                let repeat = self.playback.key_repeat;
+                let commands = self.playback.session.step(direction, repeat, on_bar);
+                if on_bar {
+                    self.restart_overlay_timer();
+                }
+                self.jump(commands);
+            }
+            PlayerEffect::Jump(direction) => {
+                let mut commands = self.playback.session.step(direction, false, false);
+                commands.extend(self.playback.session.release(false));
+                self.restart_overlay_timer();
+                self.jump(commands);
+            }
+            PlayerEffect::Commit => {
+                let commands = self.playback.session.commit();
+                self.restart_overlay_timer();
+                self.jump(commands);
+            }
+            PlayerEffect::CancelSeek => {
+                self.playback.session.cancel_seek();
+                self.restart_overlay_timer();
+                self.session_changed();
+            }
+            PlayerEffect::SeekTo(ms) => {
+                let commands = self.playback.session.seek_to(ms);
+                self.restart_overlay_timer();
+                self.jump(commands);
             }
             PlayerEffect::TogglePause => {
                 let (commands, outcome) = self.playback.session.toggle_pause();
@@ -647,6 +825,13 @@ impl Ui {
             }
             PlayerEffect::Changed => self.present_player(),
             PlayerEffect::Play(channel) => self.start_channel(channel),
+            PlayerEffect::SeeAgain => {
+                self.progress.start_over();
+                let View::Player(state) = &self.view else {
+                    return;
+                };
+                self.start_channel(state.player.channel());
+            }
             PlayerEffect::Retry => {
                 let commands = self.playback.session.retry();
                 self.run_commands(commands);
@@ -861,7 +1046,22 @@ pub(super) fn connect(app: &AppWindow) {
     bridge.on_close_side_list(|| with_ui(|ui| ui.player_do(Player::close_side_list)));
     bridge.on_clicked(|| with_ui(|ui| ui.player_do(Player::toggle_overlay)));
     bridge.on_double_clicked(|| with_ui(|ui| ui.toggle_fullscreen()));
-    bridge.on_wheel(|down| with_ui(|ui| ui.player_do(|p| p.step(if down { 1 } else { -1 }))));
+    bridge.on_end_clicked(|index| {
+        let index = usize::try_from(index).unwrap_or(0);
+        with_ui(|ui| ui.player_do(|p| p.choose_end(index)));
+    });
+    bridge.on_wheel(|down| with_ui(|ui| ui.player_do(|p| p.wheel(down))));
+    bridge.on_seek(|fraction| with_ui(|ui| ui.player_do(|p| p.point(fraction))));
+    // Asked while dragging, maybe in the middle of an update: it only reads the bridge.
+    let weak = app.as_weak();
+    bridge.on_time_at(move |fraction| {
+        let duration = weak
+            .upgrade()
+            .map_or(0, |app| app.global::<PlayerBridge>().get_duration_ms());
+        let ms = f64::from(duration) * f64::from(fraction.clamp(0.0, 1.0));
+        #[allow(clippy::cast_possible_truncation)]
+        present::clock_time(ms as i64).into()
+    });
     bridge.on_retry(|| with_ui(|ui| ui.player_do(|_| PlayerEffect::Retry)));
     bridge.on_next(|| with_ui(|ui| ui.player_do(|p| p.step(1))));
     bridge.on_back(|| {

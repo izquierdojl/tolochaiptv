@@ -9,7 +9,22 @@ pub enum MenuItem {
     AddFavorite,
     RemoveFavorite,
     Move,
+    /// A video left halfway, without going on from there.
+    FromStart,
+    MarkWatched,
+    MarkUnwatched,
     ClearHistory,
+}
+
+/// What the menu offers about the film or episode of the row.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct VideoItems {
+    /// It was left halfway.
+    pub resumable: bool,
+    /// It is a video not seen to the end.
+    pub can_mark_watched: bool,
+    /// It has a mark that can be removed.
+    pub can_mark_unwatched: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -30,7 +45,12 @@ pub struct ContextMenu {
 impl ContextMenu {
     /// The menu for `target`, or `None` when it would be empty.
     /// `favorites` is the number of favorites (moving needs two).
-    pub fn for_target(target: Target, is_favorite: bool, favorites: usize) -> Option<Self> {
+    pub fn for_target(
+        target: Target,
+        is_favorite: bool,
+        favorites: usize,
+        video: VideoItems,
+    ) -> Option<Self> {
         let mut items = Vec::new();
         if is_favorite {
             items.push(MenuItem::RemoveFavorite);
@@ -39,6 +59,15 @@ impl ContextMenu {
         }
         if target.group == GroupRef::Favorites && favorites >= 2 {
             items.push(MenuItem::Move);
+        }
+        if video.resumable && target.channel.is_some() {
+            items.push(MenuItem::FromStart);
+        }
+        if video.can_mark_watched {
+            items.push(MenuItem::MarkWatched);
+        }
+        if video.can_mark_unwatched {
+            items.push(MenuItem::MarkUnwatched);
         }
         if target.group == GroupRef::Recent {
             items.push(MenuItem::ClearHistory);

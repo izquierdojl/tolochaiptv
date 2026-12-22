@@ -16,6 +16,51 @@ use crate::controllers::browse::{Browse, Entry, GroupRef, Rows};
 use crate::logos;
 use crate::{ChannelItem, GroupItem, GroupKind};
 
+/// How far the videos of the shown playlist were seen (specification 004, FR-021). Like the
+/// logos, the rows look it up only when they are drawn (research.md R-50).
+pub mod marks {
+    use std::cell::RefCell;
+    use std::collections::HashMap;
+
+    use tolocha_core::identity::ChannelKey;
+
+    use crate::ChannelItem;
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum Mark {
+        /// Left halfway, with the percentage seen.
+        Partial(u8),
+        Watched,
+    }
+
+    thread_local! {
+        static MARKS: RefCell<HashMap<ChannelKey, Mark>> = RefCell::default();
+    }
+
+    /// The marks of another playlist.
+    pub fn replace(marks: impl IntoIterator<Item = (ChannelKey, Mark)>) {
+        MARKS.with(|m| *m.borrow_mut() = marks.into_iter().collect());
+    }
+
+    pub fn set(key: ChannelKey, mark: Option<Mark>) {
+        MARKS.with(|m| {
+            let mut m = m.borrow_mut();
+            match mark {
+                Some(mark) => m.insert(key, mark),
+                None => m.remove(&key),
+            };
+        });
+    }
+
+    pub(super) fn fill(item: &mut ChannelItem, key: &ChannelKey) {
+        match MARKS.with(|m| m.borrow().get(key).copied()) {
+            Some(Mark::Partial(percent)) => item.progress = i32::from(percent),
+            Some(Mark::Watched) => item.watched = true,
+            None => {}
+        }
+    }
+}
+
 /// Rows waiting for a logo, by its URL, so only they are redrawn when it arrives.
 #[derive(Default)]
 struct Waiting(RefCell<HashMap<String, Vec<usize>>>);
@@ -189,6 +234,41 @@ impl ChannelsModel {
     pub fn logo_arrived(&self, url: &str) {
         self.waiting.arrived(url, &self.notify);
     }
+
+    /// Redraws the rows of `key`, whose mark changed.
+    pub fn mark_changed(&self, key: &ChannelKey) {
+        let rows: Vec<usize> = {
+            let data = self.data.borrow();
+            match &data.rows {
+                OwnedRows::Range(range) => rows_of(&data.snapshot, range.clone(), key),
+                OwnedRows::Entries(entries) => entries
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(row, e)| (e.key == *key).then_some(row))
+                    .collect(),
+            }
+        };
+        for row in rows {
+            self.notify.row_changed(row);
+        }
+    }
+}
+
+/// The rows of a list of snapshot indexes that show `key`.
+fn rows_of(
+    snapshot: &PlaylistSnapshot,
+    channels: impl Iterator<Item = u32>,
+    key: &ChannelKey,
+) -> Vec<usize> {
+    channels
+        .enumerate()
+        .filter_map(|(row, i)| {
+            snapshot
+                .channel(i)
+                .is_some_and(|c| c.key == *key)
+                .then_some(row)
+        })
+        .collect()
 }
 
 impl Model for ChannelsModel {
@@ -211,10 +291,10 @@ impl Model for ChannelsModel {
                 }
                 let mut item = channel_item(&data.snapshot, index)?;
                 self.waiting.fill(&mut item, &data.snapshot, index, row);
-                item.favorite = data
-                    .snapshot
-                    .channel(index)
-                    .is_some_and(|c| data.favorites.contains(&c.key));
+                if let Some(channel) = data.snapshot.channel(index) {
+                    item.favorite = data.favorites.contains(&channel.key);
+                    marks::fill(&mut item, &channel.key);
+                }
                 Some(item)
             }
             OwnedRows::Entries(entries) => {
@@ -236,6 +316,7 @@ impl Model for ChannelsModel {
                     },
                 };
                 item.favorite = data.favorites.contains(&entry.key);
+                marks::fill(&mut item, &entry.key);
                 Some(item)
             }
         }
@@ -300,6 +381,17 @@ impl ResultsModel {
     pub fn logo_arrived(&self, url: &str) {
         self.waiting.arrived(url, &self.notify);
     }
+
+    /// Redraws the rows of `key`, whose mark changed.
+    pub fn mark_changed(&self, key: &ChannelKey) {
+        let rows = {
+            let data = self.data.borrow();
+            rows_of(&data.0, data.1.iter().copied(), key)
+        };
+        for row in rows {
+            self.notify.row_changed(row);
+        }
+    }
 }
 
 impl Model for ResultsModel {
@@ -314,6 +406,9 @@ impl Model for ResultsModel {
         let index = *data.1.get(row)?;
         let mut item = channel_item(&data.0, index)?;
         self.waiting.fill(&mut item, &data.0, index, row);
+        if let Some(channel) = data.0.channel(index) {
+            marks::fill(&mut item, &channel.key);
+        }
         Some(item)
     }
 

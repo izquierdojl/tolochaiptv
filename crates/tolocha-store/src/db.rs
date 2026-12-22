@@ -8,11 +8,12 @@ use std::thread;
 use rusqlite::Connection;
 
 /// Latest schema version known to this build.
-pub const SCHEMA_VERSION: i64 = 2;
+pub const SCHEMA_VERSION: i64 = 3;
 
 const MIGRATIONS: &[(i64, &str)] = &[
     (1, include_str!("migrations/0001_init.sql")),
     (2, include_str!("migrations/0002_track_choices.sql")),
+    (3, include_str!("migrations/0003_video_progress.sql")),
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -63,6 +64,35 @@ impl Db {
             .map_err(|e| DbError::Sqlite(e.to_string()))?;
         ready_rx.recv().map_err(|_| DbError::Closed)??;
         Ok(Self { jobs })
+    }
+
+    /// Queues `f` without waiting and makes it survive a power cut. A failure is logged on the
+    /// database thread; `f` must not put addresses in its errors.
+    pub fn post<F>(&self, f: F) -> Result<(), DbError>
+    where
+        F: FnOnce(&mut Connection) -> rusqlite::Result<()> + Send + 'static,
+    {
+        let job: Job = Box::new(move |conn| {
+            let written = conn
+                .execute_batch("PRAGMA synchronous = FULL")
+                .and_then(|()| f(conn));
+            if let Err(err) = written {
+                log::warn!("database write failed: {err}");
+            }
+            if let Err(err) = conn.execute_batch("PRAGMA synchronous = NORMAL") {
+                log::warn!("database not back to normal writes: {err}");
+            }
+        });
+        self.jobs.send(job).map_err(|_| DbError::Closed)
+    }
+
+    /// Waits for everything queued so far, `limit` at most.
+    pub fn flush(&self, limit: std::time::Duration) -> bool {
+        let (done_tx, done_rx) = mpsc::channel();
+        let job: Job = Box::new(move |_| {
+            let _ = done_tx.send(());
+        });
+        self.jobs.send(job).is_ok() && done_rx.recv_timeout(limit).is_ok()
     }
 
     /// Runs `f` on the database thread and waits for its result.

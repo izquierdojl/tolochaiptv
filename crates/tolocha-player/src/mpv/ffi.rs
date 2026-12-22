@@ -13,6 +13,7 @@ pub(super) enum MpvEvent {
     StartFile {
         entry: i64,
     },
+    FileLoaded,
     PlaybackRestart,
     EndFile {
         reason: EndFileReason,
@@ -265,6 +266,7 @@ pub(super) fn wait_event(client: &Mpv) -> MpvEvent {
         match event.event_id {
             sys::mpv_event_id_MPV_EVENT_NONE => return MpvEvent::Idle,
             sys::mpv_event_id_MPV_EVENT_SHUTDOWN => return MpvEvent::Shutdown,
+            sys::mpv_event_id_MPV_EVENT_FILE_LOADED => return MpvEvent::FileLoaded,
             sys::mpv_event_id_MPV_EVENT_PLAYBACK_RESTART => return MpvEvent::PlaybackRestart,
             sys::mpv_event_id_MPV_EVENT_VIDEO_RECONFIG => return MpvEvent::VideoReconfig,
             sys::mpv_event_id_MPV_EVENT_START_FILE => {

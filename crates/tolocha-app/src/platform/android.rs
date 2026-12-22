@@ -26,6 +26,28 @@ static APP: OnceLock<AndroidApp> = OnceLock::new();
 /// Where the remote control keys go: the window, from the event loop.
 static KEY_SINK: OnceLock<Box<dyn Fn(WindowEvent) + Send + Sync>> = OnceLock::new();
 
+/// What to do when the app goes to the background.
+static BACKGROUND_SINK: OnceLock<Box<dyn Fn() + Send + Sync>> = OnceLock::new();
+
+/// Sets what runs when `TolochaActivity` is paused.
+pub fn set_background_sink(sink: impl Fn() + Send + Sync + 'static) {
+    let _ = BACKGROUND_SINK.set(Box::new(sink));
+}
+
+/// `TolochaActivity.onPause`: it runs on the UI thread of Java and must not wait there.
+#[allow(unsafe_code)]
+// SAFETY: JNI looks this symbol up by name; the two pointers that every native method gets
+// are not used.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_io_github_izquierdojl_tolochaiptv_TolochaActivity_onBackground(
+    _env: *mut std::ffi::c_void,
+    _activity: *mut std::ffi::c_void,
+) {
+    if let Some(sink) = BACKGROUND_SINK.get() {
+        sink();
+    }
+}
+
 /// Sets what receives the keys that `TolochaActivity` passes on (T037).
 pub fn set_key_sink(sink: impl Fn(WindowEvent) + Send + Sync + 'static) {
     let _ = KEY_SINK.set(Box::new(sink));

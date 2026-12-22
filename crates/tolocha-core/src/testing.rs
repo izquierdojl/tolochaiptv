@@ -13,6 +13,7 @@ use crate::ports::{
     CancelToken, Clock, FetchError, FetchRequest, Fetcher, LogoCache, LogoLookup, PlaylistDraft,
     SecretBackend, SecretError, SecretStore, Store, StoreError, StoredPlaylist, SystemLocale,
 };
+use crate::progress::{PROGRESS_LIMIT, Progress};
 use crate::redact::SecretUrl;
 use crate::snapshot::PlaylistSnapshot;
 use crate::tracks::TrackChoice;
@@ -35,6 +36,8 @@ struct MemStoreInner {
     history: HashMap<PlaylistId, Vec<HistoryEntry>>,
     hidden: HashMap<PlaylistId, HashSet<String>>,
     tracks: HashMap<(PlaylistId, ChannelKey), TrackChoice>,
+    /// Oldest first.
+    progress: HashMap<PlaylistId, Vec<Progress>>,
     settings: Option<Settings>,
 }
 
@@ -120,6 +123,7 @@ impl Store for MemStore {
         inner.snapshots.remove(&id);
         inner.favorites.remove(&id);
         inner.history.remove(&id);
+        inner.progress.remove(&id);
         inner.hidden.remove(&id);
         inner.tracks.retain(|(playlist, _), _| *playlist != id);
         Ok(())
@@ -235,6 +239,40 @@ impl Store for MemStore {
     fn clear_history(&self, id: PlaylistId) -> Result<(), StoreError> {
         lock(&self.inner).history.remove(&id);
         Ok(())
+    }
+
+    fn progress(&self, id: PlaylistId) -> Result<Vec<Progress>, StoreError> {
+        Ok(lock(&self.inner)
+            .progress
+            .get(&id)
+            .cloned()
+            .unwrap_or_default())
+    }
+
+    fn save_progress(&self, id: PlaylistId, progress: &Progress) -> Result<(), StoreError> {
+        let mut inner = lock(&self.inner);
+        let rows = inner.progress.entry(id).or_default();
+        rows.retain(|p| p.key != progress.key);
+        rows.push(progress.clone());
+        let excess = rows.len().saturating_sub(PROGRESS_LIMIT);
+        rows.drain(..excess);
+        Ok(())
+    }
+
+    fn delete_progress(&self, id: PlaylistId, key: &ChannelKey) -> Result<(), StoreError> {
+        if let Some(rows) = lock(&self.inner).progress.get_mut(&id) {
+            rows.retain(|p| p.key != *key);
+        }
+        Ok(())
+    }
+
+    fn clear_progress(&self, id: PlaylistId) -> Result<(), StoreError> {
+        lock(&self.inner).progress.remove(&id);
+        Ok(())
+    }
+
+    fn flush(&self, _limit: Duration) -> bool {
+        true
     }
 
     fn hidden_groups(&self, id: PlaylistId) -> Result<HashSet<String>, StoreError> {

@@ -7,14 +7,16 @@ import { SidePanel } from "../components/side_panel.slint";
 import { TrackMenu } from "../components/track_menu.slint";
 import { InfoOverlay } from "../components/info_overlay.slint";
 import { InfoRow } from "../components/info_types.slint";
+import { SeekBar } from "../components/seek_bar.slint";
+import { EndPanel, EndOption } from "../components/end_panel.slint";
 import { TrackEntry, TrackMenuKind, TrackMessage } from "../components/track_types.slint";
 
 export enum PlayerStatus { loading, playing, reconnecting, failed }
-export enum FailKind { timeout, network, http, decode, unsupported, internal }
+export enum FailKind { timeout, network, http, decode, unsupported, internal, cannot-continue }
 // The buttons of the panel (contracts/input-actions.md, "Panel").
-export enum NoticeKind { none, behind, limit, unavailable, resumed }
+export enum NoticeKind { none, behind, limit, unavailable, resumed, position, continues, cannot-resume }
 
-export enum PanelButton { back, previous, seek-back, pause, seek-forward, next, channels, audio, subtitles, mute, favorite, keypad, info, fullscreen }
+export enum PanelButton { back, previous, seek-back, pause, seek-forward, restart, next, channels, audio, subtitles, mute, favorite, keypad, info, fullscreen }
 
 export global PlayerBridge {
     in property <string> channel-name;
@@ -50,6 +52,19 @@ export global PlayerBridge {
     // A short message, and the seconds behind live it may carry (0 is live).
     in property <NoticeKind> notice: NoticeKind.none;
     in property <int> notice-seconds;
+    // Where a jump in a video went, already formatted.
+    in property <string> notice-position;
+    // A film or an episode is on screen: it has a position bar.
+    in property <bool> video;
+    in property <string> elapsed;
+    in property <string> duration;
+    in property <float> position;
+    in property <float> loaded-start;
+    in property <float> loaded-end;
+    in property <bool> bar-focused;
+    in property <int> duration-ms;
+    pure callback time-at(fraction: float) -> string;
+    callback seek(fraction: float);
     callback close-side-list();
     // The audio or subtitle menu.
     in property <TrackMenuKind> menu: TrackMenuKind.none;
@@ -61,6 +76,12 @@ export global PlayerBridge {
     // The information about the stream.
     in property <bool> info-visible;
     in property <[InfoRow]> info-rows;
+    // A video ended: what is offered, and the seconds left to start the next one (-1: none).
+    in property <[EndOption]> end-options;
+    in property <int> end-focus;
+    in property <int> countdown: -1;
+    in property <string> next-name;
+    callback end-clicked(index: int);
     callback clicked();
     callback double-clicked();
     callback wheel(down: bool);
@@ -99,9 +120,10 @@ component PanelRow inherits Rectangle {
         if button == PanelButton.info { return @tr("Information"); }
         if button == PanelButton.audio { return @tr("Audio"); }
         if button == PanelButton.subtitles { return @tr("Subtitles"); }
-        if button == PanelButton.seek-back { return "⏪ 5 s"; }
+        if button == PanelButton.seek-back { return PlayerBridge.video ? "⏪ 10 s" : "⏪ 5 s"; }
         if button == PanelButton.pause { return PlayerBridge.paused ? @tr("Resume") : @tr("Pause"); }
-        if button == PanelButton.seek-forward { return "5 s ⏩"; }
+        if button == PanelButton.restart { return @tr("From the start"); }
+        if button == PanelButton.seek-forward { return PlayerBridge.video ? "10 s ⏩" : "5 s ⏩"; }
         if button == PanelButton.mute { return PlayerBridge.muted ? @tr("Unmute") : @tr("Mute"); }
         if button == PanelButton.fullscreen { return @tr("Full screen"); }
         if button == PanelButton.favorite { return PlayerBridge.favorite ? "★" : "☆"; }
@@ -165,6 +187,7 @@ export component PlayerView inherits Rectangle {
         if PlayerBridge.fail == FailKind.network { return @tr("The server did not answer or the connection was lost."); }
         if PlayerBridge.fail == FailKind.http { return @tr("The server answered with error {}.", PlayerBridge.http-code); }
         if PlayerBridge.fail == FailKind.decode { return @tr("The stream could not be decoded."); }
+        if PlayerBridge.fail == FailKind.cannot-continue { return @tr("The server does not allow continuing from here. Retrying starts from the beginning."); }
         return @tr("Internal player error.");
     }
 
@@ -245,6 +268,16 @@ export component PlayerView inherits Rectangle {
                     overflow: elide;
                 }
             }
+          }
+          if PlayerBridge.video && PlayerBridge.status != PlayerStatus.failed: SeekBar {
+              elapsed: PlayerBridge.elapsed;
+              total: PlayerBridge.duration;
+              position: PlayerBridge.position;
+              loaded-start: PlayerBridge.loaded-start;
+              loaded-end: PlayerBridge.loaded-end;
+              focused: PlayerBridge.bar-focused;
+              time-at(fraction) => { PlayerBridge.time-at(fraction) }
+              seek(fraction) => { PlayerBridge.seek(fraction); }
           }
           if PlayerBridge.status != PlayerStatus.failed: PanelRow {
               buttons: PlayerBridge.first-row;
@@ -340,6 +373,9 @@ export component PlayerView inherits Rectangle {
             ? (PlayerBridge.notice-seconds == 0 ? @tr("Already live") : @tr("No further back: {} s behind live", PlayerBridge.notice-seconds))
         : PlayerBridge.notice == NoticeKind.behind
             ? (PlayerBridge.notice-seconds == 0 ? @tr("Live") : @tr("{} s behind live", PlayerBridge.notice-seconds))
+        : PlayerBridge.notice == NoticeKind.position ? PlayerBridge.notice-position
+        : PlayerBridge.notice == NoticeKind.continues ? @tr("Continues at {} · Home: from the start", PlayerBridge.notice-position)
+        : PlayerBridge.notice == NoticeKind.cannot-resume ? @tr("This server does not allow continuing: it starts from the beginning")
         : "";
 
     if root.notice-text != "": Pill {
@@ -383,6 +419,17 @@ export component PlayerView inherits Rectangle {
         message: PlayerBridge.menu-message;
         chosen(entry) => { PlayerBridge.menu-clicked(entry); }
         close => { PlayerBridge.close-menu(); }
+    }
+
+    if PlayerBridge.end-options.length > 0: EndPanel {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: min(parent.width - 4 * Theme.spacing, Theme.tv ? 960px : 560px);
+        options: PlayerBridge.end-options;
+        current: PlayerBridge.end-focus;
+        next-name: PlayerBridge.next-name;
+        countdown: PlayerBridge.countdown;
+        chosen(index) => { PlayerBridge.end-clicked(index); }
     }
 
     // Above everything, so an error message never covers it.

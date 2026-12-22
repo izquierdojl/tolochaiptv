@@ -7,10 +7,13 @@ use common::{PLAYLIST, Run, temp_dir};
 use tolocha_core::library::NewPlaylist;
 use tolocha_core::model::{PlaylistSource, RefreshPolicy};
 use tolocha_core::ports::{CancelToken, Store};
+use tolocha_core::progress::{Progress, ProgressState};
 use tolocha_core::redact::SecretUrl;
 use tolocha_core::refresh::RefreshScheduler;
 use tolocha_core::search::SearchIndex;
 use tolocha_core::testing::FakeResponse;
+use tolocha_core::video::looks_like_video;
+use tolocha_ui::controllers::player::{COUNTDOWN_SECONDS, Player, PlayerEffect};
 
 const URL: &str = "http://tv.example/list.m3u";
 
@@ -78,4 +81,38 @@ fn refresh_on_startup_downloads_once_per_session() {
     let dir = temp_dir();
     add(&dir, RefreshPolicy::OnStartup);
     assert_eq!(start(&dir, 2_000), 1);
+}
+
+/// Specification 004, FR-002 and FR-031: what the lists, the context menu, marking and the
+/// countdown need is known without connecting to any video.
+#[test]
+fn videos_are_listed_marked_and_counted_down_offline() {
+    let dir = temp_dir();
+    add(&dir, RefreshPolicy::Never);
+    let run = Run::open(&dir, 2_000);
+    let playlist = run.store.playlists().unwrap()[0].id;
+    let snapshot = run.library.cached_snapshot(playlist).unwrap().unwrap();
+    for channel in &snapshot.channels {
+        // Whether it is offered the marks and counted down to.
+        let _ = looks_like_video(&channel.url);
+    }
+    let key = snapshot.channels[0].key.clone();
+    let watched = Progress {
+        key: key.clone(),
+        position_ms: 0,
+        duration_ms: None,
+        state: ProgressState::Watched,
+    };
+    run.store.save_progress(playlist, &watched).unwrap();
+    run.store.progress(playlist).unwrap();
+    run.store.delete_progress(playlist, &key).unwrap();
+
+    // Nothing is asked to be played until the last second.
+    let mut player = Player::new(vec![0, 1], 0);
+    player.ended(player.following());
+    for _ in 1..COUNTDOWN_SECONDS {
+        assert_eq!(player.tick_countdown(), PlayerEffect::Changed);
+    }
+    assert_eq!(player.tick_countdown(), PlayerEffect::Play(1));
+    assert_eq!(run.fetcher.calls(), 0);
 }

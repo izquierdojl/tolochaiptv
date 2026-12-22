@@ -6,8 +6,10 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use tolocha_core::playback::Seek;
+use tolocha_ui::controllers::browse::{GroupRef, Target};
+use tolocha_ui::controllers::context_menu::{ContextMenu, MenuEffect, MenuItem, VideoItems};
 use tolocha_ui::controllers::long_press::LongPress;
-use tolocha_ui::controllers::player::{PanelButton, Player, PlayerEffect};
+use tolocha_ui::controllers::player::{PanelButton, Player, PlayerEffect, VideoState};
 use tolocha_ui::input::{
     Action as A, Direction as D, InputContext as C, Key as K, KeyPress, map_key,
 };
@@ -366,6 +368,8 @@ fn every_panel_button_is_reachable_with_a_dpad() {
                     assert_eq!(p.input_context(), C::TrackMenu);
                 }
                 PanelButton::Fullscreen => assert_eq!(effect, PlayerEffect::ToggleFullscreen),
+                // Only on videos.
+                PanelButton::Restart => assert_eq!(effect, PlayerEffect::SeekTo(0)),
             }
         }
     }
@@ -409,4 +413,118 @@ fn search_playlists_settings_and_forms() {
         "welcome",
         &[activate(C::Browse, WELCOME, "WelcomeBridge.add-playlist()")],
     );
+}
+
+// Specification 004, SC-001: the bar, the end of a video, "from the start" and the marks, with
+// the pointer, the keyboard and a D-pad alone.
+
+const SEEK_BAR: &str = include_str!("../ui/components/seek_bar.slint");
+const END_PANEL: &str = include_str!("../ui/components/end_panel.slint");
+const CONTEXT_MENU: &str = include_str!("../ui/components/context_menu.slint");
+
+#[test]
+fn the_position_bar() {
+    check(
+        "bar",
+        &[
+            way(
+                A::MoveFocus(D::Up),
+                C::Video,
+                key(K::Up),
+                Pad::Key(K::Up),
+                &[(PLAYER, "PlayerBridge.clicked()")],
+            ),
+            way(
+                A::SeekForward,
+                C::Bar,
+                key(K::Right),
+                Pad::Key(K::Right),
+                &[
+                    (SEEK_BAR, "pointer-event"),
+                    (PLAYER, "PlayerBridge.seek(fraction)"),
+                ],
+            ),
+            way(
+                A::SeekBack,
+                C::Video,
+                key(K::Left),
+                Pad::Key(K::Left),
+                &[(PLAYER, "PlayerBridge.control-clicked")],
+            ),
+            activate(C::Bar, PLAYER, "PlayerBridge.seek(fraction)"),
+            back(C::Bar, PLAYER, "PointerBridge.back()"),
+        ],
+    );
+}
+
+#[test]
+fn the_end_of_a_video_with_every_way_in() {
+    for index in 0..4 {
+        let mut p = Player::new(vec![1, 2, 3], 2);
+        p.ended(p.following());
+        for _ in 0..index {
+            p.apply(map_key(key(K::Right), p.input_context()).unwrap());
+        }
+        assert_eq!(p.end_focus(), Some(index));
+        let effect = p.apply(map_key(key(K::Enter), p.input_context()).unwrap());
+        assert_eq!(
+            effect,
+            [
+                PlayerEffect::Play(3),
+                PlayerEffect::Changed,
+                PlayerEffect::SeeAgain,
+                PlayerEffect::Back(2),
+            ][index]
+        );
+    }
+    assert!(PLAYER.contains("PlayerBridge.end-clicked(index)"));
+    assert!(END_PANEL.contains("clicked => { root.chosen(i); }"));
+}
+
+#[test]
+fn from_the_start_and_the_marks() {
+    // The panel button of a video, for the pointer and the D-pad; Home on a keyboard.
+    let mut p = Player::new(vec![1], 1);
+    p.set_video(Some(VideoState {
+        duration_ms: 60_000,
+        shown_ms: 0,
+        loaded: (0, 0),
+        pending: false,
+    }));
+    assert!(p.panel_rows()[0].contains(&PanelButton::Restart));
+    assert_eq!(map_key(key(K::Home), C::Video), Some(A::Restart));
+
+    // The menu opens with the pointer, the menu key or "OK" held (see `browse`), and each of
+    // its items is reached with up, down and "OK".
+    let all = VideoItems {
+        resumable: true,
+        can_mark_watched: true,
+        can_mark_unwatched: true,
+    };
+    let target = Target {
+        key: "name:uno".parse().unwrap(),
+        name: "Uno".into(),
+        channel: Some(0),
+        group: GroupRef::Playlist(0),
+        row: 0,
+    };
+    let items = ContextMenu::for_target(target.clone(), false, 0, all)
+        .unwrap()
+        .items()
+        .to_vec();
+    for wanted in [
+        MenuItem::FromStart,
+        MenuItem::MarkWatched,
+        MenuItem::MarkUnwatched,
+    ] {
+        let mut menu = ContextMenu::for_target(target.clone(), false, 0, all).unwrap();
+        for _ in 0..items.iter().position(|&i| i == wanted).unwrap() {
+            menu.apply(map_key(key(K::Down), C::Browse).unwrap());
+        }
+        assert_eq!(
+            menu.apply(map_key(key(K::Enter), C::Browse).unwrap()),
+            MenuEffect::Chosen(wanted)
+        );
+    }
+    assert!(CONTEXT_MENU.contains("MenuBridge.chosen(i)"));
 }

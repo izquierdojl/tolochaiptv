@@ -5,7 +5,10 @@ use tolocha_ui::input::{
     Action as A, Direction as D, InputContext as C, Key as K, KeyPress, map_key,
 };
 
-const ALL: [C; 7] = [
+const ALL: [C; 10] = [
+    C::End,
+    C::Video,
+    C::Bar,
     C::Browse,
     C::Playback,
     C::Panel,
@@ -15,8 +18,15 @@ const ALL: [C; 7] = [
     C::Moving,
 ];
 
-/// The contexts of the player.
-const PLAYER: [C; 4] = [C::Playback, C::Panel, C::SideList, C::TrackMenu];
+/// The contexts of the player with something playing: not the end of a video.
+const PLAYER: [C; 6] = [
+    C::Playback,
+    C::Video,
+    C::Bar,
+    C::Panel,
+    C::SideList,
+    C::TrackMenu,
+];
 
 fn k(key: K, ctx: C) -> Option<A> {
     map_key(KeyPress::plain(key), ctx)
@@ -291,5 +301,69 @@ fn every_action_has_a_key() {
             reached.contains(&std::mem::discriminant(&a)),
             "{a:?} has no key"
         );
+    }
+}
+
+// Specification 004: a video with nothing focused, and its bar.
+
+#[test]
+fn a_video_opens_its_panel_instead_of_changing_entry() {
+    assert_eq!(k(K::Up, C::Video), Some(A::MoveFocus(D::Up)));
+    assert_eq!(k(K::Down, C::Video), Some(A::MoveFocus(D::Down)));
+    assert_eq!(k(K::Enter, C::Video), Some(A::ShowOverlay));
+    for ctx in [C::Video, C::Bar] {
+        assert_eq!(k(K::Left, ctx), Some(A::SeekBack), "{ctx:?}");
+        assert_eq!(k(K::Right, ctx), Some(A::SeekForward), "{ctx:?}");
+        assert_eq!(k(K::Space, ctx), Some(A::TogglePause), "{ctx:?}");
+        assert_eq!(k(K::Pause, ctx), Some(A::TogglePause), "{ctx:?}");
+        assert_eq!(k(K::Home, ctx), Some(A::Restart), "{ctx:?}");
+        assert_eq!(k(K::Backspace, ctx), Some(A::Back), "{ctx:?}");
+        for key in [K::PageUp, K::ChannelUp] {
+            assert_eq!(k(key, ctx), Some(A::ChannelPrev), "{ctx:?}");
+        }
+        for key in [K::PageDown, K::ChannelDown] {
+            assert_eq!(k(key, ctx), Some(A::ChannelNext), "{ctx:?}");
+        }
+        assert_eq!(k(K::Char('7'), ctx), Some(A::DigitInput(7)), "{ctx:?}");
+        assert_eq!(k(K::Char('c'), ctx), Some(A::ToggleSideList), "{ctx:?}");
+        assert_eq!(k(K::Char('a'), ctx), Some(A::OpenAudioMenu), "{ctx:?}");
+    }
+    assert_eq!(k(K::Up, C::Bar), Some(A::MoveFocus(D::Up)));
+    assert_eq!(k(K::Down, C::Bar), Some(A::MoveFocus(D::Down)));
+    assert_eq!(k(K::Enter, C::Bar), Some(A::Activate));
+}
+
+#[test]
+fn home_means_nothing_on_a_live_channel() {
+    for ctx in [C::Playback, C::Panel, C::SideList, C::TrackMenu] {
+        assert_eq!(k(K::Home, ctx), None, "{ctx:?}");
+    }
+}
+
+/// The options shown when a video ends.
+#[test]
+fn the_end_of_a_video() {
+    assert_eq!(k(K::Left, C::End), Some(A::MoveFocus(D::Left)));
+    assert_eq!(k(K::Right, C::End), Some(A::MoveFocus(D::Right)));
+    assert_eq!(k(K::Up, C::End), None);
+    assert_eq!(k(K::Down, C::End), None);
+    assert_eq!(k(K::Enter, C::End), Some(A::Activate));
+    assert_eq!(k(K::Space, C::End), Some(A::Activate));
+    assert_eq!(k(K::Pause, C::End), None);
+    assert_eq!(k(K::Home, C::End), Some(A::Restart));
+    assert_eq!(k(K::Backspace, C::End), Some(A::Back));
+    assert_eq!(k(K::Escape, C::End), Some(A::Back));
+    for key in [K::PageUp, K::ChannelUp] {
+        assert_eq!(k(key, C::End), Some(A::ChannelPrev));
+    }
+    for key in [K::PageDown, K::ChannelDown] {
+        assert_eq!(k(key, C::End), Some(A::ChannelNext));
+    }
+    assert_eq!(k(K::Char('7'), C::End), Some(A::DigitInput(7)));
+    assert_eq!(k(K::Char('f'), C::End), Some(A::ToggleFullscreen));
+    assert_eq!(k(K::Char('c'), C::End), Some(A::ToggleSideList));
+    assert_eq!(k(K::Char('b'), C::End), Some(A::ToggleFavorite));
+    for key in ['m', 'i', 'a', 's'] {
+        assert_eq!(k(K::Char(key), C::End), None, "{key}");
     }
 }

@@ -9,6 +9,7 @@ use tolocha_core::playback::{
 };
 
 use tolocha_core::tracks::{Track, TrackKind};
+use tolocha_core::video::Direction as Jump;
 
 use crate::input::{Action, Direction, InputContext};
 
@@ -18,6 +19,10 @@ pub const OVERLAY_TIMEOUT: Duration = Duration::from_secs(4);
 pub const DIGIT_TIMEOUT: Duration = Duration::from_millis(1500);
 /// Longest channel number that can be typed.
 pub const MAX_DIGITS: usize = 5;
+/// Before the next video starts by itself (specification 004, FR-031).
+pub const COUNTDOWN_SECONDS: u8 = 10;
+/// Videos started by the countdown before it waits for the user (FR-032).
+const MAX_CHAINED: u8 = 3;
 
 /// What the player shows about the stream.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -31,7 +36,8 @@ pub enum Status {
 impl Status {
     pub fn from_session(state: &PlaybackState) -> Option<Self> {
         Some(match state {
-            PlaybackState::Stopped => return None,
+            // An ended video leaves the player: there is nothing to show about it.
+            PlaybackState::Stopped | PlaybackState::Ended { .. } => return None,
             PlaybackState::Opening { .. } => Self::Loading,
             PlaybackState::Playing { .. } => Self::Playing,
             PlaybackState::Reconnecting { attempt, .. } => Self::Reconnecting { attempt: *attempt },
@@ -49,6 +55,8 @@ pub enum PanelButton {
     SeekBack,
     Pause,
     SeekForward,
+    /// A video from the start; only on videos.
+    Restart,
     Next,
     Channels,
     Audio,
@@ -73,6 +81,17 @@ pub enum PlayerNotice {
     Unavailable,
     /// The pause ended because nothing more fitted (FR-028).
     Resumed,
+    /// A video goes on where it was left.
+    ContinuesAt {
+        position_ms: i64,
+    },
+    /// It was left halfway, but the server does not let it start there.
+    CannotResume,
+    /// Where a jump in a video went.
+    Position {
+        position_ms: i64,
+        duration_ms: i64,
+    },
 }
 
 /// What has the focus over the video (data-model.md "Capas del reproductor"): a single value, so
@@ -89,11 +108,33 @@ pub enum Layer {
     Keypad(usize),
     /// The channel list over the video.
     SideList,
+    /// The position bar of a video.
+    Bar,
+    /// The options shown when a video ends, on this one.
+    End {
+        index: usize,
+    },
     /// The audio or subtitle menu, on this entry.
     TrackMenu {
         kind: TrackKind,
         index: usize,
     },
+}
+
+/// What is offered when a video ends, in the order shown.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EndOption {
+    Next,
+    Cancel,
+    SeeAgain,
+    Back,
+}
+
+/// A video that ended: what follows it, and the seconds left to start it by itself.
+#[derive(Debug, Clone, Copy)]
+struct After {
+    next: Option<u32>,
+    countdown: Option<u8>,
 }
 
 /// A choice of the track menu.
@@ -168,6 +209,16 @@ pub enum MenuMessage {
     Unavailable,
 }
 
+/// What the bar of a video shows, as the session says it (data-model.md `Player.media`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct VideoState {
+    pub duration_ms: i64,
+    pub shown_ms: i64,
+    pub loaded: (i64, i64),
+    /// A jump is marked and not yet made.
+    pub pending: bool,
+}
+
 /// The on-screen keypad, three columns: 1-9, then erase, 0 and OK.
 pub const KEYPAD_COLUMNS: usize = 3;
 pub const KEYPAD_ERASE: usize = 9;
@@ -202,6 +253,21 @@ pub enum PlayerEffect {
     Seek(Seek),
     /// Ask the session and tell [`Player::pause_changed`] what happened.
     TogglePause,
+    /// An arrow in a video, held or not; `on_bar` when the bar has the focus.
+    Step {
+        direction: Jump,
+        on_bar: bool,
+    },
+    /// A jump button: ten seconds, now.
+    Jump(Jump),
+    /// Make the marked jump.
+    Commit,
+    /// Forget the marked jump.
+    CancelSeek,
+    /// Go to this point of the video.
+    SeekTo(i64),
+    /// The video that ended, from the start.
+    SeeAgain,
     SelectAudio(i64),
     SelectSubtitles(Option<i64>),
     /// The information was shown or hidden.
@@ -239,6 +305,12 @@ pub struct Player {
     /// The statistics of the channel on screen and its delay behind live.
     stats: Option<(PlaybackStats, Duration)>,
     system: SystemStats,
+    /// Set while a film or an episode is on screen.
+    video: Option<VideoState>,
+    /// Set once a video ends, until something else is played.
+    after: Option<After>,
+    /// Videos started in a row by the countdown, with nobody touching anything.
+    chained: u8,
 }
 
 impl Player {
@@ -262,6 +334,9 @@ impl Player {
             info_visible: false,
             stats: None,
             system: SystemStats::default(),
+            video: None,
+            after: None,
+            chained: 0,
         };
         player.set_zap(zap, channel);
         player
@@ -302,31 +377,32 @@ impl Player {
     /// The panel buttons, row by row, in display order (contracts/input-actions.md).
     pub fn panel_rows(&self) -> [Vec<PanelButton>; 2] {
         use PanelButton as B;
-        [
-            vec![
-                B::Back,
-                B::Previous,
-                B::SeekBack,
-                B::Pause,
-                B::SeekForward,
-                B::Next,
-            ],
-            {
-                let mut row = vec![
-                    B::Channels,
-                    B::Audio,
-                    B::Subtitles,
-                    B::Mute,
-                    B::Favorite,
-                    B::Keypad,
-                    B::Info,
-                ];
-                if self.fullscreen_button {
-                    row.push(B::Fullscreen);
-                }
-                row
-            },
-        ]
+        let mut first = vec![
+            B::Back,
+            B::Previous,
+            B::SeekBack,
+            B::Pause,
+            B::SeekForward,
+            B::Next,
+        ];
+        if self.video.is_some() {
+            first.insert(5, B::Restart);
+        }
+        [first, {
+            let mut row = vec![
+                B::Channels,
+                B::Audio,
+                B::Subtitles,
+                B::Mute,
+                B::Favorite,
+                B::Keypad,
+                B::Info,
+            ];
+            if self.fullscreen_button {
+                row.push(B::Fullscreen);
+            }
+            row
+        }]
     }
     /// Focused panel button as (row, column).
     pub fn panel_focus(&self) -> Option<(usize, usize)> {
@@ -344,6 +420,9 @@ impl Player {
     /// How keys are read in the player's current state.
     pub fn input_context(&self) -> InputContext {
         match self.layer {
+            Layer::None if !self.error_shown() && self.video.is_some() => InputContext::Video,
+            Layer::Bar => InputContext::Bar,
+            Layer::End { .. } => InputContext::End,
             Layer::None if !self.error_shown() => InputContext::Playback,
             Layer::None | Layer::Panel { .. } | Layer::Keypad(_) => InputContext::Panel,
             Layer::SideList => InputContext::SideList,
@@ -375,14 +454,162 @@ impl Player {
         if status != Status::Playing {
             self.paused = false;
         }
-        if self.error_shown() && matches!(self.layer, Layer::Panel { .. } | Layer::Keypad(_)) {
+        if self.error_shown()
+            && matches!(
+                self.layer,
+                Layer::Panel { .. } | Layer::Keypad(_) | Layer::Bar
+            )
+        {
             // Its buttons are hidden now: the error panel takes the focus.
             self.layer = Layer::None;
         }
         PlayerEffect::Changed
     }
 
+    /// The entry after this one in the list zapping moves through, without going around.
+    pub fn following(&self) -> Option<u32> {
+        self.zap.get(self.position + 1).copied()
+    }
+
+    /// The video reached its end; `next` is the following entry if it is a video too.
+    pub fn ended(&mut self, next: Option<u32>) -> PlayerEffect {
+        if self.after.is_some() {
+            return PlayerEffect::None;
+        }
+        // With the list over the video the user is choosing already.
+        let listing = self.layer == Layer::SideList;
+        let counts = next.is_some() && !listing && self.chained < MAX_CHAINED;
+        self.after = Some(After {
+            next,
+            countdown: counts.then_some(COUNTDOWN_SECONDS),
+        });
+        self.panel_visible = false;
+        self.paused = false;
+        self.digits.clear();
+        self.not_found = None;
+        self.notice = None;
+        if !listing {
+            self.layer = Layer::End { index: 0 };
+        }
+        PlayerEffect::Changed
+    }
+
+    pub fn end_options(&self) -> Vec<EndOption> {
+        let (Layer::End { .. }, Some(after)) = (self.layer, self.after) else {
+            return Vec::new();
+        };
+        [
+            after.next.map(|_| EndOption::Next),
+            after.countdown.map(|_| EndOption::Cancel),
+            Some(EndOption::SeeAgain),
+            Some(EndOption::Back),
+        ]
+        .into_iter()
+        .flatten()
+        .collect()
+    }
+
+    pub fn end_focus(&self) -> Option<usize> {
+        match self.layer {
+            Layer::End { index } => Some(index),
+            _ => None,
+        }
+    }
+
+    pub fn countdown(&self) -> Option<u8> {
+        self.after.and_then(|a| a.countdown)
+    }
+
+    pub fn next_channel(&self) -> Option<u32> {
+        self.after.and_then(|a| a.next)
+    }
+
+    /// A second of the countdown went by.
+    pub fn tick_countdown(&mut self) -> PlayerEffect {
+        let Some(left) = self.countdown() else {
+            return PlayerEffect::None;
+        };
+        if left > 1 {
+            if let Some(after) = self.after.as_mut() {
+                after.countdown = Some(left - 1);
+            }
+            return PlayerEffect::Changed;
+        }
+        let chained = self.chained + 1;
+        let effect = self.step(1);
+        self.chained = chained;
+        effect
+    }
+
+    /// The countdown stops; the next video can still be chosen.
+    pub fn cancel_countdown(&mut self) -> PlayerEffect {
+        let Some(after) = self.after.as_mut() else {
+            return PlayerEffect::None;
+        };
+        if after.countdown.take().is_none() {
+            return PlayerEffect::None;
+        }
+        if let Layer::End { index } = &mut self.layer {
+            *index = 0;
+        }
+        PlayerEffect::Changed
+    }
+
+    /// An option of the end was clicked or activated.
+    pub fn choose_end(&mut self, index: usize) -> PlayerEffect {
+        self.chained = 0;
+        let Some(&option) = self.end_options().get(index) else {
+            return PlayerEffect::None;
+        };
+        match option {
+            EndOption::Next => self.step(1),
+            EndOption::Cancel => self.cancel_countdown(),
+            EndOption::SeeAgain => self.see_again(),
+            EndOption::Back => PlayerEffect::Back(self.channel()),
+        }
+    }
+
+    fn see_again(&mut self) -> PlayerEffect {
+        let _ = self.started();
+        PlayerEffect::SeeAgain
+    }
+
+    /// Actions on the options of the end; `None` lets them act as usual.
+    fn apply_end(&mut self, index: usize, action: Action) -> Option<PlayerEffect> {
+        let last = self.end_options().len().saturating_sub(1);
+        let effect = match action {
+            Action::MoveFocus(direction) => {
+                let index = match direction {
+                    Direction::Left | Direction::Previous => index.saturating_sub(1),
+                    Direction::Right | Direction::Next => (index + 1).min(last),
+                    Direction::Up | Direction::Down => index,
+                };
+                self.layer = Layer::End { index };
+                PlayerEffect::Changed
+            }
+            Action::Activate if self.digits.is_empty() => self.choose_end(index),
+            Action::Restart => self.see_again(),
+            Action::Back if self.digits.is_empty() => PlayerEffect::Back(self.channel()),
+            Action::SeekBack
+            | Action::SeekForward
+            | Action::TogglePause
+            | Action::ToggleMute
+            | Action::ToggleInfo
+            | Action::OpenAudioMenu
+            | Action::OpenSubtitleMenu
+            | Action::ShowOverlay => PlayerEffect::None,
+            _ => return None,
+        };
+        Some(effect)
+    }
+
     pub fn apply(&mut self, action: Action) -> PlayerEffect {
+        self.chained = 0;
+        if let Layer::End { index } = self.layer
+            && let Some(effect) = self.apply_end(index, action)
+        {
+            return effect;
+        }
         if let Layer::Keypad(focused) = self.layer
             && let Some(effect) = self.apply_keypad(focused, action)
         {
@@ -408,6 +635,9 @@ impl Player {
                 | Action::ContextMenu => return PlayerEffect::Side(action),
                 _ => {}
             }
+        }
+        if let Some(effect) = self.apply_video(action) {
+            return effect;
         }
         match action {
             Action::ToggleSideList => self.toggle_side_list(),
@@ -447,10 +677,108 @@ impl Player {
         }
     }
 
+    pub fn video(&self) -> Option<VideoState> {
+        self.video
+    }
+
+    /// What the session knows about the video, or `None` on a live channel.
+    pub fn set_video(&mut self, video: Option<VideoState>) -> PlayerEffect {
+        if video == self.video {
+            return PlayerEffect::None;
+        }
+        self.video = video;
+        if video.is_none() && self.layer == Layer::Bar {
+            self.layer = Layer::None;
+        }
+        PlayerEffect::Changed
+    }
+
+    /// The mouse wheel: it changes channel, and does nothing on a video.
+    pub fn wheel(&mut self, down: bool) -> PlayerEffect {
+        self.chained = 0;
+        if self.video.is_some() || self.after.is_some() {
+            return PlayerEffect::None;
+        }
+        self.step(if down { 1 } else { -1 })
+    }
+
+    /// A point of the bar was pressed, as a fraction of the duration.
+    pub fn point(&mut self, fraction: f32) -> PlayerEffect {
+        self.chained = 0;
+        let Some(video) = self.video else {
+            return PlayerEffect::None;
+        };
+        #[allow(clippy::cast_precision_loss, clippy::cast_possible_truncation)]
+        let ms = (video.duration_ms as f64 * f64::from(fraction.clamp(0.0, 1.0))) as i64;
+        PlayerEffect::SeekTo(ms)
+    }
+
+    pub fn resumed_from(&mut self, position_ms: i64) -> PlayerEffect {
+        self.say(PlayerNotice::ContinuesAt { position_ms });
+        PlayerEffect::Changed
+    }
+
+    pub fn cannot_resume(&mut self) -> PlayerEffect {
+        self.say(PlayerNotice::CannotResume);
+        PlayerEffect::Changed
+    }
+
+    /// A jump was made: say where to.
+    pub fn jumped(&mut self) -> PlayerEffect {
+        let Some(video) = self.video else {
+            return PlayerEffect::None;
+        };
+        self.say(PlayerNotice::Position {
+            position_ms: video.shown_ms,
+            duration_ms: video.duration_ms,
+        });
+        PlayerEffect::Changed
+    }
+
+    /// Actions that mean something else on a video; `None` lets them act as usual.
+    fn apply_video(&mut self, action: Action) -> Option<PlayerEffect> {
+        let video = self.video?;
+        if self.error_shown() {
+            return None;
+        }
+        let on_bar = self.layer == Layer::Bar;
+        let effect = match action {
+            Action::SeekBack | Action::SeekForward => PlayerEffect::Step {
+                direction: if action == Action::SeekBack {
+                    Jump::Back
+                } else {
+                    Jump::Forward
+                },
+                on_bar,
+            },
+            Action::Restart => PlayerEffect::SeekTo(0),
+            Action::MoveFocus(Direction::Up | Direction::Down) if self.layer == Layer::None => {
+                self.layer = Layer::Bar;
+                self.show_overlay()
+            }
+            Action::MoveFocus(Direction::Up) if on_bar => PlayerEffect::OverlayShown,
+            Action::MoveFocus(Direction::Down) if on_bar => self.focus_panel(),
+            Action::Activate if on_bar && self.digits.is_empty() => PlayerEffect::Commit,
+            Action::Back if on_bar && video.pending && self.digits.is_empty() => {
+                PlayerEffect::CancelSeek
+            }
+            Action::Back if on_bar && self.digits.is_empty() => {
+                self.layer = Layer::None;
+                self.panel_visible = false;
+                self.not_found = None;
+                PlayerEffect::Changed
+            }
+            _ => return None,
+        };
+        Some(effect)
+    }
+
     pub fn toggle_side_list(&mut self) -> PlayerEffect {
         if self.layer == Layer::SideList {
             return self.close_side_list();
         }
+        // Choosing from the list is up to the user now.
+        let _ = self.cancel_countdown();
         self.layer = Layer::SideList;
         self.panel_visible = false;
         self.not_found = None;
@@ -461,7 +789,12 @@ impl Player {
         if self.layer != Layer::SideList {
             return PlayerEffect::None;
         }
-        self.layer = Layer::None;
+        // A video that ended has nothing to go back to but its options.
+        self.layer = if self.after.is_some() {
+            Layer::End { index: 0 }
+        } else {
+            Layer::None
+        };
         PlayerEffect::CloseSideList
     }
 
@@ -663,7 +996,8 @@ impl Player {
                 if selected {
                     return PlayerEffect::Changed;
                 }
-                self.paused = false;
+                // A video stays as it was (FR-010).
+                self.paused &= self.video.is_some();
                 PlayerEffect::SelectAudio(id)
             }
             (_, MenuEntry::Track { id, .. }) => PlayerEffect::SelectSubtitles(Some(id)),
@@ -712,7 +1046,9 @@ impl Player {
             PauseOutcome::Paused => self.paused = true,
             PauseOutcome::Resumed(behind) => {
                 self.paused = false;
-                self.say(PlayerNotice::Behind(seconds(behind)));
+                if self.video.is_none() {
+                    self.say(PlayerNotice::Behind(seconds(behind)));
+                }
             }
             PauseOutcome::Unavailable => self.say(PlayerNotice::Unavailable),
         }
@@ -790,6 +1126,11 @@ impl Player {
         let rows = self.panel_rows();
         let last = rows.get(row)?.len().saturating_sub(1);
         let (row, column) = match action {
+            // The bar of a video is above the first row.
+            Action::MoveFocus(Direction::Up) if row == 0 && self.video.is_some() => {
+                self.layer = Layer::Bar;
+                return Some(self.show_overlay());
+            }
             Action::MoveFocus(Direction::Left | Direction::Previous) => {
                 (row, column.saturating_sub(1))
             }
@@ -820,6 +1161,7 @@ impl Player {
 
     /// A panel button was clicked or activated.
     pub fn press_control(&mut self, row: usize, column: usize) -> PlayerEffect {
+        self.chained = 0;
         let Some(button) = self
             .panel_rows()
             .get(row)
@@ -836,8 +1178,11 @@ impl Player {
             PanelButton::Next => self.step(1),
             PanelButton::Favorite => PlayerEffect::ToggleFavorite(self.channel()),
             PanelButton::Channels => self.toggle_side_list(),
+            PanelButton::SeekBack if self.video.is_some() => PlayerEffect::Jump(Jump::Back),
+            PanelButton::SeekForward if self.video.is_some() => PlayerEffect::Jump(Jump::Forward),
             PanelButton::SeekBack => PlayerEffect::Seek(Seek::Back),
             PanelButton::Pause => PlayerEffect::TogglePause,
+            PanelButton::Restart => PlayerEffect::SeekTo(0),
             PanelButton::SeekForward => PlayerEffect::Seek(Seek::Forward),
             PanelButton::Mute => self.toggle_mute(),
             PanelButton::Audio => self.toggle_menu(TrackKind::Audio),
@@ -925,9 +1270,15 @@ impl Player {
     fn started(&mut self) -> PlayerEffect {
         self.status = Status::Loading;
         self.paused = false;
+        self.after = None;
+        if matches!(self.layer, Layer::End { .. }) {
+            self.layer = Layer::None;
+        }
         self.tracks.clear();
         self.stats = None;
-        if matches!(self.layer, Layer::TrackMenu { .. }) {
+        // What the next entry is will be known when it opens.
+        self.video = None;
+        if matches!(self.layer, Layer::TrackMenu { .. } | Layer::Bar) {
             self.layer = Layer::None;
         }
         if self.muted {
@@ -953,8 +1304,12 @@ impl Player {
     }
 
     pub fn show_overlay(&mut self) -> PlayerEffect {
+        self.chained = 0;
         // The panel stays away while something else is over the video.
-        if matches!(self.layer, Layer::SideList | Layer::TrackMenu { .. }) {
+        if matches!(
+            self.layer,
+            Layer::SideList | Layer::TrackMenu { .. } | Layer::End { .. }
+        ) {
             return PlayerEffect::None;
         }
         self.panel_visible = true;
@@ -965,11 +1320,12 @@ impl Player {
     pub fn hide_overlay(&mut self) -> PlayerEffect {
         // The keypad stays until the user confirms or closes it.
         // A paused picture keeps its controls.
-        if !self.panel_visible || self.keypad().is_some() || self.paused {
+        let marking = self.video.is_some_and(|v| v.pending);
+        if !self.panel_visible || self.keypad().is_some() || self.paused || marking {
             return PlayerEffect::None;
         }
         self.panel_visible = false;
-        if matches!(self.layer, Layer::Panel { .. }) {
+        if matches!(self.layer, Layer::Panel { .. } | Layer::Bar) {
             self.layer = Layer::None;
         }
         self.not_found = None;
@@ -977,6 +1333,10 @@ impl Player {
     }
 
     pub fn toggle_overlay(&mut self) -> PlayerEffect {
+        self.chained = 0;
+        if matches!(self.layer, Layer::End { .. }) {
+            return PlayerEffect::None;
+        }
         if matches!(self.layer, Layer::TrackMenu { .. }) {
             return self.close_menu();
         }

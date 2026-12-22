@@ -4,9 +4,11 @@ use std::time::Duration;
 
 use tolocha_core::playback::{FailReason, PauseOutcome, PlaybackStats, Seek, SeekOutcome};
 use tolocha_core::tracks::{Track, TrackKind};
+use tolocha_core::video::Direction as Jump;
 use tolocha_ui::controllers::player::{
-    ErrorButton, InfoField, Layer, MenuEntry, MenuMessage, PanelButton, Player, PlayerEffect,
-    PlayerNotice, ScreenMode, Status, SystemMemory, SystemStats,
+    COUNTDOWN_SECONDS, EndOption, ErrorButton, InfoField, Layer, MenuEntry, MenuMessage,
+    PanelButton, Player, PlayerEffect, PlayerNotice, ScreenMode, Status, SystemMemory, SystemStats,
+    VideoState,
 };
 use tolocha_ui::input::{Action, Direction, InputContext};
 
@@ -764,4 +766,398 @@ fn every_datum_has_a_row_and_missing_ones_stay_empty() {
         p.info_rows()[11..].iter().all(|r| r.1.is_some()),
         "the device is the same"
     );
+}
+
+// Specification 004, user story 1: a video on screen.
+
+fn state(pending: bool) -> VideoState {
+    VideoState {
+        duration_ms: 3_600_000,
+        shown_ms: 600_000,
+        loaded: (590_000, 640_000),
+        pending,
+    }
+}
+
+fn video() -> Player {
+    let mut p = Player::new(vec![1, 2, 3], 2);
+    p.set_status(Status::Playing);
+    p.set_video(Some(state(false)));
+    p.hide_overlay();
+    p
+}
+
+fn button_at(p: &Player) -> PanelButton {
+    let (row, column) = p.panel_focus().expect("panel focused");
+    p.panel_rows()[row][column]
+}
+
+#[test]
+fn up_and_down_open_the_bar_without_changing_entry() {
+    for direction in [Direction::Up, Direction::Down] {
+        let mut p = video();
+        assert_eq!(p.input_context(), InputContext::Video);
+        assert_eq!(
+            p.apply(Action::MoveFocus(direction)),
+            PlayerEffect::OverlayShown
+        );
+        assert_eq!(p.layer(), Layer::Bar);
+        assert_eq!(p.input_context(), InputContext::Bar);
+        assert!(p.overlay());
+        assert_eq!(p.channel(), 2);
+    }
+    let mut p = video();
+    assert_eq!(p.apply(Action::ChannelNext), PlayerEffect::Play(3));
+    assert_eq!(p.video(), None, "the next entry is not known yet");
+    assert_eq!(p.input_context(), InputContext::Playback);
+}
+
+#[test]
+fn the_wheel_does_nothing_on_a_video() {
+    let mut p = video();
+    assert_eq!(p.wheel(true), PlayerEffect::None);
+    assert_eq!(p.channel(), 2);
+    let mut live = Player::new(vec![1, 2, 3], 2);
+    assert_eq!(live.wheel(true), PlayerEffect::Play(3));
+    assert_eq!(live.wheel(false), PlayerEffect::Play(2));
+}
+
+#[test]
+fn ok_opens_the_panel_on_pause_and_the_bar_is_above_it() {
+    let mut p = video();
+    p.apply(Action::ShowOverlay);
+    assert_eq!(button_at(&p), PanelButton::Pause);
+    p.apply(Action::MoveFocus(Direction::Up));
+    assert_eq!(p.layer(), Layer::Bar);
+    p.apply(Action::MoveFocus(Direction::Up));
+    assert_eq!(p.layer(), Layer::Bar, "nothing above");
+    p.apply(Action::MoveFocus(Direction::Down));
+    assert_eq!(button_at(&p), PanelButton::Pause);
+}
+
+#[test]
+fn the_arrows_move_the_video() {
+    let step = |direction, on_bar| PlayerEffect::Step { direction, on_bar };
+    let mut p = video();
+    assert_eq!(p.apply(Action::SeekBack), step(Jump::Back, false));
+    assert_eq!(p.apply(Action::SeekForward), step(Jump::Forward, false));
+    p.apply(Action::MoveFocus(Direction::Down));
+    assert_eq!(p.apply(Action::SeekForward), step(Jump::Forward, true));
+    assert_eq!(p.apply(Action::Activate), PlayerEffect::Commit);
+    assert_eq!(p.apply(Action::Restart), PlayerEffect::SeekTo(0));
+    assert_eq!(p.apply(Action::TogglePause), PlayerEffect::TogglePause);
+    assert_eq!(p.layer(), Layer::Bar);
+}
+
+#[test]
+fn back_cancels_the_mark_before_closing() {
+    let mut p = video();
+    p.apply(Action::MoveFocus(Direction::Down));
+    p.set_video(Some(state(true)));
+    assert_eq!(p.hide_overlay(), PlayerEffect::None, "not while marking");
+    assert_eq!(p.apply(Action::Back), PlayerEffect::CancelSeek);
+    assert_eq!(p.layer(), Layer::Bar);
+    p.set_video(Some(state(false)));
+    assert_eq!(p.apply(Action::Back), PlayerEffect::Changed);
+    assert_eq!(p.layer(), Layer::None);
+    assert!(!p.overlay());
+}
+
+#[test]
+fn hiding_the_panel_leaves_the_bar() {
+    let mut p = video();
+    p.apply(Action::MoveFocus(Direction::Down));
+    assert_eq!(p.hide_overlay(), PlayerEffect::Changed);
+    assert_eq!(p.layer(), Layer::None);
+}
+
+#[test]
+fn the_jump_buttons_move_ten_seconds() {
+    let mut p = video();
+    p.apply(Action::ShowOverlay);
+    let row = p.panel_rows()[0].clone();
+    let at = |b| row.iter().position(|&x| x == b).unwrap();
+    assert_eq!(
+        p.press_control(0, at(PanelButton::SeekBack)),
+        PlayerEffect::Jump(Jump::Back)
+    );
+    assert_eq!(
+        p.press_control(0, at(PanelButton::SeekForward)),
+        PlayerEffect::Jump(Jump::Forward)
+    );
+}
+
+#[test]
+fn a_jump_shows_where_it_went() {
+    let mut p = video();
+    p.jumped();
+    assert_eq!(
+        p.notice(),
+        Some(PlayerNotice::Position {
+            position_ms: 600_000,
+            duration_ms: 3_600_000
+        })
+    );
+    p.pause_changed(PauseOutcome::Paused);
+    p.dismiss_notice();
+    p.pause_changed(PauseOutcome::Resumed(Duration::ZERO));
+    assert_eq!(p.notice(), None, "there is no live to be behind");
+}
+
+#[test]
+fn choosing_audio_in_a_video_keeps_the_pause() {
+    let mut p = video();
+    p.set_tracks(vec![
+        track(1, TrackKind::Audio, true),
+        track(2, TrackKind::Audio, false),
+    ]);
+    p.pause_changed(PauseOutcome::Paused);
+    p.toggle_menu(TrackKind::Audio);
+    p.choose(1);
+    assert!(p.paused());
+}
+
+#[test]
+fn nothing_of_this_on_a_live_channel() {
+    let mut p = Player::new(vec![1, 2, 3], 2);
+    p.set_status(Status::Playing);
+    assert_eq!(p.apply(Action::SeekBack), PlayerEffect::Seek(Seek::Back));
+    assert_eq!(p.apply(Action::Restart), PlayerEffect::None);
+    p.apply(Action::ShowOverlay);
+    p.apply(Action::MoveFocus(Direction::Up));
+    assert!(matches!(p.layer(), Layer::Panel { row: 0, .. }));
+    p.apply(Action::Back);
+    assert_eq!(
+        p.apply(Action::MoveFocus(Direction::Up)),
+        PlayerEffect::Play(1)
+    );
+}
+
+#[test]
+fn times_are_written_as_a_clock() {
+    use tolocha_ui::present::clock_time;
+    assert_eq!(clock_time(0), "0:00");
+    assert_eq!(clock_time(245_900), "4:05");
+    assert_eq!(clock_time(3_723_000), "1:02:03");
+    assert_eq!(clock_time(-5), "0:00");
+}
+
+// Specification 004, user story 2 (FR-017).
+
+#[test]
+fn going_on_and_not_being_able_to_are_said() {
+    let mut p = video();
+    p.resumed_from(245_000);
+    assert_eq!(
+        p.notice(),
+        Some(PlayerNotice::ContinuesAt {
+            position_ms: 245_000
+        })
+    );
+    assert!(p.take_new_notice());
+    p.cannot_resume();
+    assert_eq!(p.notice(), Some(PlayerNotice::CannotResume));
+}
+
+#[test]
+fn a_video_has_a_button_to_start_over() {
+    let mut p = video();
+    p.apply(Action::ShowOverlay);
+    let row = p.panel_rows()[0].clone();
+    let at = |b| row.iter().position(|&x| x == b);
+    let restart = at(PanelButton::Restart).expect("on a video");
+    assert_eq!(restart, at(PanelButton::SeekForward).unwrap() + 1);
+    assert_eq!(p.press_control(0, restart), PlayerEffect::SeekTo(0));
+
+    let live = Player::new(vec![1], 1);
+    assert!(!live.panel_rows()[0].contains(&PanelButton::Restart));
+}
+
+// Specification 004, user story 4: the end of a video.
+
+use EndOption as E;
+
+/// The second of three videos has just ended.
+fn ended() -> Player {
+    let mut p = video();
+    let next = p.following();
+    assert_eq!(next, Some(3));
+    assert_eq!(p.ended(next), PlayerEffect::Changed);
+    p
+}
+
+fn right() -> Action {
+    Action::MoveFocus(Direction::Right)
+}
+
+/// Lets the countdown run out; what it asked for.
+fn run_out(p: &mut Player) -> PlayerEffect {
+    for _ in 1..COUNTDOWN_SECONDS {
+        assert_eq!(p.tick_countdown(), PlayerEffect::Changed);
+    }
+    p.tick_countdown()
+}
+
+#[test]
+fn the_end_offers_the_next_one_with_a_countdown() {
+    let p = ended();
+    assert_eq!(p.end_options(), [E::Next, E::Cancel, E::SeeAgain, E::Back]);
+    assert_eq!(p.end_focus(), Some(0));
+    assert_eq!(p.countdown(), Some(COUNTDOWN_SECONDS));
+    assert_eq!(COUNTDOWN_SECONDS, 10);
+    assert_eq!(p.input_context(), InputContext::End);
+    assert!(!p.overlay());
+}
+
+#[test]
+fn the_countdown_plays_the_next_one() {
+    let mut p = ended();
+    assert_eq!(run_out(&mut p), PlayerEffect::Play(3));
+    assert_eq!(p.countdown(), None);
+    assert_eq!(p.end_focus(), None);
+    assert!(p.end_options().is_empty());
+    assert_eq!(p.status(), Status::Loading);
+    assert_eq!(p.tick_countdown(), PlayerEffect::None);
+}
+
+#[test]
+fn next_can_be_chosen_at_once() {
+    let mut p = ended();
+    assert_eq!(p.apply(Action::Activate), PlayerEffect::Play(3));
+    assert_eq!(p.countdown(), None);
+}
+
+#[test]
+fn cancelling_keeps_the_other_options() {
+    let mut p = ended();
+    p.apply(right());
+    assert_eq!(p.apply(Action::Activate), PlayerEffect::Changed);
+    assert_eq!(p.countdown(), None);
+    assert_eq!(p.end_options(), [E::Next, E::SeeAgain, E::Back]);
+    assert_eq!(p.end_focus(), Some(0));
+    assert_eq!(p.tick_countdown(), PlayerEffect::None);
+    assert_eq!(p.input_context(), InputContext::End);
+}
+
+#[test]
+fn see_again_and_back() {
+    let mut p = ended();
+    p.apply(right());
+    p.apply(right());
+    assert_eq!(p.apply(Action::Activate), PlayerEffect::SeeAgain);
+    assert_eq!(p.channel(), 2);
+    assert_eq!(p.status(), Status::Loading);
+    assert_eq!(p.countdown(), None);
+
+    let mut p = ended();
+    assert_eq!(p.apply(Action::Restart), PlayerEffect::SeeAgain);
+
+    let mut p = ended();
+    assert_eq!(p.apply(Action::Back), PlayerEffect::Back(2));
+
+    let mut p = ended();
+    assert_eq!(p.choose_end(3), PlayerEffect::Back(2));
+}
+
+#[test]
+fn without_a_next_video_nothing_is_counted() {
+    let mut p = video();
+    assert_eq!(p.ended(None), PlayerEffect::Changed);
+    assert_eq!(p.end_options(), [E::SeeAgain, E::Back]);
+    assert_eq!(p.end_focus(), Some(0));
+    assert_eq!(p.countdown(), None);
+}
+
+#[test]
+fn the_last_of_the_list_has_no_following_one() {
+    let p = Player::new(vec![1, 2, 3], 3);
+    assert_eq!(p.following(), None);
+}
+
+#[test]
+fn an_end_is_taken_once() {
+    let mut p = ended();
+    p.tick_countdown();
+    assert_eq!(p.ended(Some(3)), PlayerEffect::None);
+    assert_eq!(p.countdown(), Some(COUNTDOWN_SECONDS - 1));
+}
+
+#[test]
+fn after_three_in_a_row_it_waits() {
+    let mut p = Player::new((1..=6).collect(), 1);
+    for expected in 2..=4 {
+        p.set_status(Status::Playing);
+        p.ended(p.following());
+        assert_eq!(run_out(&mut p), PlayerEffect::Play(expected));
+    }
+    p.set_status(Status::Playing);
+    p.ended(p.following());
+    assert_eq!(p.countdown(), None);
+    assert_eq!(p.end_options(), [E::Next, E::SeeAgain, E::Back]);
+}
+
+#[test]
+fn any_action_or_pointer_movement_starts_the_count_over() {
+    for touch in [true, false] {
+        let mut p = Player::new((1..=6).collect(), 1);
+        for _ in 0..3 {
+            p.set_status(Status::Playing);
+            p.ended(p.following());
+            run_out(&mut p);
+        }
+        p.set_status(Status::Playing);
+        if touch {
+            p.show_overlay();
+        } else {
+            p.apply(Action::ToggleMute);
+        }
+        p.ended(p.following());
+        assert_eq!(p.countdown(), Some(COUNTDOWN_SECONDS), "touch: {touch}");
+    }
+}
+
+#[test]
+fn the_list_and_the_background_cancel_the_countdown() {
+    let mut p = ended();
+    assert_eq!(p.apply(Action::ToggleSideList), PlayerEffect::OpenSideList);
+    assert_eq!(p.countdown(), None);
+    // Closing the list goes back to the options: the video is over.
+    assert_eq!(p.close_side_list(), PlayerEffect::CloseSideList);
+    assert_eq!(p.input_context(), InputContext::End);
+    assert_eq!(p.end_options(), [E::Next, E::SeeAgain, E::Back]);
+
+    let mut p = ended();
+    assert_eq!(p.cancel_countdown(), PlayerEffect::Changed);
+    assert_eq!(p.countdown(), None);
+    assert_eq!(p.cancel_countdown(), PlayerEffect::None);
+}
+
+#[test]
+fn changing_entry_leaves_the_end() {
+    let mut p = ended();
+    assert_eq!(p.apply(Action::ChannelPrev), PlayerEffect::Play(1));
+    assert_eq!(p.countdown(), None);
+    assert!(p.end_options().is_empty());
+}
+
+#[test]
+fn the_end_ignores_the_wheel_and_the_video_keys() {
+    let mut p = ended();
+    p.set_video(None);
+    assert_eq!(p.wheel(true), PlayerEffect::None);
+    assert_eq!(p.show_overlay(), PlayerEffect::None);
+    assert_eq!(p.toggle_overlay(), PlayerEffect::None);
+    assert!(!p.overlay());
+    assert_eq!(p.countdown(), Some(COUNTDOWN_SECONDS));
+}
+
+#[test]
+fn a_video_ending_under_the_list_waits() {
+    let mut p = video();
+    p.apply(Action::ToggleSideList);
+    p.ended(p.following());
+    assert_eq!(p.countdown(), None);
+    assert_eq!(p.input_context(), InputContext::SideList);
+    p.close_side_list();
+    assert_eq!(p.input_context(), InputContext::End);
 }

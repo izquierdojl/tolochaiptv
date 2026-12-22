@@ -10,9 +10,12 @@ use std::sync::{Mutex, PoisonError};
 use common::{PLAYLIST, Run, temp_dir};
 use tolocha_core::library::NewPlaylist;
 use tolocha_core::model::{PlaylistId, PlaylistSource};
+use tolocha_core::playback::{Headers, Session};
 use tolocha_core::ports::{CancelToken, FetchError, Store};
+use tolocha_core::progress::{Progress, ProgressState};
 use tolocha_core::redact::SecretUrl;
 use tolocha_core::testing::FakeResponse;
+use tolocha_core::tracks::TrackChoice;
 use tolocha_ui::controllers::playlist_form::PlaylistForm;
 
 const USER: &str = "us3rname";
@@ -76,6 +79,7 @@ fn play_an_unreachable_stream() {
             user_agent: None,
             referrer: None,
             tracks: tolocha_core::tracks::TrackChoice::default(),
+            start_ms: None,
         })
         .unwrap();
     loop {
@@ -127,6 +131,7 @@ fn play_with_tracks_and_statistics(run: &Run, playlist: PlaylistId) {
             user_agent: None,
             referrer: None,
             tracks: TrackChoice::default(),
+            start_ms: None,
         })
         .unwrap();
     let (mut tracks, mut stats) = (None, false);
@@ -145,6 +150,38 @@ fn play_with_tracks_and_statistics(run: &Run, playlist: PlaylistId) {
     };
     let key = "name:uno".parse().unwrap();
     run.store.set_track_choice(playlist, &key, &choice).unwrap();
+}
+
+/// Specification 004, FR-026: what is kept of a video names no address, and neither does what
+/// is logged while it goes on from there.
+fn save_and_resume_videos(run: &Run, playlist: PlaylistId) {
+    let snapshot = run.library.cached_snapshot(playlist).unwrap().unwrap();
+    for channel in &snapshot.channels {
+        let progress = Progress {
+            key: channel.key.clone(),
+            position_ms: 60_000,
+            duration_ms: Some(600_000),
+            state: ProgressState::Partial,
+        };
+        assert_clean("progress", &format!("{progress:?}"));
+        run.store.save_progress(playlist, &progress).unwrap();
+    }
+    assert!(run.store.flush(std::time::Duration::from_secs(2)));
+    let saved = run.store.progress(playlist).unwrap();
+    assert!(!saved.is_empty());
+    assert_clean("stored progress", &format!("{saved:?}"));
+
+    let mut session = Session::new(run.clock.clone(), "test");
+    let channel = &snapshot.channels[0];
+    let commands = session.play_entry(
+        channel,
+        &Headers::default(),
+        TrackChoice::default(),
+        saved.into_iter().find(|p| p.key == channel.key),
+    );
+    log::debug!("{commands:?}");
+    session.save_now();
+    log::debug!("{:?}", session.take_progress());
 }
 
 #[test]
@@ -194,6 +231,8 @@ fn credentials_appear_nowhere() {
         play_an_unreachable_stream();
         play_with_tracks_and_statistics(&run, added.id);
     }
+
+    save_and_resume_videos(&run, added.id);
 
     let log = LOG.lock().unwrap_or_else(PoisonError::into_inner);
     for line in log.iter() {

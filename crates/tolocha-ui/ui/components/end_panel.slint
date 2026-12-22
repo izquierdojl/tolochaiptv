@@ -1,0 +1,54 @@
+// What is offered when a video ends: the next one with its countdown, watching it again or
+// leaving (specification 004, FR-031).
+import { Theme } from "../theme.slint";
+import { FocusButton } from "focus_button.slint";
+
+export enum EndOption { next, cancel, see-again, back }
+
+export component EndPanel inherits Rectangle {
+    in property <[EndOption]> options;
+    in property <int> current;
+    // The name of the next video, empty when there is none.
+    in property <string> next-name;
+    // Seconds left, or -1 without a countdown.
+    in property <int> countdown: -1;
+    callback chosen(index: int);
+
+    function label(option: EndOption) -> string {
+        if option == EndOption.next { return @tr("Next"); }
+        if option == EndOption.cancel { return @tr("Cancel"); }
+        if option == EndOption.see-again { return @tr("Watch again"); }
+        return @tr("Back");
+    }
+
+    height: column.preferred-height;
+    background: Theme.overlay;
+    border-radius: Theme.radius-dialog;
+
+    column := VerticalLayout {
+        padding: 3 * Theme.spacing;
+        spacing: 1.5 * Theme.spacing;
+        Text {
+            text: root.next-name == "" ? @tr("Finished") : @tr("Next: {}", root.next-name);
+            color: Theme.foreground;
+            font-size: Theme.font-title;
+            font-weight: Theme.weight-strong;
+            wrap: word-wrap;
+        }
+        if root.countdown >= 0: Text {
+            text: @tr("Starts in {} s", root.countdown);
+            color: Theme.muted;
+            font-size: Theme.font-channel;
+        }
+        HorizontalLayout {
+            alignment: end;
+            spacing: Theme.spacing;
+            for option[i] in root.options: FocusButton {
+                text: root.label(option);
+                primary: root.current == i;
+                focused: root.current == i;
+                clicked => { root.chosen(i); }
+            }
+        }
+    }
+}

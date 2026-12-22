@@ -4,6 +4,7 @@ use std::collections::HashSet;
 
 use crate::identity::ChannelKey;
 use crate::model::{HistoryEntry, PlaylistId, Timestamp};
+use crate::ports::{Store, StoreError};
 
 /// Entries kept per playlist; the 51st evicts the oldest (FR-030).
 pub const HISTORY_LIMIT: usize = 50;
@@ -53,4 +54,10 @@ impl History {
     pub fn clear(&mut self) {
         self.entries.clear();
     }
+}
+
+/// "Borrar historial": what was watched recently and where the videos were left (FR-025).
+pub fn clear_stored(store: &dyn Store, playlist: PlaylistId) -> Result<(), StoreError> {
+    store.clear_history(playlist)?;
+    store.clear_progress(playlist)
 }
