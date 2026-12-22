@@ -7,7 +7,7 @@
 - **`main`**: lo publicado. Solo recibe `dev` cuando se decide sacar una versión, mediante una
   pull request. Esa PR ejecuta además los benchmarks, el fuzzing y la compilación del APK.
 - **Etiqueta `vX.Y.Z`** sobre `main`: genera los paquetes (AppImage, Flatpak, `.deb`, `.rpm`,
-  `.msi` y APK de depuración) y un borrador de release.
+  `.msi` y APK firmado) y un borrador de release.
 
 Nunca se fuerza una subida (`--force`) a `main` ni a `dev`.
 
