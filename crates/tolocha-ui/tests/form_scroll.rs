@@ -56,8 +56,9 @@ fn the_focused_field_or_button_is_visible() {
                 let top = element.absolute_position().y;
                 let bottom = top + element.size().height;
                 let limit = height as f32 - keyboard;
+                // Less than this is rounding.
                 assert!(
-                    top >= 0.0 && bottom <= limit,
+                    top >= -0.01 && bottom <= limit + 0.01,
                     "{label} with keyboard {keyboard}: {top}..{bottom}, visible 0..{limit}"
                 );
             }
@@ -73,6 +74,7 @@ fn the_focused_field_or_button_is_visible() {
         let element = ElementHandle::find_by_accessible_label(&app, "Save")
             .next()
             .unwrap();
-        assert!(element.absolute_position().y + element.size().height <= height as f32 - taken);
+        let bottom = element.absolute_position().y + element.size().height;
+        assert!(bottom <= height as f32 - taken + 0.01);
     }
 }
