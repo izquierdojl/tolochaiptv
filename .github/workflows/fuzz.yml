@@ -21,8 +21,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  parse_m3u:
-    name: Fuzz M3U parser
+  fuzz:
+    name: Fuzz what comes from outside
     # A draft pull request runs nothing; marking it ready for review starts the run.
     if: github.event.pull_request.draft != true
     runs-on: ubuntu-latest
@@ -32,10 +32,15 @@ jobs:
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-fuzz
-      - name: Run (5 min on PRs, 15 min on schedule)
+      - name: Run (5 min in all on PRs, 15 min on schedule)
         run: |
-          SECS=300
-          if [ "${{ github.event_name }}" = "schedule" ]; then SECS=900; fi
+          SECS=75
+          if [ "${{ github.event_name }}" = "schedule" ]; then SECS=225; fi
+          # Without a valid file to start from, nothing gets past the header of a backup.
+          mkdir -p fuzz/corpus/backup_file
+          cp crates/tolocha-store/tests/fixtures/backup-v1.tolocha fuzz/corpus/backup_file/
           # The prebuilt cargo-fuzz is a musl binary and would default to that target, which
           # the address sanitizer does not support.
-          cargo +nightly fuzz run --target x86_64-unknown-linux-gnu parse_m3u -- -max_total_time=$SECS
+          for target in parse_m3u parse_xmltv sync_message backup_file; do
+            cargo +nightly fuzz run --target x86_64-unknown-linux-gnu $target -- -max_total_time=$SECS
+          done

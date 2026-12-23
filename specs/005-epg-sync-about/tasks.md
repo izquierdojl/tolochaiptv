@@ -313,7 +313,8 @@ bloques B y D, paso 6). Depende de US4.
 - [X] T100 Medir en PC `--bench-startup`, `--bench-zap` y `--mem` frente a T001 y la cobertura de `tolocha-core` y `tolocha-store` (≥ 85 %), y anotar en `specs/005-epg-sync-about/validation.md`
 - [X] T101 Ejecutar los nuevos destinos de fuzz en local y, **solo si el usuario lo autoriza**, añadirlos a `.github/workflows/fuzz.yml`
   > Nota (T101): ejecutados 90 s cada uno con la cobertura del compilador estable, sin AddressSanitizer (no hay
-  > `nightly`): sin fallos. `.github/workflows/fuzz.yml` queda sin tocar hasta que el usuario lo autorice.
+  > `nightly`): sin fallos. Autorizado por el usuario el 2026-12-23: los cuatro destinos
+  > están en `.github/workflows/fuzz.yml`, con el mismo tiempo total que antes.
   > Nota (revisión final): corregidos 12 defectos hallados al revisar el código, cada uno con su prueba salvo el
   > receptor del instalador de Android, el orden de guardado del secreto y el modo «Sustituir» en la interfaz. Se
   > añadió «Unir a mis equipos» a la bienvenida: sin una lista previa no se llegaba a Ajustes y SC-006 no se cumplía.

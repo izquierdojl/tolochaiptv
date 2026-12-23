@@ -251,3 +251,13 @@ significa leído ese día en la documentación oficial.
   previa; no se usa mientras no sea estable.
 - **Miembros**: la retirada de un miembro es definitiva (así un equipo retirado no vuelve por sí solo). Por eso cada unión usa
   claves nuevas y el miembro se identifica por equipo y clave pública.
+
+## Avisos de seguridad aceptados en la 0.5.0 (2026-12-23)
+
+`deny.toml` contiene dos excepciones, que hay que revisar en cada versión:
+
+- **RUSTSEC-2026-0620** (`curve25519-dalek` 4.1.3, a través de `spake2` 0.4.0): resultados incorrectos con AVX-512. En
+  esa versión solo se activa al compilar con Rust *nightly*; los paquetes se compilan con el estable. La corrección
+  está en la 5.1.0, que solo admite la prepublicación `spake2` 0.5. Se quita cuando salga la 0.5 definitiva.
+- **RUSTSEC-2026-0543** (`chrono`): sin mantenimiento, sin fallos conocidos. Slint también la usa, así que cambiarla aquí
+  no la quitaría de la aplicación.
