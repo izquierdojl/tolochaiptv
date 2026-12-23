@@ -483,7 +483,9 @@ impl Tracker {
             return;
         }
         match event {
-            MpvEvent::FileLoaded => self.reload_past_the_end(client),
+            MpvEvent::FileLoaded => {
+                self.reload_past_the_end(client);
+            }
             MpvEvent::PlaybackRestart => self.restarted(client),
             MpvEvent::EndFile { error, .. } if error < 0 => {
                 let err = libmpv2::Error::Raw(error);
@@ -493,7 +495,7 @@ impl Tracker {
             MpvEvent::EndFile { reason, .. } => {
                 // EOF on a live stream: the connection was lost (FR-020). On a video it may be its
                 // end or a cut: the session tells them apart. Stop, quit and redirect are neither.
-                if reason == mpv_end_file_reason::Eof {
+                if reason == mpv_end_file_reason::Eof && !self.reload_past_the_end(client) {
                     self.shared.emit(match self.media {
                         Some(Media::Video { .. }) => EngineEvent::Ended {
                             position_ms: self.position_ms,
@@ -619,26 +621,40 @@ impl Tracker {
     }
 
     /// A video asked to start beyond its end would end at once: it is opened from the start
-    /// instead (research.md R-47).
-    fn reload_past_the_end(&mut self, client: &Mpv) {
-        let Ok(duration) = client.get_property::<f64>("duration") else {
-            return;
-        };
-        let duration_ms = milliseconds(duration);
+    /// instead (research.md R-47). `true` if it was.
+    ///
+    /// mpv does not wait for this thread, so it may have ended and closed the file already, and
+    /// then nothing is known of it: that is asked again on the events that follow.
+    fn reload_past_the_end(&mut self, client: &Mpv) -> bool {
+        let duration_ms = client
+            .get_property::<f64>("duration")
+            .ok()
+            .map(milliseconds);
+        if duration_ms.is_none() && client.get_property::<String>("file-format").is_ok() {
+            // Open and without a duration: a live channel.
+            return false;
+        }
         let mut reload = self
             .shared
             .reload
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
         if !self.current() {
-            return;
+            return false;
         }
-        let Some(again) = reload.take().filter(|r| r.start_ms >= duration_ms - 500) else {
-            return;
+        let past = |r: &Reload| duration_ms.is_none_or(|d| r.start_ms >= d - 500);
+        let Some(again) = reload.take().filter(past) else {
+            return false;
         };
         match ffi::loadfile(client, again.url.expose(), &again.options) {
-            Ok(entry) => self.shared.requested.store(entry, Ordering::SeqCst),
-            Err(err) => log::warn!("loadfile of {} failed: {err}", again.url.redacted()),
+            Ok(entry) => {
+                self.shared.requested.store(entry, Ordering::SeqCst);
+                true
+            }
+            Err(err) => {
+                log::warn!("loadfile of {} failed: {err}", again.url.redacted());
+                false
+            }
         }
     }
 
@@ -656,11 +672,17 @@ impl Tracker {
             return;
         }
         // Replaced while opening: its first picture is not the one that counts.
-        if !self.current() {
+        if !self.current() || self.reload_past_the_end(client) {
             return;
         }
         let media = media_of(client);
         self.first_frame_done = true;
+        // It plays: a later cut must not open it again from the start.
+        *self
+            .shared
+            .reload
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = None;
         self.media = Some(media);
         if let Media::Video { seekable, .. } = media {
             set_cache(client, VIDEO_CACHE);
