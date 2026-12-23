@@ -7,7 +7,7 @@
 - **`main`**: lo publicado. Solo recibe `dev` cuando se decide sacar una versión, mediante una
   pull request. Es ahí donde se ejecutan la CI, los benchmarks, el fuzzing y la compilación del APK.
 - **Etiqueta `vX.Y.Z`** sobre `main`: genera los paquetes (AppImage, Flatpak, `.deb`, `.rpm`,
-  `.msi` y APK firmado) y un borrador de release.
+  `.msi` y APK firmado) y publica la release.
 
 Nunca se fuerza una subida (`--force`) a `main` ni a `dev`.
 
@@ -49,7 +49,8 @@ antes de abrir la PR hacia `main`.
    pasen todos los workflows. Si algo falla, devolverla a borrador, decidir las correcciones,
    subirlas y marcarla de nuevo como lista.
 4. Fusionarla, poner la etiqueta `vX.Y.Z` en `main` y subirla.
-5. Revisar el borrador de release y publicarlo (como pre-release mientras se prueba).
+5. GitHub genera los paquetes y publica la release sola, con la sección del changelog como novedades. Si
+   falta un paquete o el APK no va firmado, la deja en borrador y el workflow falla.
 
 ## Qué dispara la integración continua
 
