@@ -40,6 +40,10 @@ export global AppState {
 
 export component AppWindow inherits Window {
     title: @tr("TolochaIPTV");
+    // Without it Windows shows no icon in the title bar (FR-053).
+    icon: @image-url("../../../assets/branding/emblem.svg");
+    // Read by tests/window_icon.rs.
+    out property <int> icon-width: self.icon.width;
     // Black behind the video; the player view is transparent (src/video.rs).
     background: AppState.screen == Screen.player ? Theme.video-backdrop : Theme.surface;
     default-font-size: Theme.font-channel;
@@ -55,6 +59,8 @@ export component AppWindow inherits Window {
     callback resized(width: length);
 
     changed width => { root.resized(self.width); }
+    // Views cannot read the keyboard of the window.
+    changed virtual-keyboard-size => { FormBridge.keyboard-height = self.virtual-keyboard-size.height; }
     init => { root.resized(self.width); }
 
     // Takes the keyboard focus away from text fields.

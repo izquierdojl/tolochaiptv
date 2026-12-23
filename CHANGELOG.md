@@ -7,6 +7,14 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 
 ## [Unreleased]
 
+### Fixed
+
+- La ventana lleva el icono de la aplicación; en Windows no aparecía en la barra de título.
+- Android: la aplicación se muestra solo en horizontal; en vertical quedaban botones fuera de la
+  pantalla.
+- El formulario de lista se desplaza cuando no cabe, y el teclado en pantalla ya no tapa el campo en el
+  que se escribe.
+
 ## [0.4.0] - 2026-12-23
 
 **Atención: en películas y series cambian `↑`, `↓` y la rueda.** Ya no cambian de canal: `↑` y `↓`

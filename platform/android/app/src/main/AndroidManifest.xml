@@ -18,6 +18,7 @@
 
         <activity
             android:name=".TolochaActivity"
+            android:screenOrientation="sensorLandscape"
             android:exported="true"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density"
             android:windowSoftInputMode="adjustResize">
