@@ -16,6 +16,7 @@ fn apply(engine: &mut dyn PlayerEngine, commands: Vec<Command>) {
             Command::Stop => engine.stop(),
             Command::Pause(paused) => engine.set_paused(paused),
             Command::SeekBy(ms) => engine.seek_by(ms),
+            Command::SeekTo(ms) => engine.seek_to(ms),
             Command::SelectAudio(id) => engine.select_audio(id),
             Command::SelectSubtitles(id) => engine.select_subtitles(id),
         }
@@ -69,4 +70,11 @@ fn mute_is_kept_across_channels() {
         session.play(&snapshot.channels[0], &Headers::default()),
     );
     assert!(engine.muted());
+}
+
+#[test]
+fn jumps_in_a_video_are_recorded() {
+    let mut engine = FakeEngine::new();
+    apply(&mut engine, vec![Command::SeekTo(90_000)]);
+    assert_eq!(engine.calls(), [Call::SeekTo(90_000)]);
 }

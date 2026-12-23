@@ -8,13 +8,14 @@ import { PlaylistsView, PlaylistsBridge, PlaylistItem, PlaylistStatus, RefreshKi
 import { SettingsView, SettingsBridge, SettingsGroup } from "views/settings.slint";
 import { PlayerView, PlayerBridge, PlayerStatus, FailKind, PanelButton, NoticeKind } from "views/player.slint";
 import { TrackEntry, TrackMenuKind, TrackMessage } from "components/track_types.slint";
+import { EndOption } from "components/end_panel.slint";
 import { InfoField, InfoRow } from "components/info_types.slint";
 import { ChannelItem } from "components/channel_row.slint";
 import { Toast } from "components/toast.slint";
 import { ConfirmDialog } from "components/confirm_dialog.slint";
 
 import { PointerBridge } from "components/pointer.slint";
-export { PointerBridge, Theme, FormFactor, WelcomeBridge, FormBridge, FormErrorKind, FormField, BrowseBridge, GroupItem, BrowseColumn, GroupKind, ChannelItem, SearchBridge, SearchFocusKind, MenuBridge, MenuItemKind, PlaylistsBridge, PlaylistItem, PlaylistStatus, RefreshKind, AgoUnit, SettingsBridge, SettingsGroup, PlayerBridge, PlayerStatus, FailKind, PanelButton, NoticeKind, TrackEntry, TrackMenuKind, TrackMessage, InfoField, InfoRow }
+export { PointerBridge, Theme, FormFactor, WelcomeBridge, FormBridge, FormErrorKind, FormField, BrowseBridge, GroupItem, BrowseColumn, GroupKind, ChannelItem, SearchBridge, SearchFocusKind, MenuBridge, MenuItemKind, PlaylistsBridge, PlaylistItem, PlaylistStatus, RefreshKind, AgoUnit, SettingsBridge, SettingsGroup, PlayerBridge, PlayerStatus, FailKind, PanelButton, NoticeKind, EndOption, TrackEntry, TrackMenuKind, TrackMessage, InfoField, InfoRow }
 
 export enum Screen { loading, welcome, form, browse, search, playlists, settings, player }
 
@@ -153,7 +154,7 @@ export component AppWindow inherits Window {
 
                 if AppState.dialog == DialogKind.clear-history: ConfirmDialog {
                     title: @tr("Clear history?");
-                    message: @tr("The list of recently watched channels of this playlist will be emptied.");
+                    message: @tr("The list of recently watched channels of this playlist will be emptied, and where its films and episodes were left will be forgotten.");
                     confirm-text: @tr("Clear");
                     cancel-text: @tr("Cancel");
                     focused-button: AppState.dialog-confirm-focused ? 0 : 1;

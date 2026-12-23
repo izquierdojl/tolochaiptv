@@ -7,8 +7,10 @@ use std::time::{Duration, Instant};
 
 use libmpv2::{Format, Mpv, mpv_end_file_reason, mpv_error};
 
+use tolocha_core::redact::SecretUrl;
 use tolocha_core::timeshift::Window;
 use tolocha_core::tracks::{Track, TrackKind};
+use tolocha_core::video::Media;
 
 use super::ffi::{self, MpvEvent};
 use super::surface::MpvVideoSurface;
@@ -54,6 +56,38 @@ const OPTIONS: &[(&str, &str)] = &[
     ("audio-client-name", "TolochaIPTV"),
 ];
 
+/// Forward and back parts of the cache: of a live channel, and of a video, where the same total
+/// keeps part of what was seen (research.md R-45).
+const LIVE_CACHE: (i64, i64) = (48 << 20, 1 << 20);
+const VIDEO_CACHE: (i64, i64) = (32 << 20, 16 << 20);
+
+fn set_cache(mpv: &Mpv, (forward, back): (i64, i64)) {
+    for (name, bytes) in [
+        ("demuxer-max-bytes", forward),
+        ("demuxer-max-back-bytes", back),
+    ] {
+        if let Err(err) = mpv.set_property(name, bytes) {
+            log::warn!("libmpv did not take {name}: {err}");
+        }
+    }
+}
+
+/// What it takes to open the current video again from the start.
+struct Reload {
+    url: SecretUrl,
+    options: String,
+    start_ms: i64,
+}
+
+impl std::fmt::Debug for Reload {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Reload").finish_non_exhaustive()
+    }
+}
+
+/// A jump slower than this says that it is loading.
+const SLOW_SEEK: Duration = Duration::from_millis(500);
+
 const BUFFER_PERIOD: Duration = Duration::from_millis(500);
 
 const PAUSED_FOR_CACHE: u64 = 1;
@@ -74,9 +108,22 @@ pub(super) struct Shared {
     pub(super) surface_attached: AtomicBool,
     /// Statistics are wanted.
     stats: AtomicBool,
+    /// Set when the current file was asked to start somewhere. Held while loading, so that the
+    /// event thread never replaces a newer file.
+    reload: Mutex<Option<Reload>>,
+    /// The current file is a video that can be jumped in freely.
+    seekable_video: AtomicBool,
+    /// When the jump under way in a video was asked for.
+    seek_since: Mutex<Option<Instant>>,
 }
 
 impl Shared {
+    fn seek_since(&self) -> std::sync::MutexGuard<'_, Option<Instant>> {
+        self.seek_since
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
     pub(super) fn emit(&self, event: EngineEvent) {
         self.subscribers
             .lock()
@@ -214,6 +261,14 @@ impl PlayerEngine for MpvEngine {
         }
         options.push("sid=no".to_owned());
         let options = options.join(",");
+        let start_ms = request.start_ms.filter(|&ms| ms > 0);
+        let with_start = match start_ms {
+            #[allow(clippy::cast_precision_loss)]
+            Some(ms) => format!("{options},start={:.3}", ms as f64 / 1000.0),
+            None => options.clone(),
+        };
+        self.shared.seekable_video.store(false, Ordering::SeqCst);
+        set_cache(self.mpv, LIVE_CACHE);
         self.set_paused(false);
         self.shared.awaiting_frame.store(false, Ordering::SeqCst);
         *self
@@ -221,12 +276,23 @@ impl PlayerEngine for MpvEngine {
             .loaded_at
             .lock()
             .unwrap_or_else(PoisonError::into_inner) = Some(Instant::now());
-        let entry = ffi::loadfile(self.mpv, request.url.expose(), &options).map_err(|err| {
+        let mut reload = self
+            .shared
+            .reload
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        *reload = None;
+        let entry = ffi::loadfile(self.mpv, request.url.expose(), &with_start).map_err(|err| {
             // The error never contains the URL; log it as given by libmpv.
             log::warn!("loadfile of {} failed: {err}", request.url.redacted());
             EngineError::Internal
         })?;
         self.shared.requested.store(entry, Ordering::SeqCst);
+        *reload = start_ms.map(|start_ms| Reload {
+            url: request.url,
+            options,
+            start_ms,
+        });
         Ok(())
     }
 
@@ -264,13 +330,47 @@ impl PlayerEngine for MpvEngine {
         }
     }
 
+    fn seek_to(&mut self, milliseconds: i64) {
+        let Ok(position) = self.mpv.get_property::<f64>("time-pos") else {
+            return;
+        };
+        #[allow(clippy::cast_precision_loss)]
+        let target = milliseconds as f64 / 1000.0;
+        // mpv ignores a jump out of the buffer of a source without ranges, and says it went
+        // well (R-44).
+        let reachable = self.shared.seekable_video.load(Ordering::SeqCst)
+            || ffi::cache_state(self.mpv).is_some_and(|state| {
+                state
+                    .ranges
+                    .iter()
+                    .any(|&(start, end)| (start..=end).contains(&target))
+            });
+        if !reachable {
+            #[allow(clippy::cast_possible_truncation)]
+            let jump = milliseconds - (position * 1000.0) as i64;
+            self.shared.emit(EngineEvent::JumpIgnored(jump));
+            return;
+        }
+        *self.shared.seek_since() = Some(Instant::now());
+        let seconds = format!("{target:.3}");
+        if let Err(err) = self.mpv.command("seek", &[&seconds, "absolute+exact"]) {
+            log::warn!("mpv seek failed: {err}");
+            *self.shared.seek_since() = None;
+        }
+    }
+
     fn select_audio(&mut self, id: Option<i64>) {
+        let seekable_video = self.shared.seekable_video.load(Ordering::SeqCst);
         let value = id.map_or_else(|| "auto".to_owned(), |id| id.to_string());
         if let Err(err) = self.mpv.set_property("aid", value.as_str()) {
             log::warn!("libmpv did not take the audio track: {err}");
             return;
         }
-        // Only the active track is kept: without this the change waits for the buffer (R-33).
+        // Only the active track is kept: without this the change waits for the buffer (R-33). A
+        // file that can be jumped in is read again from here by mpv itself (R-48).
+        if seekable_video {
+            return;
+        }
         if let Err(err) = self.mpv.command("drop-buffers", &[]) {
             log::warn!("mpv drop-buffers failed: {err}");
         }
@@ -323,6 +423,10 @@ struct Tracker {
     full_sent: bool,
     /// The last list of tracks published for this file.
     tracks: Vec<Track>,
+    /// What the current file is, once opened.
+    media: Option<Media>,
+    /// Its last known position.
+    position_ms: i64,
 }
 
 impl Tracker {
@@ -335,6 +439,8 @@ impl Tracker {
             published: Instant::now(),
             full_sent: false,
             tracks: Vec::new(),
+            media: None,
+            position_ms: 0,
         }
     }
 
@@ -348,6 +454,7 @@ impl Tracker {
                 MpvEvent::Shutdown => return,
                 event => self.on_event(client, event),
             }
+            self.watch_seek();
             if self.published.elapsed() >= BUFFER_PERIOD {
                 self.published = Instant::now();
                 self.publish_buffer(client);
@@ -365,6 +472,9 @@ impl Tracker {
                 self.buffering = false;
                 self.full_sent = false;
                 self.tracks.clear();
+                self.media = None;
+                self.position_ms = 0;
+                *self.shared.seek_since() = None;
                 self.shared.emit(EngineEvent::Opening);
             }
             return;
@@ -373,6 +483,9 @@ impl Tracker {
             return;
         }
         match event {
+            MpvEvent::FileLoaded => {
+                self.reload_past_the_end(client);
+            }
             MpvEvent::PlaybackRestart => self.restarted(client),
             MpvEvent::EndFile { error, .. } if error < 0 => {
                 let err = libmpv2::Error::Raw(error);
@@ -380,10 +493,15 @@ impl Tracker {
                 self.shared.emit(EngineEvent::Failed(map_error(&err)));
             }
             MpvEvent::EndFile { reason, .. } => {
-                // EOF on a live stream: the connection was lost (FR-020). Stop, quit and
-                // redirect are not failures.
-                if reason == mpv_end_file_reason::Eof {
-                    self.shared.emit(EngineEvent::StreamLost);
+                // EOF on a live stream: the connection was lost (FR-020). On a video it may be its
+                // end or a cut: the session tells them apart. Stop, quit and redirect are neither.
+                if reason == mpv_end_file_reason::Eof && !self.reload_past_the_end(client) {
+                    self.shared.emit(match self.media {
+                        Some(Media::Video { .. }) => EngineEvent::Ended {
+                            position_ms: self.position_ms,
+                        },
+                        _ => EngineEvent::StreamLost,
+                    });
                 }
             }
             MpvEvent::VideoReconfig => {
@@ -432,6 +550,18 @@ impl Tracker {
         }
     }
 
+    /// A jump that takes long shows that something is loading.
+    fn watch_seek(&mut self) {
+        let slow = self
+            .shared
+            .seek_since()
+            .is_some_and(|since| since.elapsed() >= SLOW_SEEK);
+        if slow && !self.buffering && self.current() {
+            self.buffering = true;
+            self.shared.emit(EngineEvent::Buffering { percent: 0 });
+        }
+    }
+
     /// The window the session limits its jumps with, and the end of a pause that filled up.
     fn publish_buffer(&mut self, client: &Mpv) {
         if !self.current() || !self.first_frame_done {
@@ -454,6 +584,7 @@ impl Tracker {
         // mpv has no range for a moment after a full buffer drops its beginning, and it would
         // ignore a jump without saying so: an empty window tells that none can be made.
         let (start, end) = range.copied().unwrap_or((position, position));
+        self.position_ms = milliseconds(position);
         self.shared.emit(EngineEvent::Buffer(Window {
             start_ms: milliseconds(start),
             position_ms: milliseconds(position),
@@ -489,12 +620,79 @@ impl Tracker {
         }
     }
 
+    /// A video asked to start beyond its end would end at once: it is opened from the start
+    /// instead (research.md R-47). `true` if it was.
+    ///
+    /// mpv does not wait for this thread, so it may have ended and closed the file already, and
+    /// then nothing is known of it: that is asked again on the events that follow.
+    fn reload_past_the_end(&mut self, client: &Mpv) -> bool {
+        let duration_ms = client
+            .get_property::<f64>("duration")
+            .ok()
+            .map(milliseconds);
+        if duration_ms.is_none() && client.get_property::<String>("file-format").is_ok() {
+            // Open and without a duration: a live channel.
+            return false;
+        }
+        let mut reload = self
+            .shared
+            .reload
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if !self.current() {
+            return false;
+        }
+        let past = |r: &Reload| duration_ms.is_none_or(|d| r.start_ms >= d - 500);
+        let Some(again) = reload.take().filter(past) else {
+            return false;
+        };
+        match ffi::loadfile(client, again.url.expose(), &again.options) {
+            Ok(entry) => {
+                self.shared.requested.store(entry, Ordering::SeqCst);
+                true
+            }
+            Err(err) => {
+                log::warn!("loadfile of {} failed: {err}", again.url.redacted());
+                false
+            }
+        }
+    }
+
     fn restarted(&mut self, client: &Mpv) {
         if self.first_frame_done {
+            if let Some(since) = self.shared.seek_since().take() {
+                log::debug!("seek took {} ms", since.elapsed().as_millis());
+                self.buffering = false;
+            }
+            // Where a jump in a video landed, also while paused.
+            if matches!(self.media, Some(Media::Video { .. })) {
+                self.publish_buffer(client);
+            }
             self.shared.emit(EngineEvent::Playing);
             return;
         }
+        // Replaced while opening: its first picture is not the one that counts.
+        if !self.current() || self.reload_past_the_end(client) {
+            return;
+        }
+        let media = media_of(client);
         self.first_frame_done = true;
+        // It plays: a later cut must not open it again from the start.
+        *self
+            .shared
+            .reload
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = None;
+        self.media = Some(media);
+        if let Media::Video { seekable, .. } = media {
+            set_cache(client, VIDEO_CACHE);
+            self.shared.seekable_video.store(seekable, Ordering::SeqCst);
+        }
+        self.position_ms = client
+            .get_property::<f64>("time-pos")
+            .map(milliseconds)
+            .unwrap_or_default();
+        self.shared.emit(EngineEvent::Media(media));
         self.publish_tracks(client);
         let has_video = client.get_property::<String>("video-format").is_ok();
         if has_video && self.shared.surface_attached.load(Ordering::SeqCst) {
@@ -506,6 +704,32 @@ impl Tracker {
             });
             self.shared.emit(EngineEvent::Playing);
         }
+    }
+}
+
+/// Whether what was opened is a file with a beginning and an end. The duration alone does not
+/// tell: mpv gives one to live channels too (research.md R-43).
+fn media_of(client: &Mpv) -> Media {
+    let duration_ms = client
+        .get_property::<f64>("duration")
+        .ok()
+        .filter(|d| d.is_finite() && *d > 0.0)
+        .map(milliseconds);
+    let seekable = client.get_property::<bool>("seekable").unwrap_or(false);
+    let whole_file = || {
+        let format = client
+            .get_property::<String>("file-format")
+            .unwrap_or_default();
+        client.get_property::<i64>("file-size").is_ok()
+            && !format.contains("mpegts")
+            && !format.contains("hls")
+    };
+    match duration_ms {
+        Some(duration_ms) if seekable || whole_file() => Media::Video {
+            duration_ms,
+            seekable,
+        },
+        _ => Media::Live,
     }
 }
 

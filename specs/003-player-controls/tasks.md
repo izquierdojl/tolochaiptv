@@ -220,6 +220,7 @@ almacén).
 - [X] T068 Hide the idle pointer over the video in `crates/tolocha-ui/ui/app.slint`, `crates/tolocha-ui/ui/views/player.slint` and `crates/tolocha-ui/src/pointer.rs` (R-42) (depends on T066)
 - [X] T069 Update `CHANGELOG.md` and `docs/uso.md`
 - [X] T070 Redraw `assets/branding/emblem.svg` with a satellite dish, waves and a globe instead of the play symbol, regenerate the icons with `assets/branding/generate.sh` and update `docs/identidad-visual.md`
+- [X] T071 [US6] Add the screen, processor and memory of the system to the information: tests and rows in `crates/tolocha-ui/`, reading in `crates/tolocha-app/src/platform/system.rs` (Linux, Android, Windows), and docs (FR-035)
 
 ---
 
@@ -299,3 +300,21 @@ implementado y validado, y solo cuando el usuario lo decida.
 - Commits en inglés según Conventional Commits, sin línea de coautoría; se agrupan y se sube a `dev`
   solo cuando el usuario lo pida.
 - Marcar cada tarea al terminarla.
+
+---
+
+## Cierre (2026-12-22)
+
+El usuario da la especificación por cerrada tras probar la aplicación, incluida la información del equipo
+(FR-035). La 0.3.0 está publicada; FR-035 queda en `dev` para la versión siguiente.
+
+Se cierran sin completar, y por eso siguen sin marcar:
+
+- **T051**: subtítulos DVB (no hay fuente de prueba) y fuentes de los subtítulos de texto en Android.
+- **T063**: solo falta probar el motor con mpv 0.42.0. `cargo deny`, la cobertura y Windows pasaron en la CI
+  de la PR de la 0.3.0.
+- **T064**: el usuario probó la aplicación a su satisfacción, sin anotar cada paso ni medir SC-003 ni la
+  memoria con la lista lateral abierta.
+- **T065**: no consta un resultado en Android o en la caja de TV.
+
+Lo que falle en ellas se tratará como un error nuevo.

@@ -13,6 +13,7 @@ use crate::model::{
     CertificateProblem, Favorite, HistoryEntry, LoadOutcome, PlaylistId, PlaylistName,
     RefreshPolicy, Settings, Timestamp,
 };
+use crate::progress::Progress;
 use crate::redact::{RedactedUrl, SecretUrl};
 use crate::snapshot::PlaylistSnapshot;
 use crate::tracks::TrackChoice;
@@ -166,6 +167,19 @@ pub trait Store: Send + Sync {
     ) -> Result<(), StoreError>;
     fn history(&self, id: PlaylistId) -> Result<Vec<HistoryEntry>, StoreError>;
     fn clear_history(&self, id: PlaylistId) -> Result<(), StoreError>;
+
+    /// Where the films and episodes of a playlist were left. Waits for the database: not for
+    /// the interface thread.
+    fn progress(&self, id: PlaylistId) -> Result<Vec<Progress>, StoreError>;
+    /// Stores it durably without waiting, keeping [`PROGRESS_LIMIT`](crate::progress::PROGRESS_LIMIT)
+    /// per playlist. The writes of progress are applied in the order asked.
+    fn save_progress(&self, id: PlaylistId, progress: &Progress) -> Result<(), StoreError>;
+    /// Forgets one video, without waiting.
+    fn delete_progress(&self, id: PlaylistId, key: &ChannelKey) -> Result<(), StoreError>;
+    /// Forgets every video of the playlist, without waiting.
+    fn clear_progress(&self, id: PlaylistId) -> Result<(), StoreError>;
+    /// Waits for the writes already asked, `limit` at most; `false` if they are not done.
+    fn flush(&self, limit: std::time::Duration) -> bool;
     fn hidden_groups(&self, id: PlaylistId) -> Result<HashSet<String>, StoreError>;
     fn set_group_hidden(
         &self,

@@ -13,6 +13,9 @@ export struct ChannelItem {
     unavailable: bool,
     logo: image,
     has-logo: bool,
+    // Videos: percentage seen of one left halfway (0: none), or watched to the end.
+    progress: int,
+    watched: bool,
 }
 
 export component ChannelRow inherits FocusRow {
@@ -64,6 +67,34 @@ export component ChannelRow inherits FocusRow {
         if root.item.unavailable: Text {
             text: @tr("Not available");
             color: Theme.danger-text;
+            font-size: Theme.font-secondary;
+            vertical-alignment: center;
+        }
+        // Text as well as the bar or color (specification 004, FR-021).
+        if root.item.progress > 0: VerticalLayout {
+            alignment: center;
+            spacing: Theme.spacing / 2;
+            width: Theme.tv ? 112px : 64px;
+            Text {
+                text: root.item.progress + " %";
+                color: Theme.muted;
+                font-size: Theme.font-secondary;
+                horizontal-alignment: right;
+            }
+            Rectangle {
+                height: Theme.spacing / 2;
+                // The fill of a focused row has the color of the track.
+                background: root.focused ? Theme.pine-400 : Theme.line-strong;
+                Rectangle {
+                    x: 0;
+                    width: parent.width * root.item.progress / 100;
+                    background: Theme.brand;
+                }
+            }
+        }
+        if root.item.watched: Text {
+            text: @tr("✓ Watched");
+            color: Theme.muted;
             font-size: Theme.font-secondary;
             vertical-alignment: center;
         }

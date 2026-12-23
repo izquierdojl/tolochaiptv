@@ -3,7 +3,7 @@
 //! "Borrar historial" confirmation.
 
 use tolocha_core::favorites::{FavoriteState, Favorites};
-use tolocha_core::history::History;
+use tolocha_core::history::{self, History};
 use tolocha_core::identity::{self, ChannelKey};
 use tolocha_core::model::PlaylistId;
 use tolocha_core::ports::{Clock, Store};
@@ -158,7 +158,8 @@ impl Ui {
         };
         let is_favorite = state.browse.is_favorite(&target.key);
         let count = state.favorites.items().len();
-        self.menu = ContextMenu::for_target(target, is_favorite, count);
+        let video = self.video_items(&target);
+        self.menu = ContextMenu::for_target(target, is_favorite, count, video);
         if let Some(app) = self.window() {
             present::menu(&app, self.menu.as_ref());
         }
@@ -184,6 +185,13 @@ impl Ui {
                         self.toggle_favorite(target.key, &target.name);
                     }
                     MenuItem::Move => self.browse_select(|b| b.start_move()),
+                    MenuItem::FromStart => {
+                        if let Some(channel) = target.channel {
+                            self.play_from_start(channel);
+                        }
+                    }
+                    MenuItem::MarkWatched => self.mark_video(&target, true),
+                    MenuItem::MarkUnwatched => self.mark_video(&target, false),
                     MenuItem::ClearHistory => self.ask_clear_history(),
                 }
                 return;
@@ -232,9 +240,12 @@ impl Ui {
             && let Some(state) = self.browse.as_mut()
         {
             state.history.clear();
-            if let Err(err) = self.services.store.clear_history(state.playlist) {
+            let playlist = state.playlist;
+            if let Err(err) = history::clear_stored(&*self.services.store, playlist) {
                 log::warn!("could not clear history: {err}");
             }
+            // The video on screen, if any, is not saved again either (FR-025).
+            self.forget_progress(playlist);
             self.refresh_personal();
         }
         self.show_notice();

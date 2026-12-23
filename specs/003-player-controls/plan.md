@@ -42,7 +42,7 @@ validación manual de [quickstart.md](./quickstart.md).
 **Constraints**: memoria propia < 250 MB a 1080p con el búfer lleno (estimación: 238 a 242 MB); ninguna
 lectura de mpv en el hilo de la interfaz.
 
-**Scale/Scope**: 34 requisitos, 6 historias; dos componentes de interfaz nuevos y dos módulos del núcleo.
+**Scale/Scope**: 35 requisitos, 6 historias; dos componentes de interfaz nuevos y dos módulos del núcleo.
 
 ## Constitution Check
 

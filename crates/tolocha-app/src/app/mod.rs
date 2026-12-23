@@ -45,6 +45,7 @@ use crate::search_worker::{SearchRequest, SearchWorker};
 mod manage;
 mod personal;
 mod player;
+mod progress;
 use crate::workers::Workers;
 pub use player::Engine;
 
@@ -170,6 +171,7 @@ struct Ui {
     fps_timer: slint::Timer,
     sync_timer: slint::Timer,
     mem_timer: slint::Timer,
+    progress: progress::ProgressCache,
 }
 
 thread_local! {
@@ -236,6 +238,14 @@ pub fn run(
             let _ = app.upgrade_in_event_loop(move |app| app.window().dispatch_event(event));
         }
     });
+    // Queued for the UI thread like the keys, without waiting on the one of Java.
+    #[cfg(target_os = "android")]
+    crate::platform::android::set_background_sink({
+        let app = app.as_weak();
+        move || {
+            let _ = app.upgrade_in_event_loop(|_| with_ui(Ui::background));
+        }
+    });
     let playback = player::Playback::new(&app, engine);
     if let Err(err) = slint::select_bundled_translation(settings.language.code()) {
         log::warn!("translation not selected: {err:?}");
@@ -264,6 +274,7 @@ pub fn run(
         fps_timer: slint::Timer::default(),
         sync_timer: slint::Timer::default(),
         mem_timer: slint::Timer::default(),
+        progress: progress::ProgressCache::default(),
     }));
     UI.with(|cell| *cell.borrow_mut() = Some(Rc::clone(&ui)));
 
@@ -341,6 +352,7 @@ pub fn run(
         schedule_snapshot(&app, path);
     }
     let result = app.run().map_err(|e| e.to_string());
+    with_ui(Ui::shutdown_progress);
     UI.with(|cell| cell.borrow_mut().take());
     result
 }
@@ -654,6 +666,7 @@ impl Ui {
             }
         }
         self.update_logo_headers();
+        self.load_progress(id);
         self.refresh_personal();
         self.services.workers.run(move || {
             let index = Arc::new(SearchIndex::build(Arc::clone(&snapshot)));
@@ -743,6 +756,7 @@ impl Ui {
             return false;
         };
         let press = KeyPress { key, shift, ctrl };
+        self.playback.key_repeat = repeat;
         // Held letters and Space act once; arrows keep repeating, and text is typed.
         if repeat && matches!(key, Key::Char(_) | Key::Space | Key::Pause) && !self.text_focused() {
             return true;
@@ -797,7 +811,11 @@ impl Ui {
     }
 
     fn on_key_released(&mut self, text: &str) {
-        if Key::from_slint(text) == Some(Key::Enter)
+        let key = Key::from_slint(text);
+        if matches!(key, Some(Key::Left | Key::Right)) {
+            self.player_arrow_released();
+        }
+        if key == Some(Key::Enter)
             && let Some(action) = self.long_press.release()
         {
             self.hold_timer.stop();

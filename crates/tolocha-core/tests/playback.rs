@@ -11,9 +11,11 @@ use tolocha_core::playback::{
     PlaybackState, Seek, SeekOutcome, Session,
 };
 use tolocha_core::ports::Clock;
+use tolocha_core::progress::{Progress, ProgressState, ProgressUpdate};
 use tolocha_core::testing::FakeClock;
 use tolocha_core::timeshift::Window;
 use tolocha_core::tracks::{SubtitleChoice, Track, TrackChoice, TrackKind};
+use tolocha_core::video::{Direction, Media};
 
 const LIST: &str = "#EXTM3U
 #EXTINF:-1,Uno
@@ -438,4 +440,518 @@ fn the_screen_stays_on_only_while_a_channel_plays() {
     assert!(s.needs_screen(), "{:?}", s.state());
     s.stop();
     assert!(!s.needs_screen(), "stopped");
+}
+
+// Specification 004: films and episodes (research.md R-43 and R-46).
+
+const HOUR_TENTH: i64 = 600_000;
+
+fn video(seekable: bool) -> EngineEvent {
+    EngineEvent::Media(Media::Video {
+        duration_ms: HOUR_TENTH,
+        seekable,
+    })
+}
+
+fn at(position_ms: i64) -> EngineEvent {
+    EngineEvent::Buffer(Window {
+        start_ms: position_ms,
+        position_ms,
+        end_ms: position_ms + 30_000,
+    })
+}
+
+fn watching_video(seekable: bool) -> (Session, Arc<FakeClock>) {
+    let (mut s, clock) = session();
+    s.play(&channels()[0], &Headers::default());
+    s.on_event(video(seekable));
+    s.on_event(first_frame());
+    s.on_event(at(100_000));
+    (s, clock)
+}
+
+fn attempt(s: &Session) -> u8 {
+    match s.state() {
+        PlaybackState::Reconnecting { attempt, .. } => *attempt,
+        other => panic!("not reconnecting: {other:?}"),
+    }
+}
+
+/// Waits for the reconnection and gets the picture back; returns where it was reopened.
+fn reopen(s: &mut Session, clock: &FakeClock) -> Option<i64> {
+    clock.advance(Duration::from_secs(4));
+    let commands = s.tick();
+    let [Command::Play(request)] = commands.as_slice() else {
+        panic!("no reopening: {commands:?}")
+    };
+    let start = request.start_ms;
+    s.on_event(video(true));
+    s.on_event(first_frame());
+    start
+}
+
+fn ended(position_ms: i64) -> EngineEvent {
+    EngineEvent::Ended { position_ms }
+}
+
+#[test]
+fn the_end_of_a_video_is_not_a_failure() {
+    let (mut s, _clock) = watching_video(true);
+    let (commands, fact) = s.on_event(ended(HOUR_TENTH - 5_000));
+    assert!(commands.is_empty(), "{commands:?}");
+    assert_eq!(fact, Some(PlaybackEvent::Finished));
+    assert!(matches!(s.state(), PlaybackState::Ended { .. }));
+    assert!(!s.needs_screen(), "FR-020");
+    assert_eq!(s.next_deadline(), None);
+}
+
+#[test]
+fn a_cut_in_the_middle_reconnects_where_it_was() {
+    let (mut s, clock) = watching_video(true);
+    let (commands, fact) = s.on_event(ended(200_000));
+    assert!(commands.is_empty());
+    assert_eq!(fact, None);
+    assert_eq!(attempt(&s), 1);
+    assert!(s.needs_screen());
+    assert_eq!(reopen(&mut s, &clock), Some(200_000));
+    assert!(matches!(s.state(), PlaybackState::Playing { .. }));
+}
+
+#[test]
+fn a_network_error_in_a_video_reconnects_at_the_last_position() {
+    let (mut s, clock) = watching_video(true);
+    s.on_event(EngineEvent::Failed(EngineError::Network));
+    assert_eq!(attempt(&s), 1);
+    assert_eq!(reopen(&mut s, &clock), Some(100_000));
+}
+
+#[test]
+fn a_second_cut_without_progress_is_the_next_attempt_and_not_the_end() {
+    let (mut s, clock) = watching_video(true);
+    s.on_event(ended(200_000));
+    reopen(&mut s, &clock);
+    s.on_event(at(203_000));
+    let (_, fact) = s.on_event(ended(203_000));
+    assert_eq!(fact, None);
+    assert_eq!(attempt(&s), 2, "playing again does not reset the count");
+}
+
+#[test]
+fn going_well_past_the_cut_resets_the_attempts() {
+    let (mut s, clock) = watching_video(true);
+    s.on_event(ended(200_000));
+    reopen(&mut s, &clock);
+    s.on_event(at(206_000));
+    s.on_event(ended(207_000));
+    assert_eq!(attempt(&s), 1);
+}
+
+#[test]
+fn three_attempts_without_progress_are_an_error() {
+    let (mut s, clock) = watching_video(true);
+    let mut opened = 0;
+    for _ in 0..3 {
+        s.on_event(ended(300_000));
+        reopen(&mut s, &clock);
+        opened += 1;
+    }
+    let (commands, fact) = s.on_event(ended(300_000));
+    assert_eq!(commands, [Command::Stop]);
+    assert_eq!(fact, None, "not the end: nothing is marked nor chained");
+    assert_eq!(opened, 3, "an incomplete file cannot loop");
+    assert!(matches!(
+        s.state(),
+        PlaybackState::Failed {
+            reason: FailReason::Network,
+            ..
+        }
+    ));
+    // Retry starts over from where it was, with all its attempts.
+    let commands = s.retry();
+    let [Command::Play(request)] = commands.as_slice() else {
+        panic!("{commands:?}")
+    };
+    assert_eq!(request.start_ms, Some(300_000));
+    s.on_event(video(true));
+    s.on_event(first_frame());
+    s.on_event(ended(300_000));
+    assert_eq!(attempt(&s), 1);
+}
+
+#[test]
+fn attempts_exhausted_past_95_percent_are_the_end() {
+    let (mut s, clock) = watching_video(true);
+    for _ in 0..3 {
+        s.on_event(ended(575_000));
+        reopen(&mut s, &clock);
+    }
+    let (_, fact) = s.on_event(ended(575_000));
+    assert_eq!(fact, Some(PlaybackEvent::Finished));
+    assert!(matches!(s.state(), PlaybackState::Ended { .. }));
+}
+
+#[test]
+fn a_reconnection_that_shows_no_picture_counts_too() {
+    let (mut s, clock) = watching_video(true);
+    s.on_event(ended(200_000));
+    clock.advance(Duration::from_secs(1));
+    assert_eq!(plays(&s.tick()), 1);
+    clock.advance(Duration::from_secs(10));
+    s.tick();
+    assert_eq!(attempt(&s), 2);
+}
+
+#[test]
+fn without_seeking_a_cut_is_an_error_and_never_restarts_on_its_own() {
+    let (mut s, clock) = watching_video(false);
+    let (commands, fact) = s.on_event(ended(200_000));
+    assert_eq!(commands, [Command::Stop]);
+    assert_eq!(fact, None);
+    assert!(matches!(
+        s.state(),
+        PlaybackState::Failed {
+            reason: FailReason::CannotContinue,
+            ..
+        }
+    ));
+    clock.advance(Duration::from_secs(30));
+    assert!(s.tick().is_empty());
+    let commands = s.retry();
+    let [Command::Play(request)] = commands.as_slice() else {
+        panic!("{commands:?}")
+    };
+    assert_eq!(request.start_ms, None);
+}
+
+#[test]
+fn a_new_channel_starts_from_nothing() {
+    let (mut s, _clock) = watching_video(true);
+    s.on_event(ended(200_000));
+    let commands = s.play(&channels()[1], &Headers::default());
+    let [Command::Play(request)] = commands.as_slice() else {
+        panic!("{commands:?}")
+    };
+    assert_eq!(request.start_ms, None);
+    s.on_event(first_frame());
+    s.on_event(EngineEvent::StreamLost);
+    assert_eq!(attempt(&s), 1);
+}
+
+#[test]
+fn on_a_live_channel_the_end_of_the_data_is_a_lost_stream() {
+    let (mut s, _clock) = session();
+    s.play(&channels()[0], &Headers::default());
+    s.on_event(EngineEvent::Media(Media::Live));
+    s.on_event(first_frame());
+    let (commands, fact) = s.on_event(ended(200_000));
+    assert!(commands.is_empty());
+    assert_eq!(fact, None);
+    assert_eq!(attempt(&s), 1);
+}
+
+#[test]
+fn errors_past_95_percent_also_report_the_end() {
+    let (mut s, clock) = watching_video(true);
+    s.on_event(at(575_000));
+    for _ in 0..3 {
+        s.on_event(EngineEvent::Failed(EngineError::Network));
+        reopen(&mut s, &clock);
+    }
+    let (_, fact) = s.on_event(EngineEvent::Failed(EngineError::Network));
+    assert_eq!(fact, Some(PlaybackEvent::Finished));
+}
+
+// Specification 004, user story 1: jumping in a video.
+
+fn later(clock: &FakeClock, ms: u64) {
+    clock.advance(Duration::from_millis(ms));
+}
+
+#[test]
+fn a_step_in_a_video_is_an_absolute_jump() {
+    let (mut s, _clock) = watching_video(true);
+    assert_eq!(
+        s.step(Direction::Forward, false, false),
+        [Command::SeekTo(110_000)]
+    );
+    assert_eq!(s.video().unwrap().shown_ms(), 110_000);
+    assert!(s.release(false).is_empty());
+}
+
+#[test]
+fn a_pending_jump_is_made_by_the_tick() {
+    let (mut s, clock) = watching_video(true);
+    assert!(s.step(Direction::Back, false, true).is_empty());
+    assert!(s.next_deadline().is_some());
+    later(&clock, 499);
+    assert!(s.tick().is_empty());
+    later(&clock, 1);
+    assert_eq!(s.tick(), [Command::SeekTo(90_000)]);
+    assert_eq!(s.next_deadline(), None);
+}
+
+#[test]
+fn confirming_cancelling_and_pointing() {
+    let (mut s, _clock) = watching_video(true);
+    s.step(Direction::Forward, false, true);
+    assert_eq!(s.commit(), [Command::SeekTo(110_000)]);
+    s.on_event(at(110_000));
+    later(&_clock, 1_000);
+    s.step(Direction::Forward, false, true);
+    assert!(s.cancel_seek());
+    assert!(!s.cancel_seek());
+    assert_eq!(s.video().unwrap().shown_ms(), 110_000);
+    assert_eq!(s.seek_to(400_000), [Command::SeekTo(400_000)]);
+}
+
+#[test]
+fn a_video_pauses_without_limit() {
+    let (mut s, clock) = watching_video(true);
+    let (commands, _) = s.toggle_pause();
+    assert_eq!(commands, [Command::Pause(true)]);
+    assert!(!s.needs_screen());
+    let (commands, fact) = s.on_event(EngineEvent::BufferFull);
+    assert!(commands.is_empty());
+    assert_eq!(fact, None);
+    later(&clock, 3_600_000);
+    assert!(s.tick().is_empty());
+    assert_eq!(s.next_deadline(), None);
+    assert_eq!(s.step(Direction::Forward, false, false).len(), 1);
+    let (commands, _) = s.toggle_pause();
+    assert_eq!(commands, [Command::Pause(false)]);
+    assert!(s.needs_screen());
+}
+
+#[test]
+fn an_ignored_jump_in_a_video_without_ranges_is_undone() {
+    let (mut s, _clock) = watching_video(false);
+    s.seek_to(500_000);
+    let (_, fact) = s.on_event(EngineEvent::JumpIgnored(400_000));
+    assert_eq!(fact, Some(PlaybackEvent::JumpIgnored));
+    assert_eq!(s.video().unwrap().shown_ms(), 100_000);
+}
+
+#[test]
+fn a_live_channel_keeps_its_jumps() {
+    let (mut s, _clock) = watching();
+    assert!(s.video().is_none());
+    assert!(s.step(Direction::Back, false, false).is_empty());
+    assert!(s.seek_to(1_000).is_empty());
+    let (commands, _) = s.seek(Seek::Back);
+    assert!(matches!(commands.as_slice(), [Command::SeekBy(_)]));
+    // And a video does not use them.
+    let (mut s, _clock) = watching_video(true);
+    assert_eq!(s.seek(Seek::Back).1, SeekOutcome::Unavailable);
+}
+
+#[test]
+fn nothing_moves_while_a_video_reconnects_or_after_it_stops() {
+    let (mut s, _clock) = watching_video(true);
+    s.step(Direction::Forward, false, true);
+    s.on_event(ended(200_000));
+    assert!(s.step(Direction::Forward, false, false).is_empty());
+    assert!(s.tick().is_empty());
+    s.stop();
+    assert!(s.video().is_none());
+}
+
+// Specification 004, user story 2: going on where it was left.
+
+fn saved(position_ms: i64) -> Progress {
+    Progress {
+        key: channels()[0].key.clone(),
+        position_ms,
+        duration_ms: Some(HOUR_TENTH),
+        state: ProgressState::Partial,
+    }
+}
+
+/// Opens the first channel with what was saved of it.
+fn resuming(position_ms: i64, seekable: bool) -> (Session, Arc<FakeClock>, Option<PlaybackEvent>) {
+    let (mut s, clock) = session();
+    let commands = s.play_entry(
+        &channels()[0],
+        &Headers::default(),
+        TrackChoice::default(),
+        Some(saved(position_ms)),
+    );
+    let [Command::Play(request)] = commands.as_slice() else {
+        panic!("{commands:?}")
+    };
+    assert_eq!(request.start_ms, Some(position_ms));
+    let (_, fact) = s.on_event(video(seekable));
+    s.on_event(first_frame());
+    s.on_event(at(if seekable { position_ms } else { 0 }));
+    (s, clock, fact)
+}
+
+/// Plays on from `from` and returns what was asked to be saved.
+fn watch(s: &mut Session, clock: &FakeClock, from: i64, seconds: i64) -> Vec<ProgressUpdate> {
+    let mut updates = Vec::new();
+    for half in 1..=seconds * 2 {
+        later(clock, 500);
+        s.on_event(at(from + half * 500));
+        updates.extend(s.take_progress());
+    }
+    updates
+}
+
+fn positions(updates: &[ProgressUpdate]) -> Vec<i64> {
+    updates
+        .iter()
+        .map(|u| match u {
+            ProgressUpdate::Save(p) => p.position_ms,
+            ProgressUpdate::Delete(_) => -1,
+        })
+        .collect()
+}
+
+#[test]
+fn a_video_goes_on_where_it_was_left_and_says_so() {
+    let (_, _, fact) = resuming(200_000, true);
+    assert_eq!(
+        fact,
+        Some(PlaybackEvent::Resumed {
+            position_ms: 200_000
+        })
+    );
+}
+
+#[test]
+fn it_is_saved_while_watching_and_on_pause_jump_change_and_leave() {
+    let (mut s, clock) = watching_video(true);
+    s.take_progress();
+    assert_eq!(
+        positions(&watch(&mut s, &clock, 100_000, 45)),
+        [130_000, 140_000]
+    );
+    s.toggle_pause();
+    assert_eq!(positions(&s.take_progress()), [145_000]);
+    s.toggle_pause();
+    s.seek_to(300_000);
+    assert_eq!(positions(&s.take_progress()), [300_000]);
+    s.on_event(at(300_000));
+    s.save_now();
+    assert_eq!(positions(&s.take_progress()), [300_000]);
+    s.play(&channels()[1], &Headers::default());
+    assert_eq!(positions(&s.take_progress()), [300_000], "on changing");
+    s.stop();
+    assert!(s.take_progress().is_empty());
+}
+
+#[test]
+fn leaving_saves_and_reaching_the_end_marks_it() {
+    let (mut s, clock) = watching_video(true);
+    watch(&mut s, &clock, 100_000, 31);
+    s.stop();
+    assert_eq!(positions(&s.take_progress()), [131_000]);
+
+    let (mut s, clock) = watching_video(true);
+    watch(&mut s, &clock, 500_000, 31);
+    s.take_progress();
+    s.on_event(ended(HOUR_TENTH - 1_000));
+    let updates = s.take_progress();
+    let [ProgressUpdate::Save(p)] = updates.as_slice() else {
+        panic!("{updates:?}")
+    };
+    assert_eq!((p.state, p.position_ms), (ProgressState::Watched, 0));
+}
+
+#[test]
+fn a_cut_that_is_not_recovered_keeps_the_position() {
+    let (mut s, clock) = watching_video(true);
+    watch(&mut s, &clock, 200_000, 31);
+    s.take_progress();
+    for _ in 0..3 {
+        s.on_event(ended(231_000));
+        reopen(&mut s, &clock);
+    }
+    s.on_event(ended(231_000));
+    let updates = s.take_progress();
+    assert!(
+        updates
+            .iter()
+            .all(|u| matches!(u, ProgressUpdate::Save(p) if p.state == ProgressState::Partial)),
+        "{updates:?}"
+    );
+    let commands = s.retry();
+    let [Command::Play(request)] = commands.as_slice() else {
+        panic!("{commands:?}")
+    };
+    assert_eq!(request.start_ms, Some(231_000));
+}
+
+#[test]
+fn restarting_goes_to_the_beginning() {
+    let (mut s, _clock, _) = resuming(200_000, true);
+    assert_eq!(s.restart(), [Command::SeekTo(0)]);
+}
+
+#[test]
+fn a_file_that_changed_starts_over_and_forgets() {
+    let (mut s, _clock) = session();
+    s.play_entry(
+        &channels()[0],
+        &Headers::default(),
+        TrackChoice::default(),
+        Some(saved(200_000)),
+    );
+    let (commands, fact) = s.on_event(EngineEvent::Media(Media::Video {
+        duration_ms: HOUR_TENTH * 2,
+        seekable: true,
+    }));
+    assert_eq!(commands, [Command::SeekTo(0)]);
+    assert_eq!(fact, None);
+    assert_eq!(
+        s.take_progress(),
+        [ProgressUpdate::Delete(channels()[0].key.clone())]
+    );
+}
+
+#[test]
+fn what_turns_out_to_be_live_forgets_its_progress() {
+    let (mut s, _clock) = session();
+    s.play_entry(
+        &channels()[0],
+        &Headers::default(),
+        TrackChoice::default(),
+        Some(saved(200_000)),
+    );
+    let (commands, _) = s.on_event(EngineEvent::Media(Media::Live));
+    assert!(commands.is_empty());
+    assert_eq!(
+        s.take_progress(),
+        [ProgressUpdate::Delete(channels()[0].key.clone())]
+    );
+}
+
+#[test]
+fn without_ranges_it_cannot_continue_and_keeps_what_was_saved() {
+    let (mut s, clock, fact) = resuming(200_000, false);
+    assert_eq!(fact, Some(PlaybackEvent::CannotResume));
+    assert!(watch(&mut s, &clock, 0, 60).is_empty());
+    s.stop();
+    assert!(s.take_progress().is_empty());
+}
+
+#[test]
+fn nothing_more_is_saved_once_told_so() {
+    let (mut s, clock) = watching_video(true);
+    s.stop_tracking();
+    assert!(watch(&mut s, &clock, 100_000, 60).is_empty());
+    s.stop();
+    assert!(s.take_progress().is_empty());
+}
+
+#[test]
+fn a_jump_of_the_user_resets_the_attempts() {
+    let (mut s, clock) = watching_video(true);
+    for _ in 0..3 {
+        s.on_event(ended(300_000));
+        reopen(&mut s, &clock);
+    }
+    s.seek_to(300_000);
+    let (commands, _) = s.on_event(ended(300_000));
+    assert!(commands.is_empty());
+    assert_eq!(attempt(&s), 1);
 }

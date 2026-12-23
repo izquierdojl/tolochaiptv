@@ -48,9 +48,11 @@ retroceden, avanzan y cambian de canal. El panel se oculta solo, salvo en pausa.
 
 | Tecla | Durante la reproducción |
 |---|---|
-| `←` `→` | Retroceder o avanzar 5 segundos |
+| `←` `→` | Retroceder o avanzar 5 segundos (10 en películas y series) |
 | Espacio, tecla de pausa del mando | Pausar y reanudar |
-| `↑` `↓`, RePág, AvPág, CH+ y CH−, rueda | Cambiar de canal |
+| `↑` `↓`, rueda | Cambiar de canal (en un vídeo, `↑` `↓` abren la barra y la rueda no hace nada) |
+| RePág, AvPág, CH+ y CH− | Cambiar de canal |
+| `Inicio` | En un vídeo, volver al principio |
 | `F` (también F11 y doble clic) | Pantalla completa |
 | `M` | Silenciar |
 | `C` | Lista de canales sobre el vídeo |
@@ -77,6 +79,37 @@ canales de mucho caudal, algo menos). Cada salto son 5 segundos y un aviso indic
 estás del directo. En pausa se sigue recibiendo el canal; cuando no cabe más, se reanuda solo. Al
 cambiar de canal o de pista de audio se vuelve al directo y el búfer empieza de nuevo.
 
+## Películas y series
+
+Algunas listas incluyen archivos (mkv, mp4, avi…) en lugar de canales en directo. La aplicación los
+reconoce al abrirlos, porque tienen duración, y se manejan así:
+
+- **Barra de desplazamiento**, en el panel, con el tiempo transcurrido, lo cargado y la duración. Con el
+  ratón o el dedo, pulsa en el punto al que quieras ir o arrastra. Con teclado o mando, `↑` o `↓` la
+  enfocan: izquierda y derecha mueven la marca y Enter u OK saltan.
+- **Saltos de 10 segundos** con izquierda y derecha; si mantienes la flecha, avanza cada vez más deprisa.
+- La carga por delante se guarda solo en memoria, nunca en disco.
+- Si el servidor no permite saltar, solo se llega a lo ya cargado y la aplicación lo avisa.
+
+## Continuar donde lo dejaste
+
+La aplicación guarda la posición de cada película o episodio después de 30 segundos de reproducción. Al
+volver a abrirlo continúa en ese punto y lo dice; para empezar de nuevo, pulsa `Inicio`, el botón
+**Desde el principio** o, en el menú de la entrada, **Ver desde el principio**.
+
+En las listas, la búsqueda, los favoritos, los recientes y la lista sobre el vídeo, cada vídeo a medias
+muestra el porcentaje visto y una barra, y cada uno terminado (a partir del 95 %), **✓ Visto**. Desde el
+menú de la entrada puedes **Marcar como visto** o **Marcar como no visto**. **Borrar historial** también
+olvida las posiciones de esa lista.
+
+Los canales en directo no tienen barra ni guardan posición.
+
+## Al terminar un vídeo
+
+Aparecen **Ver de nuevo** y **Volver**. Si la siguiente entrada de la carpeta es otro vídeo, además
+**Siguiente** y una cuenta atrás de 10 segundos, con **Cancelar**, tras la que empieza sola. Después de
+tres seguidos sin que toques nada, espera a que elijas.
+
 ## Lista de canales sin dejar de ver
 
 Con `C` o el botón **Canales** se abre a la izquierda la lista, con las mismas carpetas que la
@@ -92,7 +125,8 @@ se recuerda para ese canal, también después de cerrar la aplicación. El telet
 ## Información
 
 `I` muestra resolución, fotogramas por segundo, formatos, sonido, velocidad de recepción, búfer y
-fotogramas perdidos. Lo que la transmisión no indica aparece como «No disponible».
+fotogramas perdidos. También la resolución y la frecuencia de la pantalla, y el uso de procesador y de
+memoria del equipo (el procesador, no en Android). Lo que la transmisión o el sistema no indican aparece como «No disponible».
 
 ## Ajustes
 

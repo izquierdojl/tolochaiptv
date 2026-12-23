@@ -12,6 +12,7 @@ use tolocha_core::model::StreamProtocol;
 use tolocha_core::redact::SecretUrl;
 use tolocha_core::timeshift::Window;
 use tolocha_core::tracks::{Track, TrackChoice, TrackKind, TrackRef};
+use tolocha_core::video::Media;
 use tolocha_player::mpv::MpvEngine;
 use tolocha_player::{EngineError, EngineEvent, PlayRequest, PlayerEngine};
 
@@ -22,6 +23,7 @@ fn request(url: &str) -> PlayRequest {
         user_agent: Some("TolochaIPTV-test, with comma".into()),
         referrer: None,
         tracks: TrackChoice::default(),
+        start_ms: None,
     }
 }
 
@@ -82,12 +84,8 @@ fn plays_fails_and_replaces() {
         "{seen:?}"
     );
 
-    // A short clip that ends is a lost live stream (FR-020).
-    engine
-        .play(request(
-            "av://lavfi:testsrc=size=320x240:rate=25:duration=1",
-        ))
-        .unwrap();
+    // A live stream that stops sending is a lost one (FR-020).
+    engine.play(request(&cut_live_server())).unwrap();
     let seen = until(&rx, |e| matches!(e, EngineEvent::StreamLost));
     assert_eq!(seen.last(), Some(&EngineEvent::StreamLost), "{seen:?}");
 
@@ -99,6 +97,27 @@ fn plays_fails_and_replaces() {
             .any(|e| matches!(e, EngineEvent::Failed(_) | EngineEvent::StreamLost)),
         "stop is silent: {seen:?}"
     );
+}
+
+/// A live "channel" of unknown length that is cut after two seconds.
+fn cut_live_server() -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/cut.wav", listener.local_addr().unwrap());
+    std::thread::spawn(move || {
+        // Only once: a later attempt finds the port closed.
+        let first = listener.accept();
+        drop(listener);
+        if let Ok((mut client, _)) = first {
+            let mut request = [0; 4096];
+            let _ = client.read(&mut request);
+            let mut body =
+                b"HTTP/1.1 200 OK\r\nContent-Type: audio/wav\r\nConnection: close\r\n\r\n".to_vec();
+            body.extend(wav_head(u32::MAX - 36));
+            body.resize(body.len() + 2 * 16000, 0);
+            let _ = client.write_all(&body);
+        }
+    });
+    url
 }
 
 /// A short source that never ends during a test.
@@ -297,8 +316,9 @@ fn number(id: &[u8], value: u64) -> Vec<u8> {
     element(id, &value.to_be_bytes())
 }
 
-/// A live Matroska "channel" with Spanish and English audio and a Spanish text subtitle.
-fn mkv_server() -> String {
+/// The head of a Matroska with Spanish and English audio and a Spanish text subtitle, of
+/// unknown length unless `seconds` are given, and its clusters of one second.
+fn mkv_parts(seconds: Option<u64>, clusters: u64) -> (Vec<u8>, Vec<Vec<u8>>) {
     let audio = |n: u64, language: &str| {
         let settings = [
             element(&[0xB5], &8000f64.to_be_bytes()),
@@ -345,10 +365,13 @@ fn mkv_server() -> String {
     // A segment of unknown length.
     start.extend_from_slice(&[0x18, 0x53, 0x80, 0x67, 0x01, 0xFF, 0xFF, 0xFF]);
     start.extend_from_slice(&[0xFF, 0xFF, 0xFF, 0xFF]);
-    start.extend(element(
-        &[0x15, 0x49, 0xA9, 0x66],
-        &number(&[0x2A, 0xD7, 0xB1], 1_000_000),
-    ));
+    let mut info = number(&[0x2A, 0xD7, 0xB1], 1_000_000);
+    if let Some(seconds) = seconds {
+        #[allow(clippy::cast_precision_loss)]
+        let millis = (seconds * 1000) as f64;
+        info.extend(element(&[0x44, 0x89], &millis.to_be_bytes()));
+    }
+    start.extend(element(&[0x15, 0x49, 0xA9, 0x66], &info));
     start.extend(element(&[0x16, 0x54, 0xAE, 0x6B], &tracks));
 
     let cluster = |second: u64| {
@@ -367,11 +390,14 @@ fn mkv_server() -> String {
         }
         element(&[0x1F, 0x43, 0xB6, 0x75], &body)
     };
+    (start, (0..clusters).map(cluster).collect())
+}
 
+/// A live Matroska "channel".
+fn mkv_server() -> String {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://{}/live.mkv", listener.local_addr().unwrap());
-    let clusters: Vec<Vec<u8>> = (0..600).map(cluster).collect();
-    let stream = std::sync::Arc::new((start, clusters));
+    let stream = std::sync::Arc::new(mkv_parts(None, 600));
     std::thread::spawn(move || {
         for mut client in listener.incoming().flatten() {
             let stream = std::sync::Arc::clone(&stream);
@@ -543,4 +569,291 @@ fn a_jump_out_of_the_buffer_is_reported() {
     engine.seek_by(500_000);
     let seen = until(&rx, |e| matches!(e, EngineEvent::JumpIgnored(_)));
     assert_eq!(seen.last(), Some(&EngineEvent::JumpIgnored(500_000)));
+}
+
+// Specification 004: films and episodes (research.md R-43, R-45 and R-47).
+
+/// The head of a mono 16-bit 8 kHz WAV of `seconds`.
+fn wav_head(data: u32) -> Vec<u8> {
+    let mut head = b"RIFF".to_vec();
+    head.extend((data + 36).to_le_bytes());
+    head.extend(b"WAVEfmt ");
+    head.extend(16_u32.to_le_bytes());
+    head.extend([1, 0, 1, 0]);
+    head.extend(8000_u32.to_le_bytes());
+    head.extend(16000_u32.to_le_bytes());
+    head.extend([2, 0, 16, 0]);
+    head.extend(b"data");
+    head.extend(data.to_le_bytes());
+    head
+}
+
+/// A file of `seconds` on a server that does or does not honour `Range`.
+fn file_server(seconds: u32, ranges: bool) -> String {
+    let data = seconds * 16000;
+    let mut file = wav_head(data);
+    file.resize(file.len() + data as usize, 0);
+    serve(file, ranges, Duration::ZERO)
+}
+
+/// Serves `file`; a request for a later part of it waits for `delay`.
+fn serve(file: Vec<u8>, ranges: bool, delay: Duration) -> String {
+    let file = std::sync::Arc::new(file);
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/film.wav", listener.local_addr().unwrap());
+    std::thread::spawn(move || {
+        for mut client in listener.incoming().flatten() {
+            let file = std::sync::Arc::clone(&file);
+            std::thread::spawn(move || {
+                let mut request = [0; 4096];
+                let n = client.read(&mut request).unwrap_or(0);
+                let request = String::from_utf8_lossy(&request[..n]).to_ascii_lowercase();
+                let start = request
+                    .split("range: bytes=")
+                    .nth(1)
+                    .filter(|_| ranges)
+                    .and_then(|r| r.split('-').next())
+                    .and_then(|r| r.parse::<usize>().ok());
+                let from = start.unwrap_or(0).min(file.len());
+                if from > 0 {
+                    std::thread::sleep(delay);
+                }
+                let mut head = match start {
+                    Some(_) => format!(
+                        "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes {from}-{}/{}\r\n",
+                        file.len() - 1,
+                        file.len()
+                    ),
+                    None => "HTTP/1.1 200 OK\r\n".to_owned(),
+                };
+                if ranges {
+                    head.push_str("Accept-Ranges: bytes\r\n");
+                }
+                head.push_str(&format!(
+                    "Content-Type: audio/wav\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    file.len() - from
+                ));
+                if client.write_all(head.as_bytes()).is_ok() {
+                    let _ = client.write_all(&file[from..]);
+                }
+            });
+        }
+    });
+    url
+}
+
+/// Plays and returns the events up to the first frame.
+fn open(
+    engine: &mut MpvEngine,
+    rx: &Receiver<EngineEvent>,
+    request: PlayRequest,
+) -> Vec<EngineEvent> {
+    while rx.try_recv().is_ok() {}
+    engine.play(request).unwrap();
+    until(rx, |e| matches!(e, EngineEvent::FirstFrame { .. }))
+}
+
+fn media(events: &[EngineEvent]) -> Vec<Media> {
+    events
+        .iter()
+        .filter_map(|e| match e {
+            EngineEvent::Media(media) => Some(*media),
+            _ => None,
+        })
+        .collect()
+}
+
+fn video_of(events: &[EngineEvent]) -> (i64, bool) {
+    match media(events).as_slice() {
+        [
+            Media::Video {
+                duration_ms,
+                seekable,
+            },
+        ] => (*duration_ms, *seekable),
+        other => panic!("not one video: {other:?} in {events:?}"),
+    }
+}
+
+fn first_position(rx: &Receiver<EngineEvent>) -> i64 {
+    let seen = until(rx, |e| matches!(e, EngineEvent::Buffer(_)));
+    seen.last()
+        .and_then(window)
+        .expect("a position")
+        .position_ms
+}
+
+#[test]
+fn a_file_is_told_from_a_live_channel_on_opening() {
+    let mut engine = MpvEngine::headless().expect("libmpv starts");
+    let rx = engine.events();
+
+    let seen = open(&mut engine, &rx, request(&file_server(60, true)));
+    let (duration, seekable) = video_of(&seen);
+    assert!((59_000..=61_000).contains(&duration), "{duration}");
+    assert!(seekable);
+
+    let seen = open(&mut engine, &rx, request(&file_server(60, false)));
+    assert!(!video_of(&seen).1, "no ranges: a video without free jumps");
+
+    for url in [wav_server(None), mkv_server()] {
+        let seen = open(&mut engine, &rx, request(&url));
+        assert_eq!(media(&seen), [Media::Live], "{url}");
+    }
+}
+
+#[test]
+fn a_video_that_runs_out_says_where() {
+    let mut engine = MpvEngine::headless().expect("libmpv starts");
+    let rx = engine.events();
+    open(&mut engine, &rx, request(&file_server(3, true)));
+    let seen = until(&rx, |e| matches!(e, EngineEvent::Ended { .. }));
+    let Some(EngineEvent::Ended { position_ms }) = seen.last() else {
+        panic!("{seen:?}")
+    };
+    assert!((1_500..=3_100).contains(position_ms), "{position_ms}");
+    assert!(!seen.contains(&EngineEvent::StreamLost));
+}
+
+#[test]
+fn a_video_opens_where_it_is_asked() {
+    let mut engine = MpvEngine::headless().expect("libmpv starts");
+    let rx = engine.events();
+    let from = |url: &str, start: i64| PlayRequest {
+        start_ms: Some(start),
+        ..request(url)
+    };
+
+    open(&mut engine, &rx, from(&file_server(60, true), 30_000));
+    let position = first_position(&rx);
+    assert!((30_000..34_000).contains(&position), "{position}");
+
+    // The next opening does not inherit the point.
+    open(&mut engine, &rx, request(&file_server(60, true)));
+    assert!(first_position(&rx) < 5_000);
+
+    open(&mut engine, &rx, from(&file_server(60, false), 30_000));
+    assert!(
+        first_position(&rx) < 5_000,
+        "from the start, without an error"
+    );
+
+    // Beyond the end: opened again from the start, once and without an end.
+    let seen = open(&mut engine, &rx, from(&file_server(20, true), 100_000));
+    video_of(&seen);
+    assert!(first_position(&rx) < 5_000);
+    let later = within(&rx, Duration::from_secs(1), |_| false);
+    assert!(
+        !later.iter().chain(&seen).any(|e| matches!(
+            e,
+            EngineEvent::Ended { .. } | EngineEvent::StreamLost | EngineEvent::Failed(_)
+        )),
+        "{seen:?} {later:?}"
+    );
+}
+
+#[test]
+fn a_video_keeps_part_of_what_was_seen() {
+    let mut engine = MpvEngine::headless().expect("libmpv starts");
+    let rx = engine.events();
+    let limits = |engine: &MpvEngine| {
+        let option = |name: &str| engine.property(&format!("options/{name}")).unwrap();
+        (
+            option("demuxer-max-bytes"),
+            option("demuxer-max-back-bytes"),
+        )
+    };
+    let mib = |n: u64| (n * 1024 * 1024).to_string();
+
+    open(&mut engine, &rx, request(&file_server(60, true)));
+    assert_eq!(limits(&engine), (mib(32), mib(16)));
+    open(&mut engine, &rx, request(&wav_server(None)));
+    assert_eq!(limits(&engine), (mib(48), mib(1)));
+}
+
+// Specification 004, user story 1 (research.md R-44 and R-48).
+
+/// The first position published that satisfies `done`.
+fn position_where(rx: &Receiver<EngineEvent>, done: impl Fn(i64) -> bool) -> i64 {
+    let seen = until(rx, |e| window(e).is_some_and(|w| done(w.position_ms)));
+    match seen.last().and_then(window) {
+        Some(w) if done(w.position_ms) => w.position_ms,
+        _ => panic!("never there: {seen:?}"),
+    }
+}
+
+#[test]
+fn a_video_jumps_to_the_point_asked_and_stays_paused() {
+    let mut engine = MpvEngine::headless().expect("libmpv starts");
+    let rx = engine.events();
+    open(&mut engine, &rx, request(&file_server(600, true)));
+    engine.set_muted(true);
+    engine.set_paused(true);
+    engine.seek_to(300_000);
+    let position = position_where(&rx, |p| p >= 299_000);
+    assert!((299_500..300_300).contains(&position), "{position}");
+    assert_eq!(engine.property("pause").unwrap(), "yes");
+    assert_eq!(engine.property("mute").unwrap(), "yes");
+    engine.seek_to(20_000);
+    let position = position_where(&rx, |p| p < 200_000);
+    assert!((19_500..20_300).contains(&position), "{position}");
+}
+
+#[test]
+fn without_ranges_only_what_is_loaded_can_be_reached() {
+    let mut engine = MpvEngine::headless().expect("libmpv starts");
+    let rx = engine.events();
+    // An hour does not fit in the cache.
+    open(&mut engine, &rx, request(&file_server(3600, false)));
+    position_where(&rx, |p| p > 0);
+    std::thread::sleep(Duration::from_millis(500));
+    engine.seek_to(3_000_000);
+    let seen = until(&rx, |e| matches!(e, EngineEvent::JumpIgnored(_)));
+    assert!(
+        matches!(seen.last(), Some(EngineEvent::JumpIgnored(_))),
+        "{seen:?}"
+    );
+    assert!(latest_window(&rx).position_ms < 60_000);
+    engine.seek_to(20_000);
+    position_where(&rx, |p| (20_000..25_000).contains(&p));
+}
+
+#[test]
+fn a_slow_jump_says_it_is_loading() {
+    let mut engine = MpvEngine::headless().expect("libmpv starts");
+    let rx = engine.events();
+    let data = 3600 * 16000_u32;
+    let mut file = wav_head(data);
+    file.resize(file.len() + data as usize, 0);
+    let url = serve(file, true, Duration::from_millis(2500));
+    open(&mut engine, &rx, request(&url));
+    position_where(&rx, |p| p > 0);
+    engine.seek_to(3_000_000);
+    let seen = until(&rx, |e| *e == EngineEvent::Playing);
+    assert!(
+        seen.iter()
+            .any(|e| matches!(e, EngineEvent::Buffering { .. })),
+        "{seen:?}"
+    );
+    position_where(&rx, |p| p >= 3_000_000);
+}
+
+#[test]
+fn another_audio_in_a_video_keeps_the_position() {
+    let mut engine = MpvEngine::headless().expect("libmpv starts");
+    let rx = engine.events();
+    let (mut file, clusters) = mkv_parts(Some(600), 600);
+    file.extend(clusters.into_iter().flatten());
+    let seen = open(
+        &mut engine,
+        &rx,
+        request(&serve(file, true, Duration::ZERO)),
+    );
+    assert!(video_of(&seen).1, "seekable");
+    engine.seek_to(100_000);
+    position_where(&rx, |p| p >= 100_000);
+    engine.select_audio(Some(2));
+    tracks_where(&rx, |l| selected(l, TrackKind::Audio) == Some(2));
+    let position = latest_window(&rx).position_ms;
+    assert!((100_000..104_000).contains(&position), "{position}");
 }

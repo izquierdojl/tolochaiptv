@@ -41,6 +41,8 @@ pub enum Action {
     ToggleSideList,
     OpenAudioMenu,
     OpenSubtitleMenu,
+    /// Back to the start of a video.
+    Restart,
 }
 
 /// What the focused part of the interface is doing; the same key means different things.
@@ -60,6 +62,12 @@ pub enum InputContext {
     TextInput,
     /// Reordering favorites ("Mover" mode).
     Moving,
+    /// A film or an episode with nothing focused over it.
+    Video,
+    /// The position bar of a video has the focus.
+    Bar,
+    /// The options shown when a video ends.
+    End,
 }
 
 /// A key, independent of the toolkit. Letters are lower case.
@@ -81,6 +89,7 @@ pub enum Key {
     Back,
     PageUp,
     PageDown,
+    Home,
     F10,
     F11,
     /// The pause key of a keyboard or the play/pause key of a remote control.
@@ -147,6 +156,8 @@ impl Key {
             Self::PageUp
         } else if is(S::PageDown) {
             Self::PageDown
+        } else if is(S::Home) {
+            Self::Home
         } else if is(S::F10) {
             Self::F10
         } else if is(S::F11) {
@@ -201,6 +212,35 @@ pub fn map_key(press: KeyPress, ctx: InputContext) -> Option<Action> {
             K::Right => Some(A::SeekForward),
             K::Space => Some(A::TogglePause),
             K::Backspace => Some(A::Back),
+            _ => player_shortcuts(press),
+        },
+        // As Playback, but up and down reach the bar instead of changing channel.
+        InputContext::Video | InputContext::Bar => match press.key {
+            K::Up => Some(A::MoveFocus(D::Up)),
+            K::Down => Some(A::MoveFocus(D::Down)),
+            K::PageUp | K::ChannelUp => Some(A::ChannelPrev),
+            K::PageDown | K::ChannelDown => Some(A::ChannelNext),
+            K::Enter if ctx == InputContext::Video => Some(A::ShowOverlay),
+            K::Enter => Some(A::Activate),
+            K::Left => Some(A::SeekBack),
+            K::Right => Some(A::SeekForward),
+            K::Space => Some(A::TogglePause),
+            K::Home => Some(A::Restart),
+            K::Backspace => Some(A::Back),
+            _ => player_shortcuts(press),
+        },
+        InputContext::End => match press.key {
+            K::Left => Some(A::MoveFocus(D::Left)),
+            K::Right => Some(A::MoveFocus(D::Right)),
+            K::Tab => Some(A::MoveFocus(tab(press))),
+            K::Backtab => Some(A::MoveFocus(D::Previous)),
+            K::Enter | K::Space => Some(A::Activate),
+            K::Home => Some(A::Restart),
+            K::Backspace => Some(A::Back),
+            K::PageUp | K::ChannelUp => Some(A::ChannelPrev),
+            K::PageDown | K::ChannelDown => Some(A::ChannelNext),
+            // Nothing is playing: no pause, sound, information or tracks.
+            K::Up | K::Down | K::Pause | K::Char('m' | 'i' | 'a' | 's') => None,
             _ => player_shortcuts(press),
         },
         InputContext::Panel | InputContext::SideList | InputContext::TrackMenu => match press.key {

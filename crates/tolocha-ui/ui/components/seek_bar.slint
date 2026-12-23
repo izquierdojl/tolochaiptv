@@ -1,0 +1,99 @@
+// The position bar of a video (specification 004, FR-004, FR-006): time passed, what is loaded,
+// the mark and the total time. Pressing jumps there; dragging shows where it would go.
+import { Theme } from "../theme.slint";
+import { PointerBridge } from "pointer.slint";
+
+export component SeekBar inherits Rectangle {
+    in property <string> elapsed;
+    in property <string> total;
+    // Fractions of the duration, 0 to 1.
+    in property <float> position;
+    in property <float> loaded-start;
+    in property <float> loaded-end;
+    in property <bool> focused;
+    // The time at a fraction of the bar, for the drag preview.
+    pure callback time-at(fraction: float) -> string;
+    callback seek(fraction: float);
+
+    property <bool> dragging: touch.pressed;
+    property <float> pointed: max(0, min(1, touch.mouse-x / touch.width));
+    property <float> mark: root.dragging ? root.pointed : max(0, min(1, root.position));
+    property <length> line-height: root.focused || root.dragging ? 3 * Theme.spacing-unit : 2 * Theme.spacing-unit;
+    property <length> knob: root.focused || root.dragging ? 5 * Theme.spacing-unit : 4 * Theme.spacing-unit;
+
+    height: Theme.touch-min;
+    border-radius: Theme.radius-control;
+    border-width: root.focused ? Theme.focus-ring-width : 0px;
+    border-color: Theme.focus-ring;
+    accessible-role: AccessibleRole.slider;
+    accessible-label: @tr("Position");
+    accessible-value: root.elapsed + " / " + root.total;
+
+    HorizontalLayout {
+        padding-left: 2 * Theme.spacing;
+        padding-right: 2 * Theme.spacing;
+        spacing: 2 * Theme.spacing;
+
+        // As wide as the total: the preview must not move the bar while dragging.
+        Rectangle {
+            width: total-label.preferred-width;
+            Text {
+                x: 0;
+                width: parent.width;
+                height: parent.height;
+                horizontal-alignment: right;
+                text: root.dragging ? root.time-at(root.pointed) : root.elapsed;
+                color: root.dragging ? Theme.brand : Theme.foreground;
+                font-size: Theme.font-secondary;
+                font-weight: Theme.weight-strong;
+                vertical-alignment: center;
+            }
+        }
+        Rectangle {
+            horizontal-stretch: 1;
+            Rectangle {
+                height: root.line-height;
+                border-radius: self.height / 2;
+                background: Theme.line-strong;
+            }
+            Rectangle {
+                x: parent.width * max(0, min(1, root.loaded-start));
+                width: parent.width * max(0, min(1, root.loaded-end) - max(0, root.loaded-start));
+                height: root.line-height;
+                border-radius: self.height / 2;
+                background: Theme.pine-400;
+            }
+            Rectangle {
+                x: 0;
+                width: parent.width * root.mark;
+                height: root.line-height;
+                border-radius: self.height / 2;
+                background: Theme.brand;
+            }
+            Rectangle {
+                x: parent.width * root.mark - self.width / 2;
+                width: root.knob;
+                height: root.knob;
+                border-radius: self.width / 2;
+                background: Theme.brand;
+            }
+            // As tall as the bar, so it can be touched though the line is thin.
+            touch := TouchArea {
+                pointer-event(event) => {
+                    if event.kind == PointerEventKind.up && event.button == PointerEventButton.left {
+                        root.seek(root.pointed);
+                    }
+                    if event.kind == PointerEventKind.up && event.button == PointerEventButton.back {
+                        PointerBridge.back();
+                    }
+                }
+            }
+        }
+        total-label := Text {
+            text: root.total;
+            color: Theme.muted;
+            font-size: Theme.font-secondary;
+            vertical-alignment: center;
+        }
+    }
+}

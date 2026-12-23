@@ -51,6 +51,14 @@ class TolochaActivity : NativeActivity() {
 
     private external fun onRemoteKey(keyCode: Int, action: Int, repeat: Int)
 
+    /** The system may end the process from the background: the position of a video is saved now. */
+    override fun onPause() {
+        onBackground()
+        super.onPause()
+    }
+
+    private external fun onBackground()
+
     @Deprecated("NativeActivity is not a ComponentActivity")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)

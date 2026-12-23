@@ -7,6 +7,25 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-23
+
+**Atención: en películas y series cambian `↑`, `↓` y la rueda.** Ya no cambian de canal: `↑` y `↓`
+abren la barra de desplazamiento y la rueda no hace nada. En los canales en directo todo sigue igual;
+para cambiar de entrada en un vídeo quedan RePág, AvPág, CH+, CH− y los botones del panel.
+
+### Added
+
+- Películas y series (archivos mkv, mp4, avi… incluidos en las listas): barra de desplazamiento, saltos
+  de 10 segundos que se aceleran al mantener la flecha y carga por delante en memoria.
+- La posición se guarda y al volver se continúa en ella, con `Inicio` o «Desde el principio» para empezar
+  de nuevo. Las listas muestran el porcentaje visto o «✓ Visto», y el menú permite marcar y desmarcar.
+  Se guarda en la base de datos (migración 0003, sin perder datos).
+- Al terminar un vídeo, «Ver de nuevo», «Volver» y, si sigue otro, cuenta atrás de 10 segundos para
+  reproducirlo, con un máximo de tres seguidos sin intervención.
+
+- La información (`I`) muestra también la resolución y la frecuencia de la pantalla, y el uso de procesador
+  y de memoria del sistema. En Android el procesador no está disponible, porque el sistema no lo permite.
+
 ## [0.3.0] - 2026-12-22
 
 Primera versión estable.

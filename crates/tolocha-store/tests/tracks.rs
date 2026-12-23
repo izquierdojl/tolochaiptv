@@ -87,7 +87,7 @@ fn migrating_keeps_what_was_there() {
     let db = Db::open(&path).unwrap();
     db.call(|c| {
         c.execute_batch(
-            "DROP TABLE track_choices; DELETE FROM schema_version WHERE version > 1; \
+            "DROP TABLE track_choices; DROP TABLE video_progress; DELETE FROM schema_version WHERE version > 1; \
              INSERT INTO settings (key, value) VALUES ('kept', 'yes');",
         )
     })

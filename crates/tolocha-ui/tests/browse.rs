@@ -2,10 +2,13 @@
 
 use std::sync::Arc;
 
+use slint::Model;
 use tolocha_ui::controllers::browse::{
     Browse, BrowseEffect, Column, Entry, GroupRef, Rows, TopBarItem,
 };
 use tolocha_ui::input::{Action, Direction};
+use tolocha_ui::models::marks::{self, Mark};
+use tolocha_ui::models::{ChannelsModel, ResultsModel};
 
 const LIST: &str = "#EXTM3U
 #EXTINF:-1,Suelto 1
@@ -528,4 +531,57 @@ fn leaving_returns_to_the_channel_in_the_folder_it_was_chosen_from() {
     assert_eq!(b.current_ref(), Some(folder));
     assert_eq!(focused_name(&b), "N2");
     assert_eq!(b.column(), Column::Channels);
+}
+
+/// Specification 004, FR-021: every list shows how far each video was seen.
+#[test]
+fn rows_show_the_progress_of_videos() {
+    let mut b = browse(false);
+    let snapshot = Arc::clone(b.snapshot());
+    let key = |i: u32| snapshot.channel(i).unwrap().key.clone();
+    let channels = ChannelsModel::new(&b);
+    let shown = |m: &ChannelsModel, row: usize| {
+        let item = m.row_data(row).unwrap();
+        (item.progress, item.watched)
+    };
+    // The first group, Noticias: N1 and N2, channels 1 and 2 of the snapshot.
+    let first = b.zap_list()[0];
+    let second = b.zap_list()[1];
+    marks::replace([(key(first), Mark::Partial(40))]);
+    assert_eq!(shown(&channels, 0), (40, false));
+    assert_eq!(shown(&channels, 1), (0, false));
+
+    // Updated in place while the list exists, also the side list of the player.
+    marks::set(key(second), Some(Mark::Watched));
+    channels.mark_changed(&key(second));
+    assert_eq!(shown(&channels, 1), (0, true));
+    marks::set(key(first), None);
+    channels.mark_changed(&key(first));
+    assert_eq!(shown(&channels, 0), (0, false));
+
+    // Favorites and recent too, even an entry that is gone.
+    b.set_specials(
+        vec![Entry {
+            key: key(second),
+            name: "N2".to_owned(),
+            channel: None,
+        }],
+        Vec::new(),
+    );
+    let _ = b.select_group(0);
+    channels.set(&b);
+    assert_eq!(shown(&channels, 0), (0, true));
+    marks::replace([]);
+}
+
+#[test]
+fn search_results_show_the_progress_of_videos() {
+    let snapshot = Arc::clone(browse(false).snapshot());
+    let key = snapshot.channel(2).unwrap().key.clone();
+    let results = ResultsModel::new(Arc::clone(&snapshot));
+    results.set(Arc::clone(&snapshot), vec![2, 1]);
+    marks::replace([(key, Mark::Partial(7))]);
+    assert_eq!(results.row_data(0).unwrap().progress, 7);
+    assert_eq!(results.row_data(1).unwrap().progress, 0);
+    marks::replace([]);
 }

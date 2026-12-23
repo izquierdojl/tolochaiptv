@@ -11,6 +11,7 @@ use tolocha_core::model::{
     PlaylistName, RefreshPolicy, Settings, StartupChannel, Timestamp,
 };
 use tolocha_core::ports::{Clock, PlaylistDraft, Store, StoreError, StoredPlaylist, StoredSource};
+use tolocha_core::progress::{PROGRESS_LIMIT, Progress, ProgressState};
 use tolocha_core::redact::{RedactedUrl, SecretUrl};
 use tolocha_core::snapshot::PlaylistSnapshot;
 use tolocha_core::tracks::{SubtitleChoice, TrackChoice, TrackRef};
@@ -588,6 +589,99 @@ impl Store for SqliteStore {
             c.execute("DELETE FROM history WHERE playlist_id = ?1", [id.0])
                 .map(drop)
         })
+    }
+
+    fn progress(&self, id: PlaylistId) -> Result<Vec<Progress>, StoreError> {
+        self.call(move |c| {
+            let mut stmt = c.prepare(
+                "SELECT key, position_ms, duration_ms, state FROM video_progress \
+                 WHERE playlist_id = ?1 ORDER BY seq",
+            )?;
+            let rows = stmt.query_map([id.0], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, i64>(1)?,
+                    r.get::<_, Option<i64>>(2)?,
+                    r.get::<_, String>(3)?,
+                ))
+            })?;
+            let mut out = Vec::new();
+            for row in rows {
+                let (key, position_ms, duration_ms, state) = row?;
+                out.extend(key_from_text(&key).map(|key| Progress {
+                    key,
+                    position_ms,
+                    duration_ms,
+                    state: if state == "watched" {
+                        ProgressState::Watched
+                    } else {
+                        ProgressState::Partial
+                    },
+                }));
+            }
+            Ok(out)
+        })
+    }
+
+    fn save_progress(&self, id: PlaylistId, progress: &Progress) -> Result<(), StoreError> {
+        let progress = progress.clone();
+        let limit = i64::try_from(PROGRESS_LIMIT).unwrap_or(i64::MAX);
+        self.db
+            .post(move |c| {
+                let state = match progress.state {
+                    ProgressState::Partial => "partial",
+                    ProgressState::Watched => "watched",
+                };
+                let tx = c.transaction()?;
+                tx.execute(
+                    "INSERT OR REPLACE INTO video_progress \
+                     (playlist_id, key, position_ms, duration_ms, state, seq) \
+                     VALUES (?1, ?2, ?3, ?4, ?5, (SELECT COALESCE(MAX(seq), 0) + 1 \
+                     FROM video_progress WHERE playlist_id = ?1))",
+                    params![
+                        id.0,
+                        progress.key.to_string(),
+                        progress.position_ms,
+                        progress.duration_ms,
+                        state
+                    ],
+                )?;
+                // Everything from the first row over the limit, newest first.
+                tx.execute(
+                    "DELETE FROM video_progress WHERE playlist_id = ?1 AND seq <= \
+                     (SELECT seq FROM video_progress WHERE playlist_id = ?1 \
+                     ORDER BY seq DESC LIMIT 1 OFFSET ?2)",
+                    params![id.0, limit],
+                )?;
+                tx.commit()
+            })
+            .map_err(db_err)
+    }
+
+    fn delete_progress(&self, id: PlaylistId, key: &ChannelKey) -> Result<(), StoreError> {
+        let key = key.to_string();
+        self.db
+            .post(move |c| {
+                c.execute(
+                    "DELETE FROM video_progress WHERE playlist_id = ?1 AND key = ?2",
+                    params![id.0, key],
+                )
+                .map(drop)
+            })
+            .map_err(db_err)
+    }
+
+    fn clear_progress(&self, id: PlaylistId) -> Result<(), StoreError> {
+        self.db
+            .post(move |c| {
+                c.execute("DELETE FROM video_progress WHERE playlist_id = ?1", [id.0])
+                    .map(drop)
+            })
+            .map_err(db_err)
+    }
+
+    fn flush(&self, limit: std::time::Duration) -> bool {
+        self.db.flush(limit)
     }
 
     fn hidden_groups(&self, id: PlaylistId) -> Result<HashSet<String>, StoreError> {

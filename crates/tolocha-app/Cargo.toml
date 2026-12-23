@@ -33,6 +33,8 @@ tolocha-core = { workspace = true, features = ["testing"] }
 
 [target.'cfg(any(target_os = "linux", target_os = "windows"))'.dependencies]
 rfd.workspace = true
+# The display of the window: its resolution and refresh rate.
+slint = { workspace = true, features = ["unstable-winit-030"] }
 sys-locale.workspace = true
 
 [target.'cfg(target_os = "android")'.dependencies]

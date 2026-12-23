@@ -4,6 +4,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use keyring_core::CredentialStore;
+use tolocha_ui::controllers::player::ScreenMode;
 
 #[cfg(target_os = "android")]
 pub(crate) mod android;
@@ -12,6 +13,7 @@ pub mod file_picker_desktop;
 #[cfg(target_os = "linux")]
 mod linux;
 mod remote_keys;
+pub mod system;
 #[cfg(target_os = "windows")]
 mod windows;
 
@@ -62,6 +64,35 @@ pub fn display_refresh_rate() -> Option<f64> {
     return android::display_refresh_rate();
     #[cfg(not(target_os = "android"))]
     return None;
+}
+
+/// The mode of the display where the platform tells it from any thread (Android). On a desktop
+/// the window knows its own: see [`window_screen`].
+fn screen_mode() -> Option<ScreenMode> {
+    #[cfg(target_os = "android")]
+    return android::screen_mode();
+    #[cfg(not(target_os = "android"))]
+    return None;
+}
+
+/// The mode of the display that shows this window. Only from the UI thread.
+pub fn window_screen(window: &slint::Window) -> Option<ScreenMode> {
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    {
+        use slint::winit_030::WinitWindowAccessor;
+        let monitor = window.with_winit_window(|w| w.current_monitor())??;
+        let size = monitor.size();
+        Some(ScreenMode {
+            width: size.width,
+            height: size.height,
+            refresh_millihertz: monitor.refresh_rate_millihertz(),
+        })
+    }
+    #[cfg(target_os = "android")]
+    {
+        let _ = window;
+        None
+    }
 }
 
 /// Keeps the screen on and the screen saver away while a channel plays (research.md R-41).

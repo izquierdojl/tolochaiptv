@@ -11,6 +11,7 @@ use dbus::blocking::Connection;
 use keyring_core::CredentialStore;
 
 use super::Dirs;
+pub use super::system::proc::{processor_times, system_memory};
 
 const APP_DIR: &str = "tolochaiptv";
 

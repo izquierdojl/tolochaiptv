@@ -109,6 +109,15 @@ deben pasar también con esa versión.
   (978 kB/s para 8 Mbit/s). El caudal mostrado es la velocidad de recepción y se etiqueta así. Lo que
   mpv no da se muestra como «No disponible».
 
+### Datos del equipo (FR-035)
+
+- **Decision**: un hilo propio los lee cada segundo mientras la información está visible.
+  - Pantalla: `winit` en Linux y Windows (función `unstable-winit-030` de Slint, por lo que Slint queda
+    fijado a `~1.19`); `Display.getMode()` en Android.
+  - Procesador: diferencia entre dos lecturas de `/proc/stat` (Linux) o `GetSystemTimes` (Windows).
+  - Memoria: `MemTotal - MemAvailable` de `/proc/meminfo` (Linux y Android) o `GlobalMemoryStatusEx`.
+- **Límite**: Android 8 y posteriores no dejan leer `/proc/stat`: el procesador sale «No disponible».
+
 ## R-38. Lista lateral: el mismo controlador que la pantalla principal
 
 - **Decision**: reutilizar `Browse` con un modo lateral de una sola columna (carpetas o canales, sin barra

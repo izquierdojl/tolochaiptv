@@ -239,8 +239,8 @@ msgid "Clear history?"
 msgstr "¿Borrar el historial?"
 
 msgctxt "AppWindow"
-msgid "The list of recently watched channels of this playlist will be emptied."
-msgstr "Se vaciará la lista de canales vistos recientemente de esta lista."
+msgid "The list of recently watched channels of this playlist will be emptied, and where its films and episodes were left will be forgotten."
+msgstr "Se vaciará la lista de canales vistos recientemente de esta lista y se olvidará dónde se dejaron sus películas y episodios."
 
 msgctxt "BrowseView"
 msgid "Cancel"
@@ -497,6 +497,10 @@ msgid "The server did not answer or the connection was lost."
 msgstr "El servidor no respondió o se perdió la conexión."
 
 msgctxt "PlayerView"
+msgid "The server does not allow continuing from here. Retrying starts from the beginning."
+msgstr "El servidor no permite continuar desde aquí. Reintentar empieza desde el principio."
+
+msgctxt "PlayerView"
 msgid "The stream could not be decoded."
 msgstr "No se pudo descodificar el stream."
 
@@ -737,5 +741,77 @@ msgid "Software"
 msgstr "Por software"
 
 msgctxt "InfoOverlay"
+msgid "Screen"
+msgstr "Pantalla"
+
+msgctxt "InfoOverlay"
+msgid "System processor"
+msgstr "Procesador del sistema"
+
+msgctxt "InfoOverlay"
+msgid "System memory"
+msgstr "Memoria del sistema"
+
+msgctxt "InfoOverlay"
 msgid "Not available"
 msgstr "No disponible"
+
+msgctxt "SeekBar"
+msgid "Position"
+msgstr "Posición"
+
+msgctxt "ContextMenu"
+msgid "Watch from the start"
+msgstr "Ver desde el principio"
+
+msgctxt "PanelRow"
+msgid "From the start"
+msgstr "Desde el principio"
+
+msgctxt "PlayerView"
+msgid "Continues at {} · Home: from the start"
+msgstr "Continúa en {} · Inicio: desde el principio"
+
+msgctxt "PlayerView"
+msgid "This server does not allow continuing: it starts from the beginning"
+msgstr "Este servidor no permite continuar: empieza desde el principio"
+
+msgctxt "ChannelRow"
+msgid "✓ Watched"
+msgstr "✓ Visto"
+
+msgctxt "ContextMenu"
+msgid "Mark as watched"
+msgstr "Marcar como visto"
+
+msgctxt "ContextMenu"
+msgid "Mark as not watched"
+msgstr "Marcar como no visto"
+
+msgctxt "EndPanel"
+msgid "Next"
+msgstr "Siguiente"
+
+msgctxt "EndPanel"
+msgid "Cancel"
+msgstr "Cancelar"
+
+msgctxt "EndPanel"
+msgid "Watch again"
+msgstr "Ver de nuevo"
+
+msgctxt "EndPanel"
+msgid "Back"
+msgstr "Volver"
+
+msgctxt "EndPanel"
+msgid "Finished"
+msgstr "Terminado"
+
+msgctxt "EndPanel"
+msgid "Next: {}"
+msgstr "Siguiente: {}"
+
+msgctxt "EndPanel"
+msgid "Starts in {} s"
+msgstr "Empieza en {} s"

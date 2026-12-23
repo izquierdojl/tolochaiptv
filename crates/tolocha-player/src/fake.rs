@@ -7,12 +7,14 @@ use crate::{EngineError, EngineEvent, PlayRequest, PlayerEngine};
 
 /// What the fake engine was asked to do.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[allow(clippy::large_enum_variant)]
 pub enum Call {
     Play(PlayRequest),
     Stop,
     SetMuted(bool),
     SetPaused(bool),
     SeekBy(i64),
+    SeekTo(i64),
     SelectAudio(Option<i64>),
     SelectSubtitles(Option<i64>),
     SetStats(bool),
@@ -103,6 +105,10 @@ impl PlayerEngine for FakeEngine {
 
     fn seek_by(&mut self, milliseconds: i64) {
         self.lock().calls.push(Call::SeekBy(milliseconds));
+    }
+
+    fn seek_to(&mut self, milliseconds: i64) {
+        self.lock().calls.push(Call::SeekTo(milliseconds));
     }
 
     fn select_audio(&mut self, id: Option<i64>) {

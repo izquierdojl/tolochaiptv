@@ -11,9 +11,11 @@ use std::time::{Duration, Instant};
 use crate::identity::ChannelKey;
 use crate::model::{Channel, StreamProtocol};
 use crate::ports::Clock;
+use crate::progress::{self, Progress, ProgressTracker, ProgressUpdate, Resume};
 use crate::redact::SecretUrl;
 use crate::timeshift::{Timeshift, Window};
 use crate::tracks::{self, SubtitleChoice, Track, TrackChoice, TrackKind};
+use crate::video::{Direction, END_MARGIN, Media, Transport};
 
 /// Time allowed from `play` to the first frame (FR-019).
 pub const OPEN_TIMEOUT: Duration = Duration::from_secs(10);
@@ -29,6 +31,10 @@ pub const RECONNECT_DELAYS: [Duration; 3] = [
 pub struct Headers {
     pub user_agent: Option<String>,
     pub referrer: Option<String>,
+}
+
+fn margin_ms() -> i64 {
+    i64::try_from(END_MARGIN.as_millis()).unwrap_or(i64::MAX)
 }
 
 /// Channel values win over the playlist's, which win over the app default User-Agent. There is
@@ -58,6 +64,8 @@ pub struct PlayRequest {
     pub referrer: Option<String>,
     /// What was chosen on this channel; subtitles start off.
     pub tracks: TrackChoice,
+    /// Where a video starts; ignored when the source cannot jump.
+    pub start_ms: Option<i64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
@@ -101,6 +109,12 @@ pub struct PlaybackStats {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum EngineEvent {
     Opening,
+    /// What kind of content was opened; once per opening, before `FirstFrame`.
+    Media(Media),
+    /// The data of a video ran out at this position: its end or a cut (research.md R-46).
+    Ended {
+        position_ms: i64,
+    },
     /// The first frame was shown: the end of zapping (SC-004).
     FirstFrame {
         elapsed: Duration,
@@ -134,12 +148,16 @@ pub enum EngineEvent {
 
 /// What the app must do with the engine.
 #[derive(Debug, Clone, PartialEq, Eq)]
+// Commands are few and short-lived: boxing the request would gain nothing.
+#[allow(clippy::large_enum_variant)]
 pub enum Command {
     Play(PlayRequest),
     Stop,
     Pause(bool),
     /// A jump of this many milliseconds, already limited to what is buffered.
     SeekBy(i64),
+    /// A jump in a video to this point, already limited to its duration.
+    SeekTo(i64),
     /// An audio track, or the default one. What was buffered is dropped.
     SelectAudio(Option<i64>),
     /// A subtitle track, or none.
@@ -179,6 +197,8 @@ pub enum FailReason {
     Decode,
     UnsupportedFormat,
     Internal,
+    /// A video was cut and its server does not let it go on from there (FR-019).
+    CannotContinue,
 }
 
 impl From<EngineError> for FailReason {
@@ -198,10 +218,24 @@ impl From<EngineError> for FailReason {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PlaybackState {
     Stopped,
-    Opening { channel: u32 },
-    Playing { channel: u32 },
-    Reconnecting { channel: u32, attempt: u8 },
-    Failed { channel: u32, reason: FailReason },
+    Opening {
+        channel: u32,
+    },
+    Playing {
+        channel: u32,
+    },
+    Reconnecting {
+        channel: u32,
+        attempt: u8,
+    },
+    Failed {
+        channel: u32,
+        reason: FailReason,
+    },
+    /// A video reached its end.
+    Ended {
+        channel: u32,
+    },
 }
 
 /// Facts other services consume; the session never writes to the store.
@@ -213,6 +247,12 @@ pub enum PlaybackEvent {
     ResumedByFullBuffer { behind: Duration },
     /// The last jump could not be made.
     JumpIgnored,
+    /// A video reached its end (FR-018).
+    Finished,
+    /// A video goes on where it was left (FR-017).
+    Resumed { position_ms: i64 },
+    /// It was left halfway, but its server does not let it start there.
+    CannotResume,
 }
 
 #[derive(Debug, Clone)]
@@ -222,6 +262,26 @@ struct Current {
     name: String,
     request: Option<PlayRequest>,
     played: bool,
+    /// Set once the engine has said what it opened.
+    media: Option<Media>,
+    /// The last position of a video.
+    position_ms: i64,
+    cut: Option<Cut>,
+    /// Position and jumps, once known to be a video.
+    transport: Option<Transport>,
+    paused: bool,
+    /// What was saved of it, until what it is has been checked.
+    saved: Option<Progress>,
+    tracker: Option<ProgressTracker>,
+}
+
+/// The cuts of a video that has not got past them, so that reconnections stay bounded
+/// (research.md R-46).
+#[derive(Debug, Clone, Copy)]
+struct Cut {
+    /// The furthest position it was cut at.
+    position_ms: i64,
+    attempts: u8,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -241,6 +301,8 @@ pub struct Session {
     timeshift: Timeshift,
     /// The remembered tracks still have to be checked against the ones of the open channel.
     choice_pending: bool,
+    /// What the app has to store.
+    updates: Vec<ProgressUpdate>,
 }
 
 impl std::fmt::Debug for Session {
@@ -262,6 +324,7 @@ impl Session {
             timer: None,
             timeshift: Timeshift::default(),
             choice_pending: false,
+            updates: Vec::new(),
         }
     }
 
@@ -273,7 +336,102 @@ impl Session {
                 | PlaybackState::Playing { .. }
                 | PlaybackState::Reconnecting { .. }
         );
-        watching && !self.timeshift.paused()
+        watching && !self.paused()
+    }
+
+    fn paused(&self) -> bool {
+        self.timeshift.paused() || self.current.as_ref().is_some_and(|c| c.paused)
+    }
+
+    /// Position and jumps of the video being watched; `None` on a live channel.
+    pub fn video(&self) -> Option<&Transport> {
+        self.current.as_ref()?.transport.as_ref()
+    }
+
+    /// The video being played, when it can be moved.
+    fn moving(&mut self) -> Option<&mut Transport> {
+        if !matches!(self.state, PlaybackState::Playing { .. }) {
+            return None;
+        }
+        self.current.as_mut()?.transport.as_mut()
+    }
+
+    /// One press of an arrow or of a jump button in a video (see [`Transport::step`]).
+    pub fn step(&mut self, direction: Direction, repeat: bool, on_bar: bool) -> Vec<Command> {
+        let now = self.clock.monotonic();
+        let jump = self
+            .moving()
+            .and_then(|t| t.step(direction, repeat, on_bar, now));
+        self.jumping(jump)
+    }
+
+    /// The arrow was let go.
+    pub fn release(&mut self, on_bar: bool) -> Vec<Command> {
+        let jump = self.moving().and_then(|t| t.release(on_bar));
+        self.jumping(jump)
+    }
+
+    /// Enter or OK on the bar.
+    pub fn commit(&mut self) -> Vec<Command> {
+        let jump = self.moving().and_then(Transport::commit);
+        self.jumping(jump)
+    }
+
+    /// Back with a jump pending: it is not made. `false` when there was none.
+    pub fn cancel_seek(&mut self) -> bool {
+        self.moving().is_some_and(Transport::cancel)
+    }
+
+    /// A point of the bar chosen with a pointer.
+    pub fn seek_to(&mut self, ms: i64) -> Vec<Command> {
+        let jump = self.moving().and_then(|t| t.seek_to(ms));
+        self.jumping(jump)
+    }
+
+    /// From the beginning again (FR-017).
+    pub fn restart(&mut self) -> Vec<Command> {
+        self.seek_to(0)
+    }
+
+    /// The command of a jump the user made, if any.
+    fn jumping(&mut self, target: Option<i64>) -> Vec<Command> {
+        let Some(target) = target else {
+            return Vec::new();
+        };
+        if let Some(current) = self.current.as_mut() {
+            // Moving away from a cut gives all the attempts back.
+            current.cut = None;
+            // Where it cannot jump freely, only the engine knows whether it moved.
+            if current.transport.as_ref().is_some_and(Transport::seekable) {
+                current.position_ms = target;
+                self.save_now();
+            }
+        }
+        vec![Command::SeekTo(target)]
+    }
+
+    /// Asks to save where the video is: on pause, jump, change, exit, background and close.
+    pub fn save_now(&mut self) {
+        if let Some(current) = self.current.as_mut()
+            && let Some(tracker) = current.tracker.as_mut()
+        {
+            self.updates.extend(tracker.save(current.position_ms));
+        }
+    }
+
+    /// Nothing more of this playback is saved: marked by hand or history cleared.
+    pub fn stop_tracking(&mut self) {
+        if let Some(current) = self.current.as_mut() {
+            current.saved = None;
+            if let Some(tracker) = current.tracker.as_mut() {
+                tracker.stop();
+            }
+        }
+    }
+
+    /// What has to be stored since the last call.
+    pub fn take_progress(&mut self) -> Vec<ProgressUpdate> {
+        std::mem::take(&mut self.updates)
     }
 
     pub fn state(&self) -> &PlaybackState {
@@ -282,9 +440,14 @@ impl Session {
 
     /// When [`Session::tick`] must run next, if a timer is pending.
     pub fn next_deadline(&self) -> Option<Instant> {
-        self.timer.map(|t| match t {
+        let timer = self.timer.map(|t| match t {
             Timer::OpenTimeout(at) | Timer::Reconnect(at) => at,
-        })
+        });
+        let jump = match self.state {
+            PlaybackState::Playing { .. } => self.video().and_then(Transport::next_deadline),
+            _ => None,
+        };
+        timer.into_iter().chain(jump).min()
     }
 
     /// Plays a channel, cancelling whatever was playing and every pending timer.
@@ -299,6 +462,19 @@ impl Session {
         playlist: &Headers,
         tracks: TrackChoice,
     ) -> Vec<Command> {
+        self.play_entry(channel, playlist, tracks, None)
+    }
+
+    /// Like [`Session::play_with_tracks`], with what was saved of the entry: a video left
+    /// halfway goes on from there (FR-017).
+    pub fn play_entry(
+        &mut self,
+        channel: &Channel,
+        playlist: &Headers,
+        tracks: TrackChoice,
+        saved: Option<Progress>,
+    ) -> Vec<Command> {
+        self.save_now();
         self.timer = None;
         self.choice_pending = true;
         self.timeshift.reset();
@@ -308,6 +484,13 @@ impl Session {
             name: channel.name.clone(),
             request: None,
             played: false,
+            media: None,
+            position_ms: 0,
+            cut: None,
+            transport: None,
+            paused: false,
+            saved: None,
+            tracker: None,
         };
         if matches!(channel.protocol, StreamProtocol::Unsupported(_)) {
             self.state = PlaybackState::Failed {
@@ -324,7 +507,9 @@ impl Session {
             user_agent: headers.user_agent,
             referrer: headers.referrer,
             tracks,
+            start_ms: progress::start_point(saved.as_ref()),
         };
+        current.saved = saved;
         current.request = Some(request.clone());
         self.current = Some(current);
         self.state = PlaybackState::Opening {
@@ -334,14 +519,32 @@ impl Session {
         vec![Command::Play(request)]
     }
 
-    /// Plays the current channel again (the "Reintentar" button).
+    /// Plays the current channel again (the "Reintentar" button). A video goes on from where it
+    /// was, unless its server cannot jump there.
     pub fn retry(&mut self) -> Vec<Command> {
-        let Some(current) = self.current.as_ref() else {
+        let restart = matches!(
+            self.state,
+            PlaybackState::Failed {
+                reason: FailReason::CannotContinue,
+                ..
+            }
+        );
+        let Some(current) = self.current.as_mut() else {
             return Vec::new();
         };
-        let Some(request) = current.request.clone() else {
+        current.cut = None;
+        // Starting over because the server cannot jump: the position it had stays.
+        if restart && let Some(tracker) = current.tracker.as_mut() {
+            tracker.keep_until(current.position_ms);
+        }
+        let resume = (!restart && current.position_ms > 0).then_some(current.position_ms);
+        let Some(request) = current.request.as_mut() else {
             return Vec::new();
         };
+        if matches!(current.media, Some(Media::Video { .. })) {
+            request.start_ms = resume;
+        }
+        let request = request.clone();
         self.state = PlaybackState::Opening {
             channel: current.channel,
         };
@@ -352,6 +555,7 @@ impl Session {
     }
 
     pub fn stop(&mut self) -> Vec<Command> {
+        self.save_now();
         self.timer = None;
         self.current = None;
         self.state = PlaybackState::Stopped;
@@ -361,7 +565,7 @@ impl Session {
 
     /// Jumps one step within the buffer (FR-010).
     pub fn seek(&mut self, direction: Seek) -> (Vec<Command>, SeekOutcome) {
-        if !matches!(self.state, PlaybackState::Playing { .. }) {
+        if !matches!(self.state, PlaybackState::Playing { .. }) || self.video().is_some() {
             return (Vec::new(), SeekOutcome::Unavailable);
         }
         let jump = match direction {
@@ -383,6 +587,20 @@ impl Session {
     pub fn toggle_pause(&mut self) -> (Vec<Command>, PauseOutcome) {
         if !matches!(self.state, PlaybackState::Playing { .. }) {
             return (Vec::new(), PauseOutcome::Unavailable);
+        }
+        // A video pauses for as long as wanted (FR-011).
+        if let Some(current) = self.current.as_mut().filter(|c| c.transport.is_some()) {
+            current.paused = !current.paused;
+            let outcome = if current.paused {
+                PauseOutcome::Paused
+            } else {
+                PauseOutcome::Resumed(Duration::ZERO)
+            };
+            let paused = current.paused;
+            if paused {
+                self.save_now();
+            }
+            return (vec![Command::Pause(paused)], outcome);
         }
         let now = self.clock.monotonic();
         if self.timeshift.paused() {
@@ -502,16 +720,75 @@ impl Session {
                 }
                 (Vec::new(), None)
             }
-            EngineEvent::StreamLost => (self.connection_lost(FailReason::Network), None),
+            EngineEvent::Media(media) => {
+                current.media = Some(media);
+                current.paused = false;
+                current.transport = match media {
+                    Media::Video {
+                        duration_ms,
+                        seekable,
+                    } => Some(Transport::new(duration_ms, seekable)),
+                    Media::Live => None,
+                };
+                let resume = progress::resume_point(current.saved.as_ref(), media);
+                let checked = current.saved.take().is_some();
+                if current.tracker.is_none()
+                    && let Media::Video { duration_ms, .. } = media
+                {
+                    current.tracker = Some(ProgressTracker::new(current.key.clone(), duration_ms));
+                }
+                if !checked {
+                    return (Vec::new(), None);
+                }
+                match resume {
+                    Resume::FromStart => (Vec::new(), None),
+                    Resume::At(position_ms) => {
+                        if matches!(media, Media::Video { seekable: true, .. }) {
+                            current.position_ms = position_ms;
+                            (Vec::new(), Some(PlaybackEvent::Resumed { position_ms }))
+                        } else {
+                            if let Some(tracker) = current.tracker.as_mut() {
+                                tracker.keep_until(position_ms);
+                            }
+                            (Vec::new(), Some(PlaybackEvent::CannotResume))
+                        }
+                    }
+                    Resume::Stale => {
+                        self.updates
+                            .push(ProgressUpdate::Delete(current.key.clone()));
+                        let was_asked = current
+                            .request
+                            .as_mut()
+                            .and_then(|r| r.start_ms.take())
+                            .is_some();
+                        let back = was_asked && matches!(media, Media::Video { .. });
+                        (
+                            back.then_some(Command::SeekTo(0)).into_iter().collect(),
+                            None,
+                        )
+                    }
+                }
+            }
+            EngineEvent::Ended { position_ms } => {
+                if matches!(current.media, Some(Media::Video { .. })) {
+                    current.position_ms = position_ms;
+                    self.video_ran_out()
+                } else {
+                    self.connection_lost(FailReason::Network)
+                }
+            }
+            EngineEvent::StreamLost => self.connection_lost(FailReason::Network),
             EngineEvent::Failed(error) => {
                 let reason = FailReason::from(error);
                 match self.state {
                     PlaybackState::Playing { .. } | PlaybackState::Reconnecting { .. }
                         if matches!(error, EngineError::Network | EngineError::Timeout) =>
                     {
-                        (self.connection_lost(reason), None)
+                        self.connection_lost(reason)
                     }
-                    PlaybackState::Stopped | PlaybackState::Failed { .. } => (Vec::new(), None),
+                    PlaybackState::Stopped
+                    | PlaybackState::Failed { .. }
+                    | PlaybackState::Ended { .. } => (Vec::new(), None),
                     _ => {
                         self.fail(channel, reason);
                         (Vec::new(), None)
@@ -520,11 +797,35 @@ impl Session {
             }
             EngineEvent::Tracks(available) => (self.apply_choice(&available), None),
             EngineEvent::Buffer(window) => {
+                if matches!(current.media, Some(Media::Video { .. }))
+                    && matches!(self.state, PlaybackState::Playing { .. })
+                {
+                    current.position_ms = window.position_ms;
+                    if let Some(transport) = current.transport.as_mut() {
+                        transport.set_window(window);
+                    }
+                    if !current.paused
+                        && let Some(tracker) = current.tracker.as_mut()
+                    {
+                        let now = self.clock.monotonic();
+                        self.updates
+                            .extend(tracker.observe(window.position_ms, now));
+                    }
+                    if current
+                        .cut
+                        .is_some_and(|cut| window.position_ms >= cut.position_ms + margin_ms())
+                    {
+                        current.cut = None;
+                    }
+                }
                 self.timeshift.set_window(window);
                 (Vec::new(), None)
             }
             EngineEvent::JumpIgnored(milliseconds) => {
-                self.timeshift.undo(milliseconds);
+                match current.transport.as_mut() {
+                    Some(transport) => transport.refused(),
+                    None => self.timeshift.undo(milliseconds),
+                }
                 (Vec::new(), Some(PlaybackEvent::JumpIgnored))
             }
             EngineEvent::BufferFull if self.timeshift.paused() => {
@@ -547,6 +848,11 @@ impl Session {
     /// Advances the timers.
     pub fn tick(&mut self) -> Vec<Command> {
         let now = self.clock.monotonic();
+        let jump = self.moving().and_then(|t| t.tick(now));
+        let jump = self.jumping(jump);
+        if !jump.is_empty() {
+            return jump;
+        }
         let Some(timer) = self.timer else {
             return Vec::new();
         };
@@ -556,7 +862,7 @@ impl Session {
         };
         match timer {
             Timer::OpenTimeout(at) if now >= at => match self.state {
-                PlaybackState::Reconnecting { .. } => self.connection_lost(FailReason::Timeout),
+                PlaybackState::Reconnecting { .. } => self.connection_lost(FailReason::Timeout).0,
                 _ => {
                     self.fail(channel, FailReason::Timeout);
                     vec![Command::Stop]
@@ -579,30 +885,111 @@ impl Session {
     }
 
     /// The stream was lost while playing or during a reconnection attempt.
-    fn connection_lost(&mut self, reason: FailReason) -> Vec<Command> {
-        let Some(channel) = self.current.as_ref().map(|c| c.channel) else {
-            return Vec::new();
+    fn connection_lost(&mut self, reason: FailReason) -> (Vec<Command>, Option<PlaybackEvent>) {
+        let Some(current) = self.current.as_ref() else {
+            return (Vec::new(), None);
         };
+        let channel = current.channel;
+        if matches!(current.media, Some(Media::Video { .. }))
+            && matches!(
+                self.state,
+                PlaybackState::Playing { .. } | PlaybackState::Reconnecting { .. }
+            )
+        {
+            return self.video_ran_out();
+        }
         let attempt = match self.state {
             PlaybackState::Playing { .. } => 1,
             PlaybackState::Reconnecting { attempt, .. } => attempt.saturating_add(1),
             PlaybackState::Opening { .. } => {
                 self.fail(channel, reason);
-                return Vec::new();
+                return (Vec::new(), None);
             }
-            PlaybackState::Stopped | PlaybackState::Failed { .. } => return Vec::new(),
+            PlaybackState::Stopped | PlaybackState::Failed { .. } | PlaybackState::Ended { .. } => {
+                return (Vec::new(), None);
+            }
         };
         match RECONNECT_DELAYS.get(usize::from(attempt) - 1) {
             Some(delay) => {
                 self.state = PlaybackState::Reconnecting { channel, attempt };
                 self.timer = Some(Timer::Reconnect(self.clock.monotonic() + *delay));
-                Vec::new()
+                (Vec::new(), None)
             }
             None => {
                 self.fail(channel, FailReason::Network);
-                vec![Command::Stop]
+                (vec![Command::Stop], None)
             }
         }
+    }
+
+    /// A video stopped receiving data at its last position: the end, a cut to reconnect from, or
+    /// an error (research.md R-46). Only the session decides it.
+    fn video_ran_out(&mut self) -> (Vec<Command>, Option<PlaybackEvent>) {
+        if !matches!(
+            self.state,
+            PlaybackState::Playing { .. } | PlaybackState::Reconnecting { .. }
+        ) {
+            // It ran out before its first picture.
+            if let (PlaybackState::Opening { channel }, Some(_)) = (&self.state, &self.current) {
+                let channel = *channel;
+                self.fail(channel, FailReason::Network);
+                return (vec![Command::Stop], None);
+            }
+            return (Vec::new(), None);
+        }
+        let Some(current) = self.current.as_mut() else {
+            return (Vec::new(), None);
+        };
+        let Some(Media::Video {
+            duration_ms,
+            seekable,
+        }) = current.media
+        else {
+            return (Vec::new(), None);
+        };
+        let channel = current.channel;
+        let position = current.position_ms;
+        if duration_ms - position <= margin_ms() {
+            return self.finish(channel);
+        }
+        self.save_now();
+        let Some(current) = self.current.as_mut() else {
+            return (Vec::new(), None);
+        };
+        if !seekable {
+            self.fail(channel, FailReason::CannotContinue);
+            return (vec![Command::Stop], None);
+        }
+        let cut = current.cut.get_or_insert(Cut {
+            position_ms: position,
+            attempts: 0,
+        });
+        cut.position_ms = cut.position_ms.max(position);
+        let Some(delay) = RECONNECT_DELAYS.get(usize::from(cut.attempts)) else {
+            // No way past this point: a wrong duration near the end, an error before it.
+            if position >= duration_ms / 100 * 95 {
+                return self.finish(channel);
+            }
+            self.fail(channel, FailReason::Network);
+            return (vec![Command::Stop], None);
+        };
+        cut.attempts += 1;
+        let attempt = cut.attempts;
+        if let Some(request) = current.request.as_mut() {
+            request.start_ms = Some(position);
+        }
+        self.state = PlaybackState::Reconnecting { channel, attempt };
+        self.timer = Some(Timer::Reconnect(self.clock.monotonic() + *delay));
+        (Vec::new(), None)
+    }
+
+    fn finish(&mut self, channel: u32) -> (Vec<Command>, Option<PlaybackEvent>) {
+        self.timer = None;
+        self.state = PlaybackState::Ended { channel };
+        if let Some(tracker) = self.current.as_mut().and_then(|c| c.tracker.as_mut()) {
+            self.updates.extend(tracker.ended());
+        }
+        (Vec::new(), Some(PlaybackEvent::Finished))
     }
 
     fn fail(&mut self, channel: u32, reason: FailReason) {

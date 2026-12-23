@@ -203,6 +203,9 @@ pub fn menu(app: &AppWindow, menu: Option<&ContextMenu>) {
             MenuItem::AddFavorite => MenuItemKind::AddFavorite,
             MenuItem::RemoveFavorite => MenuItemKind::RemoveFavorite,
             MenuItem::Move => MenuItemKind::Move,
+            MenuItem::FromStart => MenuItemKind::FromStart,
+            MenuItem::MarkWatched => MenuItemKind::MarkWatched,
+            MenuItem::MarkUnwatched => MenuItemKind::MarkUnwatched,
             MenuItem::ClearHistory => MenuItemKind::ClearHistory,
         })
         .collect();
@@ -319,6 +322,41 @@ pub struct NowPlaying {
     pub favorite: bool,
 }
 
+/// A time of a video: `4:05`, or `1:02:03` from one hour on.
+pub fn clock_time(ms: i64) -> String {
+    let seconds = ms.max(0) / 1000;
+    let (hours, minutes, seconds) = (seconds / 3600, seconds / 60 % 60, seconds % 60);
+    if hours > 0 {
+        format!("{hours}:{minutes:02}:{seconds:02}")
+    } else {
+        format!("{minutes}:{seconds:02}")
+    }
+}
+
+/// The position bar of a video.
+fn video_bar(bridge: &PlayerBridge<'_>, player: &Player) {
+    let video = player.video();
+    bridge.set_video(video.is_some());
+    bridge.set_bar_focused(player.layer() == Layer::Bar);
+    let Some(video) = video else {
+        return;
+    };
+    #[allow(clippy::cast_precision_loss)]
+    let fraction = |ms: i64| {
+        if video.duration_ms > 0 {
+            (ms as f64 / video.duration_ms as f64).clamp(0.0, 1.0) as f32
+        } else {
+            0.0
+        }
+    };
+    bridge.set_elapsed(clock_time(video.shown_ms).into());
+    bridge.set_duration(clock_time(video.duration_ms).into());
+    bridge.set_duration_ms(i32::try_from(video.duration_ms).unwrap_or(i32::MAX));
+    bridge.set_position(fraction(video.shown_ms));
+    bridge.set_loaded_start(fraction(video.loaded.0));
+    bridge.set_loaded_end(fraction(video.loaded.1));
+}
+
 /// Shows the player state.
 pub fn player(app: &AppWindow, player: &Player, now: &NowPlaying) {
     use crate::{FailKind, PlayerStatus};
@@ -346,6 +384,7 @@ pub fn player(app: &AppWindow, player: &Player, now: &NowPlaying) {
                 FailReason::Decode => (FailKind::Decode, 0),
                 FailReason::UnsupportedFormat => (FailKind::Unsupported, 0),
                 FailReason::Internal => (FailKind::Internal, 0),
+                FailReason::CannotContinue => (FailKind::CannotContinue, 0),
             };
             (PlayerStatus::Failed, 0, fail, code)
         }
@@ -372,6 +411,7 @@ pub fn player(app: &AppWindow, player: &Player, now: &NowPlaying) {
     bridge.set_muted(player.muted());
     bridge.set_muted_shown(player.muted_shown());
     bridge.set_paused(player.paused());
+    end_panel(&bridge, player);
     track_menu(&bridge, player);
     info(&bridge, player);
     let (notice, seconds) = match player.notice() {
@@ -380,14 +420,51 @@ pub fn player(app: &AppWindow, player: &Player, now: &NowPlaying) {
         Some(PlayerNotice::Limit(s)) => (crate::NoticeKind::Limit, s),
         Some(PlayerNotice::Unavailable) => (crate::NoticeKind::Unavailable, 0),
         Some(PlayerNotice::Resumed) => (crate::NoticeKind::Resumed, 0),
+        Some(PlayerNotice::CannotResume) => (crate::NoticeKind::CannotResume, 0),
+        Some(PlayerNotice::ContinuesAt { position_ms }) => {
+            bridge.set_notice_position(clock_time(position_ms).into());
+            (crate::NoticeKind::Continues, 0)
+        }
+        Some(PlayerNotice::Position {
+            position_ms,
+            duration_ms,
+        }) => {
+            let text = format!("{} / {}", clock_time(position_ms), clock_time(duration_ms));
+            bridge.set_notice_position(text.into());
+            (crate::NoticeKind::Position, 0)
+        }
     };
     bridge.set_notice(notice);
     bridge.set_notice_seconds(i32::try_from(seconds).unwrap_or(i32::MAX));
     bridge.set_side_list(player.layer() == Layer::SideList);
+    video_bar(&bridge, player);
     bridge.set_error_focus(match player.error_focus() {
         Some(ErrorButton::Next) => 1,
         _ => 0,
     });
+}
+
+/// The options of a video that ended; the name of the next one is set by the app.
+fn end_panel(bridge: &PlayerBridge<'_>, player: &Player) {
+    use crate::controllers::player::EndOption as E;
+    let options: Vec<crate::EndOption> = player
+        .end_options()
+        .into_iter()
+        .map(|o| match o {
+            E::Next => crate::EndOption::Next,
+            E::Cancel => crate::EndOption::Cancel,
+            E::SeeAgain => crate::EndOption::SeeAgain,
+            E::Back => crate::EndOption::Back,
+        })
+        .collect();
+    bridge.set_end_options(ModelRc::new(VecModel::from(options)));
+    bridge.set_end_focus(
+        player
+            .end_focus()
+            .and_then(|i| i32::try_from(i).ok())
+            .unwrap_or(0),
+    );
+    bridge.set_countdown(player.countdown().map_or(-1, i32::from));
 }
 
 fn track_menu(bridge: &PlayerBridge<'_>, player: &Player) {
@@ -494,6 +571,9 @@ fn info(bridge: &PlayerBridge<'_>, player: &Player) {
                 F::Behind => crate::InfoField::Behind,
                 F::Buffered => crate::InfoField::Buffered,
                 F::Dropped => crate::InfoField::Dropped,
+                F::Screen => crate::InfoField::Screen,
+                F::Processor => crate::InfoField::Processor,
+                F::Memory => crate::InfoField::Memory,
             },
             value: value.unwrap_or_default().into(),
         })
@@ -511,6 +591,7 @@ fn panel_row(
         B::SeekBack => crate::PanelButton::SeekBack,
         B::Pause => crate::PanelButton::Pause,
         B::SeekForward => crate::PanelButton::SeekForward,
+        B::Restart => crate::PanelButton::Restart,
         B::Next => crate::PanelButton::Next,
         B::Channels => crate::PanelButton::Channels,
         B::Audio => crate::PanelButton::Audio,
