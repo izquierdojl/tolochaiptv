@@ -10,6 +10,7 @@ publish = false
 build = "build.rs"
 
 [dependencies]
+chrono.workspace = true
 log.workspace = true
 slint.workspace = true
 tolocha-core.workspace = true

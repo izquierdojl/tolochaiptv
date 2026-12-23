@@ -249,3 +249,36 @@ fn search_key_is_normalized() {
     let s = parse(b"#EXTINF:-1,Telev\xc3\xadsi\xc3\xb3n Espa\xc3\xb1ola HD\nhttp://x/a\n").unwrap();
     assert_eq!(s.channels[0].search_key, "television espanola hd");
 }
+
+/// Specification 005: the guide a playlist declares in its header (research.md R-60).
+#[test]
+fn the_declared_guide_is_read_from_the_header() {
+    let guide_of = |header: &str| {
+        let mut parser = tolocha_core::m3u::M3uParser::new();
+        parser.feed(format!("{header}\n#EXTINF:-1,A\nhttp://x/a\n").as_bytes());
+        let guide = parser.guide_url().map(str::to_owned);
+        parser.finish().unwrap();
+        guide
+    };
+    let url = Some("http://g.example/x.xml.gz".to_owned());
+    assert_eq!(
+        guide_of("#EXTM3U x-tvg-url=\"http://g.example/x.xml.gz\""),
+        url
+    );
+    assert_eq!(
+        guide_of("#extm3u URL-TVG=\"http://g.example/x.xml.gz,http://g.example/y.xml\""),
+        url
+    );
+    assert_eq!(
+        guide_of("\u{feff}#EXTM3U tvg-shift=1 url-tvg=http://g.example/x.xml.gz"),
+        url
+    );
+    for none in [
+        "#EXTM3U",
+        "#EXTM3U x-tvg-url=\"\"",
+        "#EXTM3U x-tvg-url=\"file:///etc/passwd\"",
+        "#EXTM3U x-tvg-url=\"ftp://g.example/x.xml\"",
+    ] {
+        assert_eq!(guide_of(none), None, "{none}");
+    }
+}

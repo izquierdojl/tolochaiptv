@@ -70,6 +70,8 @@ export global Theme {
     out property <length> spacing: tv ? 16px : 8px;
     out property <length> row-height: tv ? 72px : form-factor == FormFactor.compact ? 56px : 48px;
     out property <length> touch-min: 48px;
+    // The line of the present across the programme grid.
+    out property <length> guide-now-line: tv ? 4px : 2px;
     out property <float> overscan: tv ? 0.05 : 0.0;
     out property <length> desktop-min-width: 840px;
 }

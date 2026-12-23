@@ -1,10 +1,15 @@
-// First run: emblem, landscape and a single "Add playlist" action (acceptance 1.1; FR-053, FR-054).
+// First run: emblem, landscape and the ways to get the first list: adding it, from another
+// device or from a backup (acceptance 1.1; FR-053, FR-054; specification 005, SC-006).
 import { Theme } from "../theme.slint";
 import { FocusButton } from "../components/focus_button.slint";
 import { Landscape } from "../components/landscape.slint";
 
 export global WelcomeBridge {
+    // The button with the focus, from left to right.
+    in property <int> focused;
     callback add-playlist();
+    callback join-devices();
+    callback import-backup();
 }
 
 export component WelcomeView inherits Rectangle {
@@ -50,11 +55,22 @@ export component WelcomeView inherits Rectangle {
         HorizontalLayout {
             alignment: center;
             padding-top: Theme.spacing;
+            spacing: Theme.spacing;
             FocusButton {
                 text: @tr("Add playlist");
                 primary: true;
-                focused: true;
+                focused: WelcomeBridge.focused == 0;
                 clicked => { WelcomeBridge.add-playlist(); }
+            }
+            FocusButton {
+                text: @tr("Join my devices…");
+                focused: WelcomeBridge.focused == 1;
+                clicked => { WelcomeBridge.join-devices(); }
+            }
+            FocusButton {
+                text: @tr("Import a backup…");
+                focused: WelcomeBridge.focused == 2;
+                clicked => { WelcomeBridge.import-backup(); }
             }
         }
     }

@@ -83,7 +83,7 @@ fn a_self_signed_certificate_is_reported_as_such() {
         Timeouts {
             connect: Duration::from_secs(2),
             per_read: Duration::from_secs(2),
-            total: Duration::from_secs(5),
+            total: Some(Duration::from_secs(5)),
         },
         vec![Duration::from_millis(10); 2],
     );

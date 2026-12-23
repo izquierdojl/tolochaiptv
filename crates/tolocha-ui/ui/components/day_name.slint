@@ -1,0 +1,22 @@
+// The name of a day of the guide.
+export enum GuideDay { yesterday, today, tomorrow, other }
+
+export global DayNames {
+    pure function weekday(day: int) -> string {
+        if day == 0 { return @tr("Monday"); }
+        if day == 1 { return @tr("Tuesday"); }
+        if day == 2 { return @tr("Wednesday"); }
+        if day == 3 { return @tr("Thursday"); }
+        if day == 4 { return @tr("Friday"); }
+        if day == 5 { return @tr("Saturday"); }
+        return @tr("Sunday");
+    }
+
+    // `weekday`: 0 is Monday.
+    public pure function name(day: GuideDay, weekday: int) -> string {
+        if day == GuideDay.yesterday { return @tr("Yesterday"); }
+        if day == GuideDay.today { return @tr("Today"); }
+        if day == GuideDay.tomorrow { return @tr("Tomorrow"); }
+        return self.weekday(weekday);
+    }
+}

@@ -16,6 +16,9 @@ export struct ChannelItem {
     // Videos: percentage seen of one left halfway (0: none), or watched to the end.
     progress: int,
     watched: bool,
+    // What the guide says is on: empty without it.
+    programme: string,
+    programme-percent: int,
 }
 
 export component ChannelRow inherits FocusRow {
@@ -55,14 +58,40 @@ export component ChannelRow inherits FocusRow {
                 image-fit: contain;
             }
         }
-        Text {
+        VerticalLayout {
             horizontal-stretch: 1;
-            text: (root.playing ? "▶ " : "") + root.item.name;
-            color: root.item.unavailable ? Theme.muted : root.playing ? Theme.playing : Theme.foreground;
-            font-size: Theme.font-channel;
-            font-weight: root.focused ? Theme.weight-strong : Theme.weight-regular;
-            vertical-alignment: center;
-            overflow: elide;
+            alignment: center;
+            Text {
+                text: (root.playing ? "▶ " : "") + root.item.name;
+                color: root.item.unavailable ? Theme.muted : root.playing ? Theme.playing : Theme.foreground;
+                font-size: Theme.font-channel;
+                font-weight: root.focused ? Theme.weight-strong : Theme.weight-regular;
+                overflow: elide;
+            }
+            if root.item.programme != "": HorizontalLayout {
+                spacing: Theme.spacing;
+                // A bar as well as the text: how far the programme is (FR-009).
+                VerticalLayout {
+                    alignment: center;
+                    Rectangle {
+                        width: Theme.tv ? 72px : 40px;
+                        height: Theme.spacing / 2;
+                        background: root.focused ? Theme.pine-400 : Theme.line-strong;
+                        Rectangle {
+                            x: 0;
+                            width: parent.width * root.item.programme-percent / 100;
+                            background: Theme.brand;
+                        }
+                    }
+                }
+                Text {
+                    horizontal-stretch: 1;
+                    text: root.item.programme;
+                    color: Theme.muted;
+                    font-size: Theme.font-secondary;
+                    overflow: elide;
+                }
+            }
         }
         if root.item.unavailable: Text {
             text: @tr("Not available");

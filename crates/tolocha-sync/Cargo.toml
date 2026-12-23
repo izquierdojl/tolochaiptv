@@ -1,0 +1,29 @@
+[package]
+name = "tolocha-sync"
+description = "Sharing data between the devices of a user over the local network"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+blake3.workspace = true
+getrandom.workspace = true
+log.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+# Noise (specification 005, research.md R-66).
+snow = "0.10"
+spake2 = "0.4"
+thiserror.workspace = true
+tolocha-core.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+blake3.workspace = true
+tolocha-core = { workspace = true, features = ["testing"] }
+
+[lints]
+workspace = true

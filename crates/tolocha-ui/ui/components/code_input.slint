@@ -1,0 +1,39 @@
+// The 8-digit code and a keypad to write it with a remote or a finger (specification 005).
+import { Theme } from "../theme.slint";
+import { FocusButton } from "focus_button.slint";
+
+export component CodeText inherits Text {
+    in property <string> code;
+    text: root.code;
+    color: Theme.foreground;
+    font-size: Theme.font-title;
+    font-weight: Theme.weight-strong;
+    letter-spacing: Theme.spacing;
+    horizontal-alignment: center;
+}
+
+export component CodeInput inherits VerticalLayout {
+    in property <string> typed;
+    // The focused key, -1 for none: 1-9, then erase, 0 and "join".
+    in property <int> focused-key: -1;
+    callback pressed(key: int);
+
+    spacing: Theme.spacing;
+    alignment: start;
+
+    // Dots for what is still to be written.
+    CodeText {
+        code: root.typed + (["••••••••", "•••••••", "••••••", "•••••", "••••", "•••", "••", "•", ""][min(8, root.typed.character-count)]);
+    }
+    for row in 4: HorizontalLayout {
+        alignment: center;
+        spacing: Theme.spacing;
+        for column in 3: FocusButton {
+            property <int> key: row * 3 + column;
+            text: self.key < 9 ? self.key + 1 : self.key == 9 ? "⌫" : self.key == 10 ? "0" : @tr("Join");
+            width: Theme.tv ? 180px : 96px;
+            focused: root.focused-key == self.key;
+            clicked => { root.pressed(self.key); }
+        }
+    }
+}

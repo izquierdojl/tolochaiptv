@@ -7,6 +7,7 @@ pub mod controllers;
 pub mod file_picker;
 pub mod focus;
 pub mod form_factor;
+pub mod guide_view;
 pub mod input;
 pub mod logos;
 pub mod models;

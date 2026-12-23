@@ -585,3 +585,21 @@ fn search_results_show_the_progress_of_videos() {
     assert_eq!(results.row_data(1).unwrap().progress, 0);
     marks::replace([]);
 }
+
+/// Specification 005, FR-033: favorites and history that arrive from another device update
+/// the rows without taking the focus away.
+#[test]
+fn what_arrives_from_another_device_keeps_the_focus() {
+    let mut b = browse(false);
+    b.apply(down());
+    let focused = b.focused_channel().unwrap();
+    let other = |index: u32| Entry {
+        key: b.snapshot().channels[index as usize].key.clone(),
+        name: b.snapshot().channels[index as usize].name.clone(),
+        channel: Some(index),
+    };
+    let (favorites, recent) = (vec![other(0)], vec![other(3)]);
+    b.set_specials(favorites, recent);
+    assert_eq!(b.focused_channel(), Some(focused));
+    assert_eq!(names(&b)[..2], ["★", "⟲"]);
+}

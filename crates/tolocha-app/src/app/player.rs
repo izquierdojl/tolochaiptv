@@ -582,6 +582,8 @@ impl Ui {
     pub(super) fn background(&mut self) {
         self.save_progress_now();
         self.player_do(Player::cancel_countdown);
+        // Sends what is pending before closing.
+        self.services.sharing.stop();
     }
 
     fn session_tick(&mut self) {
@@ -595,7 +597,9 @@ impl Ui {
             return None;
         };
         let c = state.snapshot.channel(state.player.channel())?;
+        let behind = i64::try_from(self.playback.session.behind().as_secs()).unwrap_or(0);
         Some(NowPlaying {
+            programme: self.guide_panel(c.tvg_id.as_deref(), &c.name, behind),
             name: c.name.clone(),
             group: state
                 .snapshot
@@ -611,7 +615,16 @@ impl Ui {
         })
     }
 
-    fn present_player(&self) {
+    pub(super) fn present_player(&mut self) {
+        let has_guide = match &self.view {
+            View::Player(state) => self.guide_has(state.player.channel()),
+            _ => return,
+        };
+        let grid = self.browse.as_ref().is_some_and(|s| s.browse.has_guide());
+        if let View::Player(state) = &mut self.view {
+            state.player.set_guide_button(grid);
+            state.player.set_schedule_button(has_guide);
+        }
         let (Some(app), View::Player(state)) = (self.window(), &self.view) else {
             return;
         };
@@ -760,6 +773,8 @@ impl Ui {
         self.restart_notice_timer();
         match effect {
             PlayerEffect::None => {}
+            PlayerEffect::OpenSchedule(channel) => self.open_schedule(channel),
+            PlayerEffect::OpenGrid => self.open_grid(),
             PlayerEffect::Seek(direction) => {
                 let (commands, outcome) = self.playback.session.seek(direction);
                 self.run_commands(commands);
@@ -808,6 +823,9 @@ impl Ui {
                 self.apply_player_effect(effect);
                 if matches!(outcome, PauseOutcome::Resumed(_)) {
                     self.restart_overlay_timer();
+                } else {
+                    self.save_progress_now();
+                    self.services.sharing.sync_now();
                 }
             }
             PlayerEffect::SelectAudio(id) => self.choose_track(TrackKind::Audio, Some(id)),
@@ -990,6 +1008,13 @@ impl Ui {
         }
         self.view = View::Browse;
         self.set_screen(Screen::Browse);
+        // Where it was left, for the other devices.
+        self.services.sharing.sync_now();
+        // Deleted from another device while it was playing.
+        if self.sharing_state.removed_shown {
+            self.drop_removed_list();
+            return;
+        }
         if let Some(state) = self.browse.as_mut() {
             state.browse.leave_side();
         }

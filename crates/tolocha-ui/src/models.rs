@@ -13,6 +13,7 @@ use tolocha_core::snapshot::PlaylistSnapshot;
 use tolocha_core::identity::ChannelKey;
 
 use crate::controllers::browse::{Browse, Entry, GroupRef, Rows};
+use crate::guide_view;
 use crate::logos;
 use crate::{ChannelItem, GroupItem, GroupKind};
 
@@ -235,6 +236,13 @@ impl ChannelsModel {
         self.waiting.arrived(url, &self.notify);
     }
 
+    /// Redraws every row: what is on has changed. The list only rebuilds the visible ones.
+    pub fn guide_changed(&self) {
+        for row in 0..self.row_count() {
+            self.notify.row_changed(row);
+        }
+    }
+
     /// Redraws the rows of `key`, whose mark changed.
     pub fn mark_changed(&self, key: &ChannelKey) {
         let rows: Vec<usize> = {
@@ -329,7 +337,11 @@ impl Model for ChannelsModel {
 
 fn channel_item(snapshot: &PlaylistSnapshot, index: u32) -> Option<ChannelItem> {
     let channel = snapshot.channels.get(usize::try_from(index).ok()?)?;
+    let (programme, percent) =
+        guide_view::row(&channel.url, channel.tvg_id.as_deref(), &channel.name).unwrap_or_default();
     Some(ChannelItem {
+        programme: programme.into(),
+        programme_percent: i32::from(percent),
         name: SharedString::from(channel.name.as_str()),
         number: i32::try_from(channel.number).unwrap_or(0),
         initials: monogram::initials(&channel.name).into(),
@@ -380,6 +392,13 @@ impl ResultsModel {
 
     pub fn logo_arrived(&self, url: &str) {
         self.waiting.arrived(url, &self.notify);
+    }
+
+    /// Redraws every row: what is on has changed.
+    pub fn guide_changed(&self) {
+        for row in 0..self.row_count() {
+            self.notify.row_changed(row);
+        }
     }
 
     /// Redraws the rows of `key`, whose mark changed.

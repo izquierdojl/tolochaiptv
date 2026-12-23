@@ -1,7 +1,9 @@
 //! Playlist switcher and manager (FR-006, FR-007, FR-009): pick the active playlist, add one,
 //! and for each playlist edit, refresh now, change the refresh policy or delete it.
 
-use tolocha_core::model::{PlaylistId, RefreshPolicy};
+use tolocha_core::guide::{GuideError, GuideOutcome};
+use tolocha_core::model::{GuideMode, PlaylistId, RefreshPolicy};
+use tolocha_core::ports::StoredPlaylist;
 
 use crate::input::{Action, Direction};
 
@@ -29,6 +31,39 @@ pub enum RowStatus {
     Failed,
 }
 
+/// What the manager says about the guide of a playlist (FR-006).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum GuideStatus {
+    /// Nothing to say: off, not declared or not decided.
+    #[default]
+    None,
+    /// Turned on and not downloaded yet.
+    Pending,
+    Loading,
+    Ok,
+    Failed(GuideError),
+    /// A playlist from before the guide existed that never updates.
+    UpdateToFind,
+}
+
+pub fn guide_status(row: &StoredPlaylist, loading: bool) -> GuideStatus {
+    let guide = &row.guide;
+    match guide.mode {
+        _ if loading => GuideStatus::Loading,
+        GuideMode::Off => GuideStatus::None,
+        GuideMode::Ask if guide.declared.is_none() && row.refresh == RefreshPolicy::Never => {
+            GuideStatus::UpdateToFind
+        }
+        GuideMode::Ask => GuideStatus::None,
+        GuideMode::Auto if guide.declared.is_none() => GuideStatus::None,
+        GuideMode::Auto | GuideMode::Custom => match guide.outcome {
+            None => GuideStatus::Pending,
+            Some(GuideOutcome::Ok(_)) => GuideStatus::Ok,
+            Some(GuideOutcome::Failed(error)) => GuideStatus::Failed(error),
+        },
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PlaylistRow {
     pub id: PlaylistId,
@@ -38,6 +73,9 @@ pub struct PlaylistRow {
     pub refresh: RefreshPolicy,
     /// Minutes since the last successful load.
     pub updated_minutes_ago: Option<u64>,
+    pub guide: GuideStatus,
+    /// The device a received list comes from; empty for one of this device.
+    pub copy_of: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

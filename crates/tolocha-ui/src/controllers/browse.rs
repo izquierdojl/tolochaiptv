@@ -21,11 +21,20 @@ pub enum TopBarItem {
     /// Playlist switcher and manager (FR-009); adding a playlist lives there.
     Playlists,
     Settings,
+    /// The programme grid; only with a guide.
+    Guide,
 }
 
 const TOP_BAR: &[TopBarItem] = &[
     TopBarItem::Search,
     TopBarItem::Playlists,
+    TopBarItem::Settings,
+];
+
+const TOP_BAR_GUIDE: &[TopBarItem] = &[
+    TopBarItem::Search,
+    TopBarItem::Playlists,
+    TopBarItem::Guide,
     TopBarItem::Settings,
 ];
 
@@ -121,6 +130,8 @@ pub struct Browse {
     channel: usize,
     column: Column,
     top: usize,
+    /// The shown playlist has a programme guide.
+    guide: bool,
     compact: bool,
     /// Compact layout only: the channels screen is showing.
     showing_channels: bool,
@@ -156,6 +167,7 @@ impl Browse {
                 Column::Channels
             },
             top: 0,
+            guide: false,
             compact,
             showing_channels: false,
             moving: None,
@@ -436,8 +448,40 @@ impl Browse {
         effect
     }
 
+    fn top_bar(&self) -> &'static [TopBarItem] {
+        if self.guide { TOP_BAR_GUIDE } else { TOP_BAR }
+    }
+
+    /// Shows the "Guide" button, or hides it.
+    pub fn set_guide(&mut self, guide: bool) {
+        if guide == self.guide {
+            return;
+        }
+        let item = self.top_bar_item();
+        self.guide = guide;
+        let position = self.top_bar().iter().position(|&i| i == item);
+        self.top = position.unwrap_or(self.top.min(self.top_bar().len() - 1));
+    }
+
+    pub fn has_guide(&self) -> bool {
+        self.guide
+    }
+
+    /// The channels of the playlist in a group, as the grid lists them.
+    pub fn channels_of(&self, group: GroupRef) -> Vec<u32> {
+        match group {
+            GroupRef::Favorites => self.favorites.iter().filter_map(|e| e.channel).collect(),
+            GroupRef::Recent => self.recent.iter().filter_map(|e| e.channel).collect(),
+            GroupRef::Playlist(g) => self
+                .snapshot
+                .groups
+                .get(g)
+                .map_or_else(Vec::new, |g| g.channel_range.clone().collect()),
+        }
+    }
+
     pub fn top_bar_item(&self) -> TopBarItem {
-        TOP_BAR[self.top.min(TOP_BAR.len() - 1)]
+        self.top_bar()[self.top.min(self.top_bar().len() - 1)]
     }
 
     /// Groups of the groups column, special groups first.
@@ -537,6 +581,7 @@ impl Browse {
             Action::OpenSearch => BrowseEffect::OpenSearch,
             Action::OpenPlaylistSwitcher => BrowseEffect::TopBar(TopBarItem::Playlists),
             Action::Settings => BrowseEffect::TopBar(TopBarItem::Settings),
+            Action::Guide if self.guide => BrowseEffect::TopBar(TopBarItem::Guide),
             Action::ToggleFavorite => match (self.column, self.focused_target()) {
                 (Column::Channels, Some(t)) => BrowseEffect::ToggleFavorite {
                     key: t.key,
@@ -715,7 +760,7 @@ impl Browse {
                 BrowseEffect::Changed
             }
             (Column::TopBar, Direction::Right | Direction::Next) => {
-                self.top = (self.top + 1).min(TOP_BAR.len() - 1);
+                self.top = (self.top + 1).min(self.top_bar().len() - 1);
                 BrowseEffect::Changed
             }
             (Column::TopBar, Direction::Down) if self.resume.is_some() => {

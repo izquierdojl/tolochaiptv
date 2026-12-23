@@ -9,16 +9,27 @@ export struct SettingsGroup {
     hidden: bool,
 }
 
+export enum SettingsFocusKind { language, startup, update-check, guide, sharing, backup, about, group }
+
 export global SettingsBridge {
     in property <bool> english;
     in property <bool> start-last-watched;
     in property <string> playlist-name;
     in property <[SettingsGroup]> groups;
-    // 0: language, 1: startup channel, 2..: groups.
-    in property <int> focused;
+    // The row with the focus; `focused-group` says which one when it is a group.
+    in property <SettingsFocusKind> focused: SettingsFocusKind.language;
+    in property <int> focused-group;
     callback set-language(english: bool);
     callback set-startup(last-watched: bool);
     callback group-toggled(index: int);
+    in property <bool> update-check;
+    callback open-backup();
+    callback open-sharing();
+    callback set-update-check(on: bool);
+    callback open-about();
+    in property <bool> has-guide-row;
+    in property <bool> guide-on;
+    callback set-guide(on: bool);
     callback close();
 }
 
@@ -28,13 +39,30 @@ component SectionTitle inherits Text {
     font-weight: Theme.weight-strong;
 }
 
+// The name of a setting and its choices on one line, so the groups keep room below.
+component SettingRow inherits HorizontalLayout {
+    in property <string> title;
+    alignment: start;
+    vertical-stretch: 0;
+    spacing: Theme.spacing;
+    SectionTitle {
+        text: root.title;
+        width: Theme.tv ? 520px : 300px;
+        vertical-alignment: center;
+        wrap: word-wrap;
+    }
+    @children
+}
+
 export component SettingsView inherits Rectangle {
     background: Theme.surface;
 
-    property <int> focused: SettingsBridge.focused;
-    changed focused => {
-        if root.focused >= 2 {
-            groups-list.ensure-row-visible(root.focused - 2, ScrollBehavior.instant);
+    property <SettingsFocusKind> focused: SettingsBridge.focused;
+    // -1 while no group has the focus.
+    property <int> group: root.focused == SettingsFocusKind.group ? SettingsBridge.focused-group : -1;
+    changed group => {
+        if root.group >= 0 {
+            groups-list.ensure-row-visible(root.group, ScrollBehavior.instant);
         }
     }
 
@@ -61,41 +89,89 @@ export component SettingsView inherits Rectangle {
             }
         }
 
-        SectionTitle { text: @tr("Language"); }
-        HorizontalLayout {
-            alignment: start;
-            vertical-stretch: 0;
-            spacing: Theme.spacing;
+        SettingRow {
+            title: @tr("Language");
             FocusButton {
                 text: "Español";
                 primary: !SettingsBridge.english;
-                focused: root.focused == 0 && !SettingsBridge.english;
+                focused: root.focused == SettingsFocusKind.language && !SettingsBridge.english;
                 clicked => { SettingsBridge.set-language(false); }
             }
             FocusButton {
                 text: "English";
                 primary: SettingsBridge.english;
-                focused: root.focused == 0 && SettingsBridge.english;
+                focused: root.focused == SettingsFocusKind.language && SettingsBridge.english;
                 clicked => { SettingsBridge.set-language(true); }
             }
         }
-
-        SectionTitle { text: @tr("Channel at startup"); }
-        HorizontalLayout {
-            alignment: start;
-            vertical-stretch: 0;
-            spacing: Theme.spacing;
+        SettingRow {
+            title: @tr("Channel at startup");
             FocusButton {
                 text: @tr("None");
                 primary: !SettingsBridge.start-last-watched;
-                focused: root.focused == 1 && !SettingsBridge.start-last-watched;
+                focused: root.focused == SettingsFocusKind.startup && !SettingsBridge.start-last-watched;
                 clicked => { SettingsBridge.set-startup(false); }
             }
             FocusButton {
                 text: @tr("Last watched");
                 primary: SettingsBridge.start-last-watched;
-                focused: root.focused == 1 && SettingsBridge.start-last-watched;
+                focused: root.focused == SettingsFocusKind.startup && SettingsBridge.start-last-watched;
                 clicked => { SettingsBridge.set-startup(true); }
+            }
+        }
+        SettingRow {
+            title: @tr("Tell me about new versions");
+            FocusButton {
+                text: @tr("No");
+                primary: !SettingsBridge.update-check;
+                focused: root.focused == SettingsFocusKind.update-check && !SettingsBridge.update-check;
+                clicked => { SettingsBridge.set-update-check(false); }
+            }
+            FocusButton {
+                text: @tr("Yes");
+                primary: SettingsBridge.update-check;
+                focused: root.focused == SettingsFocusKind.update-check && SettingsBridge.update-check;
+                clicked => { SettingsBridge.set-update-check(true); }
+            }
+        }
+        if SettingsBridge.has-guide-row: SettingRow {
+            title: @tr("Guide of the playlist");
+            FocusButton {
+                text: @tr("No");
+                primary: !SettingsBridge.guide-on;
+                focused: root.focused == SettingsFocusKind.guide && !SettingsBridge.guide-on;
+                clicked => { SettingsBridge.set-guide(false); }
+            }
+            FocusButton {
+                text: @tr("Yes");
+                primary: SettingsBridge.guide-on;
+                focused: root.focused == SettingsFocusKind.guide && SettingsBridge.guide-on;
+                clicked => { SettingsBridge.set-guide(true); }
+            }
+        }
+        SettingRow {
+            title: @tr("Sharing");
+            FocusButton {
+                text: @tr("Your devices…");
+                focused: root.focused == SettingsFocusKind.sharing;
+                clicked => { SettingsBridge.open-sharing(); }
+            }
+        }
+        SettingRow {
+            title: @tr("Backup");
+            FocusButton {
+                text: @tr("Export or import…");
+                focused: root.focused == SettingsFocusKind.backup;
+                clicked => { SettingsBridge.open-backup(); }
+            }
+        }
+        HorizontalLayout {
+            alignment: start;
+            vertical-stretch: 0;
+            FocusButton {
+                text: @tr("About TolochaIPTV");
+                focused: root.focused == SettingsFocusKind.about;
+                clicked => { SettingsBridge.open-about(); }
             }
         }
 
@@ -105,7 +181,7 @@ export component SettingsView inherits Rectangle {
         groups-list := ListView {
             vertical-stretch: 1;
             for group[i] in SettingsBridge.groups: FocusRow {
-                focused: root.focused == i + 2;
+                focused: root.group == i;
                 clicked => { SettingsBridge.group-toggled(i); }
                 accessible-role: AccessibleRole.checkbox;
                 accessible-checked: !group.hidden;

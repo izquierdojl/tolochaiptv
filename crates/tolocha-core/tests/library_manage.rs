@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use tolocha_core::library::{Library, ManageError, NewPlaylist, PlaylistEdit};
 use tolocha_core::model::{Favorite, PlaylistId, PlaylistSource, RefreshPolicy, Timestamp};
-use tolocha_core::ports::{CancelToken, SecretBackend, SecretStore, Store, StoredSource};
+use tolocha_core::ports::{CancelToken, SecretBackend, SecretId, SecretStore, Store, StoredSource};
 use tolocha_core::redact::SecretUrl;
 use tolocha_core::testing::{FakeClock, FakeFetcher, FakeResponse, MemSecretStore, MemStore};
 
@@ -102,6 +102,7 @@ fn editing_the_source_asks_for_a_refresh_and_moves_the_secret() {
         user_agent: Some("UA/2".into()),
         referrer: None,
         refresh: RefreshPolicy::Daily,
+        guide: None,
     };
     assert!(
         !e.lib.edit(a, keep).unwrap(),
@@ -121,10 +122,11 @@ fn editing_the_source_asks_for_a_refresh_and_moves_the_secret() {
         user_agent: None,
         referrer: None,
         refresh: RefreshPolicy::OnStartup,
+        guide: None,
     };
     assert!(e.lib.edit(a, secret).unwrap());
     assert!(
-        e.secrets.get(a).unwrap().is_some(),
+        e.secrets.get(SecretId::Playlist(a)).unwrap().is_some(),
         "credentials go to the secret store"
     );
     let StoredSource::Url {
@@ -152,9 +154,13 @@ fn editing_the_source_asks_for_a_refresh_and_moves_the_secret() {
         user_agent: None,
         referrer: None,
         refresh: RefreshPolicy::OnStartup,
+        guide: None,
     };
     assert!(e.lib.edit(a, plain).unwrap());
-    assert!(e.secrets.get(a).unwrap().is_none(), "old secret removed");
+    assert!(
+        e.secrets.get(SecretId::Playlist(a)).unwrap().is_none(),
+        "old secret removed"
+    );
     assert_eq!(
         e.fetcher.calls(),
         2,
@@ -176,7 +182,10 @@ fn deleting_the_active_playlist_activates_the_most_recently_used() {
     // C is active; A was used more recently than B.
     assert_eq!(e.lib.delete(c).unwrap(), Some(a));
     assert_eq!(e.store.settings().unwrap().active_playlist, Some(a));
-    assert!(e.secrets.get(c).unwrap().is_none(), "secret deleted");
+    assert!(
+        e.secrets.get(SecretId::Playlist(c)).unwrap().is_none(),
+        "secret deleted"
+    );
 
     // Deleting a non-active playlist keeps the active one.
     assert_eq!(e.lib.delete(b).unwrap(), Some(a));

@@ -7,6 +7,24 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 
 ## [Unreleased]
 
+### Added
+
+- Guía de programación (XMLTV): programa en emisión en la lista y en la información, programación de
+  un canal y parrilla de la carpeta (`G`, tecla Guía del mando o botón «Guía»). Desactivada de entrada
+  en las listas que ya existían; se pregunta una sola vez. Antes de cambiar la base de datos se guarda
+  una copia durante 30 días.
+- Página «Acerca de», en Ajustes: versión, licencia, componentes de terceros y «Buscar
+  actualizaciones», con las novedades de la versión nueva. En Android se descarga e instala desde la
+  propia aplicación; en Linux y Windows se abre su página. El aviso al arrancar está desactivado de
+  entrada.
+- Compartir entre tus dispositivos, por tu red local y cifrado: listas, favoritos, grupos ocultos,
+  historial, posiciones de los vídeos y pistas. Se unen con un código de 8 dígitos. Desactivado de
+  entrada.
+- Copia de seguridad: exportar e importar la configuración en un archivo protegido con contraseña,
+  desde Ajustes o desde la pantalla de bienvenida.
+- Android pide los permisos `REQUEST_INSTALL_PACKAGES`, para instalar esas versiones, y
+  `CHANGE_WIFI_MULTICAST_STATE`, para encontrar tus dispositivos.
+
 ### Fixed
 
 - La ventana lleva el icono de la aplicación; en Windows no aparecía en la barra de título.

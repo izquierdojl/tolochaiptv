@@ -17,6 +17,8 @@ pub enum ConfirmKind {
     ClearHistory,
     /// Delete the named playlist (FR-006).
     DeletePlaylist(String),
+    /// Turn on the guide the named playlist declares (specification 005, FR-001).
+    GuideOffer(String),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

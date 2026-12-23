@@ -41,6 +41,8 @@ export global BrowseBridge {
     callback search();
     callback playlists();
     callback settings();
+    in property <bool> show-guide;
+    callback guide();
     callback back();
     callback star-clicked(index: int);
     callback channel-menu(index: int);
@@ -77,6 +79,8 @@ export component BrowseView inherits Rectangle {
         search => { BrowseBridge.search(); }
         playlists => { BrowseBridge.playlists(); }
         settings => { BrowseBridge.settings(); }
+        show-guide: BrowseBridge.show-guide;
+        guide => { BrowseBridge.guide(); }
     }
 
     property <length> resume-height: BrowseBridge.show-resume ? Theme.touch-min * 1.25 + root.gap : 0px;

@@ -43,6 +43,10 @@ pub enum Action {
     OpenSubtitleMenu,
     /// Back to the start of a video.
     Restart,
+    /// The programme guide.
+    Guide,
+    /// Back to the present in the guide.
+    Now,
 }
 
 /// What the focused part of the interface is doing; the same key means different things.
@@ -62,6 +66,8 @@ pub enum InputContext {
     TextInput,
     /// Reordering favorites ("Mover" mode).
     Moving,
+    /// The programme guide over whatever was there.
+    Guide,
     /// A film or an episode with nothing focused over it.
     Video,
     /// The position bar of a video has the focus.
@@ -194,6 +200,23 @@ pub fn map_key(press: KeyPress, ctx: InputContext) -> Option<Action> {
             K::Enter => Some(A::Activate),
             _ => None, // typed into the field (Backspace included)
         },
+        InputContext::Guide => match press.key {
+            K::Up => Some(A::MoveFocus(D::Up)),
+            K::Down => Some(A::MoveFocus(D::Down)),
+            K::Left => Some(A::MoveFocus(D::Left)),
+            K::Right => Some(A::MoveFocus(D::Right)),
+            K::Tab => Some(A::MoveFocus(tab(press))),
+            K::Backtab => Some(A::MoveFocus(D::Previous)),
+            K::Enter | K::Space => Some(A::Activate),
+            K::Backspace => Some(A::Back),
+            K::PageUp | K::ChannelUp => Some(A::ChannelPrev),
+            K::PageDown | K::ChannelDown => Some(A::ChannelNext),
+            K::Home => Some(A::Now),
+            K::Menu => Some(A::ContextMenu),
+            K::F10 if press.shift => Some(A::ContextMenu),
+            K::Char('g') if !press.ctrl => Some(A::Guide),
+            _ => None,
+        },
         InputContext::Moving => match press.key {
             K::Up => Some(A::MoveItem(D::Up)),
             K::Down => Some(A::MoveItem(D::Down)),
@@ -309,6 +332,7 @@ fn common_shortcuts(press: KeyPress) -> Option<Action> {
         Key::Char('f') if press.ctrl => Some(A::OpenSearch),
         Key::Char(_) if press.ctrl => None,
         Key::Char('l') => Some(A::OpenPlaylistSwitcher),
+        Key::Char('g') => Some(A::Guide),
         Key::Char('f') => Some(A::ToggleFullscreen),
         Key::Char('b') => Some(A::ToggleFavorite),
         Key::Char(c) => c

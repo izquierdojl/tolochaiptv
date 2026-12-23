@@ -5,19 +5,25 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use rusqlite::{OptionalExtension, Row, params};
+use tolocha_core::guide::{GuideError, GuideOutcome, GuideSummary};
 use tolocha_core::identity::ChannelKey;
 use tolocha_core::model::{
-    CertificateProblem, Favorite, HistoryEntry, Language, LoadError, LoadOutcome, PlaylistId,
-    PlaylistName, RefreshPolicy, Settings, StartupChannel, Timestamp,
+    CertificateProblem, Favorite, GuideMode, HistoryEntry, Language, LoadError, LoadOutcome,
+    PlaylistId, PlaylistName, RefreshPolicy, Settings, StartupChannel, Timestamp,
 };
-use tolocha_core::ports::{Clock, PlaylistDraft, Store, StoreError, StoredPlaylist, StoredSource};
+use tolocha_core::ports::{
+    Clock, GuideInfo, GuideStore, PlaylistDraft, Store, StoreError, StoredPlaylist, StoredSource,
+    StoredUrl,
+};
 use tolocha_core::progress::{PROGRESS_LIMIT, Progress, ProgressState};
 use tolocha_core::redact::{RedactedUrl, SecretUrl};
 use tolocha_core::snapshot::PlaylistSnapshot;
+use tolocha_core::sync::item::Kind;
 use tolocha_core::tracks::{SubtitleChoice, TrackChoice, TrackRef};
 
 use crate::db::{Db, DbError};
 use crate::logos::FsLogoCache;
+use crate::marks;
 
 /// History entries kept per playlist (data-model.md HistoryEntry; FR-030).
 pub const HISTORY_LIMIT: i64 = tolocha_core::history::HISTORY_LIMIT as i64;
@@ -53,7 +59,13 @@ impl SqliteStore {
         FsLogoCache::new(self.db.clone(), &self.dir, clock, limit)
     }
 
-    fn call<T, F>(&self, f: F) -> Result<T, StoreError>
+    /// What a removed playlist leaves outside the database.
+    pub(crate) fn remove_playlist_files(&self, id: PlaylistId) {
+        let _ = std::fs::remove_file(snapshot_path(&self.dir, id));
+        let _ = crate::guide::SqliteGuides::new(&self.dir).remove(id);
+    }
+
+    pub(crate) fn call<T, F>(&self, f: F) -> Result<T, StoreError>
     where
         T: Send + 'static,
         F: FnOnce(&mut rusqlite::Connection) -> rusqlite::Result<T> + Send + 'static,
@@ -71,6 +83,15 @@ fn db_err(err: DbError) -> StoreError {
 }
 
 // --- encoding helpers ------------------------------------------------------------------------
+
+/// A change to a row that is not there.
+fn found(changed: usize) -> Result<(), StoreError> {
+    if changed == 0 {
+        Err(StoreError::NotFound)
+    } else {
+        Ok(())
+    }
+}
 
 fn refresh_to_str(r: RefreshPolicy) -> &'static str {
     match r {
@@ -225,7 +246,116 @@ fn source_columns(source: &StoredSource) -> SourceColumns {
 
 const PLAYLIST_COLUMNS: &str = "id, name, source_kind, source_url, source_redacted, has_secret, \
      file_path, original_name, user_agent, referrer, refresh_policy, last_success_at, \
-     last_outcome, last_used_at, content_hash";
+     last_outcome, last_used_at, content_hash, guide_mode, guide_url, guide_redacted, \
+     guide_has_secret, guide_declared_url, guide_declared_redacted, guide_declared_has_secret, \
+     guide_success_at, guide_outcome, guide_attempted_at, guide_attempts";
+
+fn mode_to_str(mode: GuideMode) -> &'static str {
+    match mode {
+        GuideMode::Ask => "ask",
+        GuideMode::Auto => "auto",
+        GuideMode::Custom => "custom",
+        GuideMode::Off => "off",
+    }
+}
+
+fn mode_from_str(s: &str) -> GuideMode {
+    match s {
+        "auto" => GuideMode::Auto,
+        "custom" => GuideMode::Custom,
+        "off" => GuideMode::Off,
+        _ => GuideMode::Ask,
+    }
+}
+
+/// `ok|channels|programmes|discarded|truncated` or `failed|reason`.
+fn guide_outcome_to_str(outcome: GuideOutcome) -> String {
+    match outcome {
+        GuideOutcome::Ok(s) => format!(
+            "ok|{}|{}|{}|{}",
+            s.channels,
+            s.programmes,
+            s.discarded,
+            u8::from(s.truncated)
+        ),
+        GuideOutcome::Failed(error) => {
+            let reason = match error {
+                GuideError::Unreachable => "unreachable".to_owned(),
+                GuideError::Timeout => "timeout".to_owned(),
+                GuideError::HttpStatus(code) => format!("http:{code}"),
+                GuideError::Certificate(problem) => format!("cert:{}", certificate_name(problem)),
+                GuideError::NotAGuide => "notaguide".to_owned(),
+                GuideError::UnsupportedFormat => "format".to_owned(),
+                GuideError::TooLarge => "toolarge".to_owned(),
+                GuideError::NoMatch => "nomatch".to_owned(),
+                GuideError::NoSpace => "nospace".to_owned(),
+                GuideError::Io => "io".to_owned(),
+                GuideError::Cancelled => "cancelled".to_owned(),
+            };
+            format!("failed|{reason}")
+        }
+    }
+}
+
+fn guide_outcome_from_str(s: &str) -> Option<GuideOutcome> {
+    let mut parts = s.split('|');
+    match parts.next()? {
+        "ok" => Some(GuideOutcome::Ok(GuideSummary {
+            channels: parts.next()?.parse().ok()?,
+            programmes: parts.next()?.parse().ok()?,
+            discarded: parts.next()?.parse().ok()?,
+            truncated: parts.next()? == "1",
+        })),
+        "failed" => Some(GuideOutcome::Failed(match parts.next()? {
+            "unreachable" => GuideError::Unreachable,
+            "timeout" => GuideError::Timeout,
+            "notaguide" => GuideError::NotAGuide,
+            "format" => GuideError::UnsupportedFormat,
+            "toolarge" => GuideError::TooLarge,
+            "nomatch" => GuideError::NoMatch,
+            "nospace" => GuideError::NoSpace,
+            "io" => GuideError::Io,
+            "cancelled" => GuideError::Cancelled,
+            other if other.starts_with("cert:") => {
+                GuideError::Certificate(certificate_from_name(other.strip_prefix("cert:")?)?)
+            }
+            other => GuideError::HttpStatus(other.strip_prefix("http:")?.parse().ok()?),
+        })),
+        _ => None,
+    }
+}
+
+/// (url, redacted, has_secret) of a guide address; never a URL with credentials.
+fn url_columns(stored: Option<&StoredUrl>) -> (Option<String>, Option<String>, bool) {
+    match stored {
+        None => (None, None, false),
+        Some(stored) => (
+            stored
+                .url
+                .as_ref()
+                .filter(|u| !stored.has_secret && !u.has_credentials())
+                .map(|u| u.expose().to_owned()),
+            Some(stored.redacted.as_str().to_owned()),
+            stored.has_secret,
+        ),
+    }
+}
+
+/// The address stored from `column` on.
+fn stored_url_from_row(row: &Row<'_>, column: usize) -> rusqlite::Result<Option<StoredUrl>> {
+    let url: Option<SecretUrl> = row.get::<_, Option<String>>(column)?.map(SecretUrl::new);
+    let Some(text) = row.get::<_, Option<String>>(column + 1)? else {
+        return Ok(None);
+    };
+    Ok(Some(StoredUrl {
+        redacted: match &url {
+            Some(url) => url.redacted(),
+            None => RedactedUrl::from_raw(&text),
+        },
+        url,
+        has_secret: row.get(column + 2)?,
+    }))
+}
 
 fn playlist_from_row(row: &Row<'_>) -> rusqlite::Result<Option<StoredPlaylist>> {
     let kind: String = row.get(2)?;
@@ -272,6 +402,18 @@ fn playlist_from_row(row: &Row<'_>) -> rusqlite::Result<Option<StoredPlaylist>> 
             .and_then(outcome_from_str),
         last_used_at: Timestamp(row.get(13)?),
         content_hash: hash.and_then(|h| <[u8; 32]>::try_from(h).ok()),
+        guide: GuideInfo {
+            mode: mode_from_str(&row.get::<_, String>(15)?),
+            custom: stored_url_from_row(row, 16)?,
+            declared: stored_url_from_row(row, 19)?,
+            success_at: row.get::<_, Option<i64>>(22)?.map(Timestamp),
+            outcome: row
+                .get::<_, Option<String>>(23)?
+                .as_deref()
+                .and_then(guide_outcome_from_str),
+            attempted_at: row.get::<_, Option<i64>>(24)?.map(Timestamp),
+            attempts: row.get(25)?,
+        },
     }))
 }
 
@@ -297,41 +439,24 @@ impl Store for SqliteStore {
     fn upsert_playlist(&self, draft: &PlaylistDraft) -> Result<PlaylistId, StoreError> {
         let draft = draft.clone();
         let result = self.call(move |c| {
+            let tx = c.transaction()?;
             let (kind, url, redacted, has_secret, file_path, original_name) =
                 source_columns(&draft.source);
             let name = draft.name.as_str().to_owned();
             let name_key = draft.name.uniqueness_key();
             let refresh = refresh_to_str(draft.refresh);
-            match draft.id {
+            let mode = mode_to_str(draft.guide_mode);
+            let (guide_url, guide_redacted, guide_secret) =
+                url_columns(draft.guide_custom.as_ref());
+            let saved = match draft.id {
                 None => {
-                    c.execute(
+                    tx.execute(
                         "INSERT INTO playlists (name, name_key, source_kind, source_url, \
                          source_redacted, has_secret, file_path, original_name, user_agent, \
-                         referrer, refresh_policy, last_used_at) \
-                         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
-                        params![
-                            name,
-                            name_key,
-                            kind,
-                            url,
-                            redacted,
-                            has_secret,
-                            file_path,
-                            original_name,
-                            draft.user_agent,
-                            draft.referrer,
-                            refresh,
-                            draft.last_used_at.0
-                        ],
-                    )?;
-                    Ok(Some(c.last_insert_rowid()))
-                }
-                Some(id) => {
-                    let changed = c.execute(
-                        "UPDATE playlists SET name = ?1, name_key = ?2, source_kind = ?3, \
-                         source_url = ?4, source_redacted = ?5, has_secret = ?6, file_path = ?7, \
-                         original_name = ?8, user_agent = ?9, referrer = ?10, \
-                         refresh_policy = ?11, last_used_at = ?12 WHERE id = ?13",
+                         referrer, refresh_policy, last_used_at, guide_mode, guide_url, \
+                         guide_redacted, guide_has_secret, uid) \
+                         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, \
+                         ?15, ?16, randomblob(16))",
                         params![
                             name,
                             name_key,
@@ -345,23 +470,71 @@ impl Store for SqliteStore {
                             draft.referrer,
                             refresh,
                             draft.last_used_at.0,
-                            id.0
+                            mode,
+                            guide_url,
+                            guide_redacted,
+                            guide_secret
                         ],
                     )?;
-                    Ok((changed == 1).then_some(id.0))
+                    Some(tx.last_insert_rowid())
                 }
+                Some(id) => {
+                    let changed = tx.execute(
+                        "UPDATE playlists SET name = ?1, name_key = ?2, source_kind = ?3, \
+                         source_url = ?4, source_redacted = ?5, has_secret = ?6, file_path = ?7, \
+                         original_name = ?8, user_agent = ?9, referrer = ?10, \
+                         refresh_policy = ?11, last_used_at = ?12, guide_mode = ?14, \
+                         guide_url = ?15, guide_redacted = ?16, guide_has_secret = ?17, \
+                         origin_device = CASE WHEN file_path IS ?7 THEN origin_device END, \
+                         origin_hash = CASE WHEN file_path IS ?7 THEN origin_hash END \
+                         WHERE id = ?13",
+                        params![
+                            name,
+                            name_key,
+                            kind,
+                            url,
+                            redacted,
+                            has_secret,
+                            file_path,
+                            original_name,
+                            draft.user_agent,
+                            draft.referrer,
+                            refresh,
+                            draft.last_used_at.0,
+                            id.0,
+                            mode,
+                            guide_url,
+                            guide_redacted,
+                            guide_secret
+                        ],
+                    )?;
+                    (changed == 1).then_some(id.0)
+                }
+            };
+            if let Some(id) = saved {
+                marks::mark(&tx, id, &Kind::List, "", false)?;
             }
+            tx.commit()?;
+            Ok(saved)
         })?;
         result.map(PlaylistId).ok_or(StoreError::NotFound)
     }
 
     fn delete_playlist(&self, id: PlaylistId) -> Result<(), StoreError> {
-        let deleted =
-            self.call(move |c| c.execute("DELETE FROM playlists WHERE id = ?1", [id.0]))?;
+        let deleted = self.call(move |c| {
+            let tx = c.transaction()?;
+            let uid = marks::uid(&tx, id.0)?;
+            let deleted = tx.execute("DELETE FROM playlists WHERE id = ?1", [id.0])?;
+            if let Some(uid) = uid {
+                marks::mark_list_deleted(&tx, uid)?;
+            }
+            tx.commit()?;
+            Ok(deleted)
+        })?;
         if deleted == 0 {
             return Err(StoreError::NotFound);
         }
-        let _ = std::fs::remove_file(crate::store::snapshot_path(&self.dir, id));
+        self.remove_playlist_files(id);
         Ok(())
     }
 
@@ -374,11 +547,31 @@ impl Store for SqliteStore {
     ) -> Result<(), StoreError> {
         let outcome = outcome_to_str(outcome);
         let changed = self.call(move |c| match success_at {
-            Some(at) => c.execute(
-                "UPDATE playlists SET last_outcome = ?1, last_success_at = ?2, content_hash = ?3 \
-                 WHERE id = ?4",
-                params![outcome, at.0, content_hash.map(|h| h.to_vec()), id.0],
-            ),
+            Some(at) => {
+                let tx = c.transaction()?;
+                let hash = content_hash.map(|h| h.to_vec());
+                let new_content: Option<bool> = tx
+                    .query_row(
+                        // Only the device that has the original says its content changed.
+                        "SELECT source_kind <> 'url' AND content_hash IS NOT ?2 \
+                         AND (origin_device IS NULL OR lower(hex(origin_device)) IS \
+                         (SELECT value FROM settings WHERE key = 'device_id')) \
+                         FROM playlists WHERE id = ?1",
+                        params![id.0, hash],
+                        |r| r.get(0),
+                    )
+                    .optional()?;
+                let changed = tx.execute(
+                    "UPDATE playlists SET last_outcome = ?1, last_success_at = ?2, \
+                     content_hash = ?3 WHERE id = ?4",
+                    params![outcome, at.0, hash, id.0],
+                )?;
+                if new_content == Some(true) {
+                    marks::mark(&tx, id.0, &Kind::List, "", false)?;
+                }
+                tx.commit()?;
+                Ok(changed)
+            }
             None => c.execute(
                 "UPDATE playlists SET last_outcome = ?1 WHERE id = ?2",
                 params![outcome, id.0],
@@ -403,6 +596,53 @@ impl Store for SqliteStore {
         } else {
             Ok(())
         }
+    }
+
+    fn set_declared_guide(
+        &self,
+        id: PlaylistId,
+        declared: Option<&StoredUrl>,
+    ) -> Result<(), StoreError> {
+        let (url, redacted, has_secret) = url_columns(declared);
+        let changed = self.call(move |c| {
+            c.execute(
+                "UPDATE playlists SET guide_declared_url = ?1, guide_declared_redacted = ?2, \
+                 guide_declared_has_secret = ?3 WHERE id = ?4",
+                params![url, redacted, has_secret, id.0],
+            )
+        })?;
+        found(changed)
+    }
+
+    fn set_guide_mode(&self, id: PlaylistId, mode: GuideMode) -> Result<(), StoreError> {
+        let changed = self.call(move |c| {
+            let tx = c.transaction()?;
+            let changed = tx.execute(
+                "UPDATE playlists SET guide_mode = ?1 WHERE id = ?2 AND guide_mode <> ?1",
+                params![mode_to_str(mode), id.0],
+            )?;
+            if changed == 1 {
+                marks::mark(&tx, id.0, &Kind::List, "", false)?;
+            }
+            tx.commit()?;
+            tx_count(c, id.0)
+        })?;
+        found(changed)
+    }
+
+    fn record_guide(&self, id: PlaylistId, guide: &GuideInfo) -> Result<(), StoreError> {
+        let success = guide.success_at.map(|t| t.0);
+        let attempted = guide.attempted_at.map(|t| t.0);
+        let outcome = guide.outcome.map(guide_outcome_to_str);
+        let attempts = guide.attempts;
+        let changed = self.call(move |c| {
+            c.execute(
+                "UPDATE playlists SET guide_success_at = ?1, guide_outcome = ?2, \
+                 guide_attempted_at = ?3, guide_attempts = ?4 WHERE id = ?5",
+                params![success, outcome, attempted, attempts, id.0],
+            )
+        })?;
+        found(changed)
     }
 
     fn load_snapshot(&self, id: PlaylistId) -> Result<Option<PlaylistSnapshot>, StoreError> {
@@ -449,6 +689,13 @@ impl Store for SqliteStore {
         let favorites = favorites.to_vec();
         self.call(move |c| {
             let tx = c.transaction()?;
+            let before: Vec<(String, String)> = tx
+                .prepare(
+                    "SELECT key, last_known_name FROM favorites WHERE playlist_id = ?1 \
+                     ORDER BY position",
+                )?
+                .query_map([id.0], |r| Ok((r.get(0)?, r.get(1)?)))?
+                .collect::<rusqlite::Result<_>>()?;
             tx.execute("DELETE FROM favorites WHERE playlist_id = ?1", [id.0])?;
             for fav in &favorites {
                 tx.execute(
@@ -457,6 +704,7 @@ impl Store for SqliteStore {
                     params![id.0, fav.key.to_string(), fav.position, fav.last_known_name],
                 )?;
             }
+            mark_favorites(&tx, id.0, &before, &favorites)?;
             tx.commit()
         })
     }
@@ -509,7 +757,8 @@ impl Store for SqliteStore {
                 Some(SubtitleChoice::Off) => (Some("off"), None),
                 Some(SubtitleChoice::Track(track)) => (Some("track"), Some(track)),
             };
-            c.execute(
+            let tx = c.transaction()?;
+            tx.execute(
                 "INSERT OR REPLACE INTO track_choices (playlist_id, key, audio_lang, audio_title, \
                  audio_ordinal, sub_mode, sub_lang, sub_title, sub_ordinal) \
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
@@ -524,8 +773,9 @@ impl Store for SqliteStore {
                     sub.and_then(|s| s.title.as_deref()),
                     sub.map(|s| s.ordinal),
                 ],
-            )
-            .map(|_| ())
+            )?;
+            marks::mark(&tx, id.0, &Kind::Track, &key, false)?;
+            tx.commit()
         })
     }
 
@@ -545,12 +795,18 @@ impl Store for SqliteStore {
                  played_at = excluded.played_at, last_known_name = excluded.last_known_name",
                 params![id.0, key, at.0, name],
             )?;
-            tx.execute(
-                "DELETE FROM history WHERE playlist_id = ?1 AND key NOT IN \
-                 (SELECT key FROM history WHERE playlist_id = ?1 \
-                  ORDER BY played_at DESC, rowid DESC LIMIT ?2)",
-                params![id.0, HISTORY_LIMIT],
-            )?;
+            marks::mark(&tx, id.0, &Kind::History, &key, false)?;
+            let dropped: Vec<String> = tx
+                .prepare(
+                    "DELETE FROM history WHERE playlist_id = ?1 AND key NOT IN \
+                     (SELECT key FROM history WHERE playlist_id = ?1 \
+                      ORDER BY played_at DESC, rowid DESC LIMIT ?2) RETURNING key",
+                )?
+                .query_map(params![id.0, HISTORY_LIMIT], |r| r.get(0))?
+                .collect::<rusqlite::Result<_>>()?;
+            for key in dropped {
+                marks::forget(&tx, id.0, &Kind::History, &key)?;
+            }
             tx.commit()
         })
     }
@@ -586,8 +842,10 @@ impl Store for SqliteStore {
 
     fn clear_history(&self, id: PlaylistId) -> Result<(), StoreError> {
         self.call(move |c| {
-            c.execute("DELETE FROM history WHERE playlist_id = ?1", [id.0])
-                .map(drop)
+            let tx = c.transaction()?;
+            tx.execute("DELETE FROM history WHERE playlist_id = ?1", [id.0])?;
+            marks::mark_history_cleared(&tx, id.0)?;
+            tx.commit()
         })
     }
 
@@ -646,13 +904,20 @@ impl Store for SqliteStore {
                         state
                     ],
                 )?;
+                let key = progress.key.to_string();
+                marks::mark(&tx, id.0, &Kind::Progress, &key, false)?;
                 // Everything from the first row over the limit, newest first.
-                tx.execute(
-                    "DELETE FROM video_progress WHERE playlist_id = ?1 AND seq <= \
-                     (SELECT seq FROM video_progress WHERE playlist_id = ?1 \
-                     ORDER BY seq DESC LIMIT 1 OFFSET ?2)",
-                    params![id.0, limit],
-                )?;
+                let dropped: Vec<String> = tx
+                    .prepare(
+                        "DELETE FROM video_progress WHERE playlist_id = ?1 AND seq <= \
+                         (SELECT seq FROM video_progress WHERE playlist_id = ?1 \
+                         ORDER BY seq DESC LIMIT 1 OFFSET ?2) RETURNING key",
+                    )?
+                    .query_map(params![id.0, limit], |r| r.get(0))?
+                    .collect::<rusqlite::Result<_>>()?;
+                for key in dropped {
+                    marks::forget(&tx, id.0, &Kind::Progress, &key)?;
+                }
                 tx.commit()
             })
             .map_err(db_err)
@@ -662,11 +927,15 @@ impl Store for SqliteStore {
         let key = key.to_string();
         self.db
             .post(move |c| {
-                c.execute(
+                let tx = c.transaction()?;
+                let deleted = tx.execute(
                     "DELETE FROM video_progress WHERE playlist_id = ?1 AND key = ?2",
                     params![id.0, key],
-                )
-                .map(drop)
+                )?;
+                if deleted > 0 {
+                    marks::mark(&tx, id.0, &Kind::Progress, &key, true)?;
+                }
+                tx.commit()
             })
             .map_err(db_err)
     }
@@ -674,8 +943,11 @@ impl Store for SqliteStore {
     fn clear_progress(&self, id: PlaylistId) -> Result<(), StoreError> {
         self.db
             .post(move |c| {
-                c.execute("DELETE FROM video_progress WHERE playlist_id = ?1", [id.0])
-                    .map(drop)
+                let tx = c.transaction()?;
+                tx.execute("DELETE FROM video_progress WHERE playlist_id = ?1", [id.0])?;
+                // Part of "clear history", which has its own mark (data-model.md).
+                marks::mark_history_cleared(&tx, id.0)?;
+                tx.commit()
             })
             .map_err(db_err)
     }
@@ -701,18 +973,22 @@ impl Store for SqliteStore {
     ) -> Result<(), StoreError> {
         let group = group_norm.to_owned();
         self.call(move |c| {
-            if hidden {
-                c.execute(
+            let tx = c.transaction()?;
+            let changed = if hidden {
+                tx.execute(
                     "INSERT OR IGNORE INTO hidden_groups (playlist_id, group_norm) VALUES (?1, ?2)",
                     params![id.0, group],
-                )
+                )?
             } else {
-                c.execute(
+                tx.execute(
                     "DELETE FROM hidden_groups WHERE playlist_id = ?1 AND group_norm = ?2",
                     params![id.0, group],
-                )
+                )?
+            };
+            if changed > 0 {
+                marks::mark(&tx, id.0, &Kind::HiddenGroup, &group, !hidden)?;
             }
-            .map(drop)
+            tx.commit()
         })
     }
 
@@ -740,11 +1016,24 @@ impl Store for SqliteStore {
                 .map(PlaylistId);
             let insecure_secret_warning_shown =
                 get("insecure_secret_warning_shown")?.as_deref() == Some("1");
+            let update_check = get("update_check")?.as_deref() == Some("1");
+            let update_checked_at = get("update_checked_at")?
+                .and_then(|v| v.parse().ok())
+                .map(Timestamp::from_millis);
+            let update_notified_version =
+                get("update_notified_version")?.and_then(|v| v.parse().ok());
+            let device_name = get("device_name")?;
+            let sharing = get("sharing")?.as_deref() == Some("1");
             Ok(Settings {
+                device_name,
+                sharing,
                 language,
                 startup_channel,
                 active_playlist,
                 insecure_secret_warning_shown,
+                update_check,
+                update_checked_at,
+                update_notified_version,
             })
         })
     }
@@ -776,6 +1065,17 @@ impl Store for SqliteStore {
                 "active_playlist",
                 s.active_playlist.map(|id| id.0.to_string()),
             )?;
+            put("update_check", s.update_check.then(|| "1".to_owned()))?;
+            put(
+                "update_checked_at",
+                s.update_checked_at.map(|at| at.as_millis().to_string()),
+            )?;
+            put(
+                "update_notified_version",
+                s.update_notified_version.map(|v| v.to_string()),
+            )?;
+            put("device_name", s.device_name.clone())?;
+            put("sharing", s.sharing.then(|| "1".to_owned()))?;
             put(
                 "insecure_secret_warning_shown",
                 Some(
@@ -790,6 +1090,41 @@ impl Store for SqliteStore {
             tx.commit()
         })
     }
+}
+
+/// 1 if the playlist is there: a change that changes nothing is not "not found".
+fn tx_count(c: &rusqlite::Connection, id: i64) -> rusqlite::Result<usize> {
+    c.query_row("SELECT COUNT(*) FROM playlists WHERE id = ?1", [id], |r| {
+        r.get::<_, i64>(0)
+    })
+    .map(|n| usize::from(n > 0))
+}
+
+/// Stamps what differs between the favorites there were and the new ones.
+fn mark_favorites(
+    c: &rusqlite::Connection,
+    playlist: i64,
+    before: &[(String, String)],
+    after: &[Favorite],
+) -> rusqlite::Result<()> {
+    let mut new: Vec<&Favorite> = after.iter().collect();
+    new.sort_by_key(|f| f.position);
+    let keys: Vec<String> = new.iter().map(|f| f.key.to_string()).collect();
+    for (key, _) in before.iter().filter(|(key, _)| !keys.contains(key)) {
+        marks::mark(c, playlist, &Kind::Favorite, key, true)?;
+    }
+    for (key, favorite) in keys.iter().zip(&new) {
+        let same = before
+            .iter()
+            .any(|(k, name)| k == key && *name == favorite.last_known_name);
+        if !same {
+            marks::mark(c, playlist, &Kind::Favorite, key, false)?;
+        }
+    }
+    if before.iter().map(|b| &b.0).ne(keys.iter()) {
+        marks::mark(c, playlist, &Kind::FavoriteOrder, "", false)?;
+    }
+    Ok(())
 }
 
 /// Path of the binary snapshot of a playlist.

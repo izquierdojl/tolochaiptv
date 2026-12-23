@@ -1,0 +1,244 @@
+// The "About" page (specification 005, block C). State lives in src/controllers/about.rs.
+import { Theme } from "../theme.slint";
+import { FocusButton } from "../components/focus_button.slint";
+
+export enum AboutStatus { idle, checking, up-to-date, failed, newer }
+export enum AboutFailure { offline, timeout, refused, bad-answer }
+export enum AboutInstall { ready, needs-permission, downloading, verifying, opened, no-space, download, invalid, other-signature, rejected }
+export enum AboutButtonKind { check, update, cancel, project, licenses }
+
+export struct AboutComponent {
+    name: string,
+    licence: string,
+}
+
+export global AboutBridge {
+    in property <string> version;
+    in property <string> system;
+    in property <string> project;
+    // When the last check was made; empty if never.
+    in property <string> checked-at;
+    in property <AboutStatus> status;
+    in property <AboutFailure> failure;
+    in property <AboutInstall> install;
+    // Whether the new version can be installed from here.
+    in property <bool> installs;
+    in property <string> release-version;
+    in property <string> release-date;
+    in property <string> release-size;
+    in property <string> notes;
+    // Downloaded part, 0 to 1.
+    in property <float> done;
+    in property <bool> licenses-open;
+    in property <[AboutComponent]> components;
+    in property <int> scroll;
+    // An address nothing could open.
+    in property <string> address;
+    in property <AboutButtonKind> focused;
+    callback button-clicked(button: AboutButtonKind);
+    // The notes cannot scroll further than this many steps.
+    callback scroll-limit(steps: int);
+    callback close();
+}
+
+component Line inherits Text {
+    color: Theme.muted;
+    font-size: Theme.font-secondary;
+    wrap: word-wrap;
+}
+
+export component AboutView inherits Rectangle {
+    background: Theme.surface;
+    property <int> scroll: AboutBridge.scroll;
+    property <length> step: 2 * Theme.font-channel;
+    property <bool> newer: AboutBridge.status == AboutStatus.newer;
+    property <bool> downloading: root.newer && AboutBridge.install == AboutInstall.downloading;
+    property <bool> verifying: root.newer && AboutBridge.install == AboutInstall.verifying;
+
+    changed scroll => {
+        AboutBridge.scroll-limit(Math.ceil(max(0px, body.content-height - body.height) / root.step));
+    }
+
+    VerticalLayout {
+        padding: 2 * Theme.spacing;
+        padding-left: max(2 * Theme.spacing, (parent.width - (Theme.tv ? 1400px : 820px)) / 2);
+        padding-right: self.padding-left;
+        spacing: Theme.spacing;
+
+        HorizontalLayout {
+            alignment: start;
+            vertical-stretch: 0;
+            spacing: 2 * Theme.spacing;
+            FocusButton {
+                text: "‹ " + @tr("Back");
+                clicked => { AboutBridge.close(); }
+            }
+            Text {
+                text: @tr("About");
+                color: Theme.foreground;
+                font-size: Theme.font-title;
+                font-weight: Theme.weight-strong;
+                vertical-alignment: center;
+            }
+        }
+
+        HorizontalLayout {
+            alignment: start;
+            vertical-stretch: 0;
+            spacing: 2 * Theme.spacing;
+            Image {
+                source: @image-url("../../../../assets/branding/emblem.svg");
+                width: Theme.touch-min * 1.5;
+                height: self.width;
+            }
+            VerticalLayout {
+                alignment: center;
+                Text {
+                    text: "TolochaIPTV " + AboutBridge.version;
+                    color: Theme.foreground;
+                    font-size: Theme.font-overlay;
+                    font-weight: Theme.weight-strong;
+                }
+                Line { text: AboutBridge.system + " · GPL-3.0-or-later"; }
+                Line { text: AboutBridge.project; }
+            }
+        }
+
+        // The buttons wrap into two rows on narrow screens.
+        GridLayout {
+            vertical-stretch: 0;
+            spacing: Theme.spacing;
+            property <bool> narrow: root.width < 640px;
+            if !root.downloading && !root.verifying: FocusButton {
+                row: 0;
+                col: 0;
+                text: @tr("Check for updates");
+                focused: AboutBridge.focused == AboutButtonKind.check;
+                clicked => { AboutBridge.button-clicked(AboutButtonKind.check); }
+            }
+            if root.newer && !root.downloading && !root.verifying: FocusButton {
+                row: 0;
+                col: 1;
+                primary: true;
+                text: !AboutBridge.installs ? @tr("View the release")
+                    : AboutBridge.install == AboutInstall.needs-permission ? @tr("Allow installing")
+                    : @tr("Update");
+                focused: AboutBridge.focused == AboutButtonKind.update;
+                clicked => { AboutBridge.button-clicked(AboutButtonKind.update); }
+            }
+            if root.downloading: FocusButton {
+                row: 0;
+                col: 0;
+                text: @tr("Cancel");
+                focused: AboutBridge.focused == AboutButtonKind.cancel;
+                clicked => { AboutBridge.button-clicked(AboutButtonKind.cancel); }
+            }
+            FocusButton {
+                row: parent.narrow ? 1 : 0;
+                col: parent.narrow ? 0 : 2;
+                text: @tr("Project page");
+                focused: AboutBridge.focused == AboutButtonKind.project;
+                clicked => { AboutBridge.button-clicked(AboutButtonKind.project); }
+            }
+            FocusButton {
+                row: parent.narrow ? 1 : 0;
+                col: parent.narrow ? 1 : 3;
+                text: @tr("Licences");
+                focused: AboutBridge.focused == AboutButtonKind.licenses;
+                clicked => { AboutBridge.button-clicked(AboutButtonKind.licenses); }
+            }
+        }
+
+        if AboutBridge.status == AboutStatus.checking: Line { text: @tr("Checking…"); }
+        if AboutBridge.status == AboutStatus.up-to-date: Line {
+            color: Theme.success;
+            text: @tr("You have the latest version.");
+        }
+        if AboutBridge.status == AboutStatus.failed: Line {
+            color: Theme.danger-text;
+            text: AboutBridge.failure == AboutFailure.offline ? @tr("Could not check: there is no connection.")
+                : AboutBridge.failure == AboutFailure.timeout ? @tr("Could not check: the server did not answer in time.")
+                : AboutBridge.failure == AboutFailure.refused ? @tr("Could not check: the server refused the request. Try later.")
+                : @tr("Could not check: the answer was not understood.");
+        }
+        if root.newer: Text {
+            text: @tr("New version {} ({})", AboutBridge.release-version, AboutBridge.release-date)
+                + (AboutBridge.installs && AboutBridge.release-size != "" ? " · " + AboutBridge.release-size : "");
+            color: Theme.playing;
+            font-size: Theme.font-channel;
+            font-weight: Theme.weight-strong;
+            wrap: word-wrap;
+        }
+        if root.downloading: Rectangle {
+            height: Theme.spacing;
+            border-radius: Theme.spacing / 2;
+            background: Theme.surface-raised;
+            Rectangle {
+                x: 0;
+                width: parent.width * AboutBridge.done;
+                border-radius: parent.border-radius;
+                background: Theme.brand;
+            }
+        }
+        if root.downloading: Line { text: @tr("Downloading… {}%", Math.round(AboutBridge.done * 100)); }
+        if root.verifying: Line { text: @tr("Checking the package…"); }
+        if root.newer && AboutBridge.install == AboutInstall.needs-permission: Line {
+            text: @tr("To update from here, Android has to allow TolochaIPTV to install apps. Allow it in the settings and come back.");
+        }
+        if root.newer && AboutBridge.install == AboutInstall.opened: Line {
+            text: @tr("Continue in the system installer. Your data is kept.");
+        }
+        if root.newer && AboutBridge.install == AboutInstall.no-space: Line {
+            color: Theme.danger-text;
+            text: @tr("There is not enough free space to update.");
+        }
+        if root.newer && AboutBridge.install == AboutInstall.download: Line {
+            color: Theme.danger-text;
+            text: @tr("The download failed. Try again or get it from the project page.");
+        }
+        if root.newer && AboutBridge.install == AboutInstall.invalid: Line {
+            color: Theme.danger-text;
+            text: @tr("The downloaded package is not valid and was not installed.");
+        }
+        if root.newer && AboutBridge.install == AboutInstall.other-signature: Line {
+            color: Theme.danger-text;
+            text: @tr("This installation is signed with another key and cannot be updated from here. Get the new version from the project page.");
+        }
+        if root.newer && AboutBridge.install == AboutInstall.rejected: Line {
+            color: Theme.danger-text;
+            text: @tr("The system rejected the installation. You can get the new version from the project page.");
+        }
+        if AboutBridge.address != "": Line {
+            color: Theme.foreground;
+            text: @tr("Open this address: {}", AboutBridge.address);
+            wrap: char-wrap;
+        }
+        if AboutBridge.checked-at != "": Line { text: @tr("Last check: {}", AboutBridge.checked-at); }
+
+        body := Flickable {
+            vertical-stretch: 1;
+            content-height: content.preferred-height;
+            content-y: -min(root.scroll * root.step, max(0px, content.preferred-height - self.height));
+            content := VerticalLayout {
+                alignment: start;
+                width: body.width;
+                spacing: Theme.spacing / 2;
+                if !AboutBridge.licenses-open && root.newer: Text {
+                    text: AboutBridge.notes;
+                    color: Theme.foreground;
+                    font-size: Theme.font-channel;
+                    wrap: word-wrap;
+                }
+                if AboutBridge.licenses-open: VerticalLayout {
+                    spacing: Theme.spacing / 2;
+                    for part in AboutBridge.components: Text {
+                        text: part.name + " — " + part.licence;
+                        color: Theme.foreground;
+                        font-size: Theme.font-channel;
+                        wrap: word-wrap;
+                    }
+                }
+            }
+        }
+    }
+}

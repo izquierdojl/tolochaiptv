@@ -67,6 +67,10 @@ pub enum PanelButton {
     Info,
     /// Desktop only.
     Fullscreen,
+    /// The programmes of the channel; only with a guide.
+    Schedule,
+    /// The programme grid; only with a guide.
+    Guide,
 }
 
 /// A short message over the video.
@@ -274,6 +278,9 @@ pub enum PlayerEffect {
     SetStats(bool),
     OpenSideList,
     CloseSideList,
+    /// The programmes of the channel on screen.
+    OpenSchedule(u32),
+    OpenGrid,
     /// The side list has the focus: this action is for it.
     Side(Action),
     /// Back to the list with this channel focused (FR-018).
@@ -298,6 +305,10 @@ pub struct Player {
     /// The notice has not been given its time on screen yet.
     new_notice: bool,
     fullscreen_button: bool,
+    /// The channel on screen has programmes.
+    schedule_button: bool,
+    /// The playlist has a programme guide.
+    guide_button: bool,
     paused: bool,
     /// The tracks of the channel on screen.
     tracks: Vec<Track>,
@@ -329,6 +340,8 @@ impl Player {
             notice: None,
             new_notice: false,
             fullscreen_button: true,
+            schedule_button: false,
+            guide_button: false,
             paused: false,
             tracks: Vec::new(),
             info_visible: false,
@@ -398,6 +411,13 @@ impl Player {
                 B::Keypad,
                 B::Info,
             ];
+            if self.guide_button {
+                // Right after "Channels".
+                row.insert(1, B::Guide);
+            }
+            if self.schedule_button {
+                row.push(B::Schedule);
+            }
             if self.fullscreen_button {
                 row.push(B::Fullscreen);
             }
@@ -640,6 +660,7 @@ impl Player {
             return effect;
         }
         match action {
+            Action::Guide if self.guide_button => PlayerEffect::OpenGrid,
             Action::ToggleSideList => self.toggle_side_list(),
             Action::ToggleMute => self.toggle_mute(),
             Action::ToggleInfo => self.toggle_info(),
@@ -1106,6 +1127,14 @@ impl Player {
         self.muted && (self.panel_visible || self.notice == Some(PlayerNotice::Muted))
     }
 
+    pub fn set_guide_button(&mut self, shown: bool) {
+        self.guide_button = shown;
+    }
+
+    pub fn set_schedule_button(&mut self, shown: bool) {
+        self.schedule_button = shown;
+    }
+
     pub fn set_fullscreen_button(&mut self, shown: bool) {
         self.fullscreen_button = shown;
     }
@@ -1188,6 +1217,8 @@ impl Player {
             PanelButton::Audio => self.toggle_menu(TrackKind::Audio),
             PanelButton::Subtitles => self.toggle_menu(TrackKind::Subtitle),
             PanelButton::Info => self.toggle_info(),
+            PanelButton::Schedule => PlayerEffect::OpenSchedule(self.channel()),
+            PanelButton::Guide => PlayerEffect::OpenGrid,
             PanelButton::Fullscreen => PlayerEffect::ToggleFullscreen,
             PanelButton::Keypad => {
                 self.layer = Layer::Keypad(0);

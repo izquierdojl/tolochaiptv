@@ -167,6 +167,19 @@ impl RefreshPolicy {
     }
 }
 
+/// Where the guide of a playlist comes from (data-model.md `playlists.guide_mode`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum GuideMode {
+    /// Not decided: the playlist is older than the guide, and the user has not been asked.
+    #[default]
+    Ask,
+    /// The one the playlist declares.
+    Auto,
+    /// The one the user gave.
+    Custom,
+    Off,
+}
+
 /// What is wrong with the certificate of an HTTPS server (FR-010). The app never offers to go on
 /// anyway: a certificate that the system does not recognise is always refused.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -360,6 +373,16 @@ pub struct Settings {
     pub startup_channel: StartupChannel,
     pub active_playlist: Option<PlaylistId>,
     pub insecure_secret_warning_shown: bool,
+    /// Ask for new versions when the app starts, once a day (specification 005). Off until the
+    /// user turns it on.
+    pub update_check: bool,
+    pub update_checked_at: Option<Timestamp>,
+    /// The newest version already announced, so that it is announced once.
+    pub update_notified_version: Option<crate::release::Version>,
+    /// What other devices call this one; `None` until the user changes it (specification 005).
+    pub device_name: Option<String>,
+    /// Share data with the devices of the group. Off until the user turns it on.
+    pub sharing: bool,
 }
 
 impl Settings {
@@ -370,6 +393,11 @@ impl Settings {
             startup_channel: StartupChannel::None,
             active_playlist: None,
             insecure_secret_warning_shown: false,
+            update_check: false,
+            update_checked_at: None,
+            device_name: None,
+            sharing: false,
+            update_notified_version: None,
         }
     }
 }

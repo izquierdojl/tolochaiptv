@@ -6,15 +6,19 @@ use std::io::{self, Read};
 use std::path::Path;
 use std::sync::Arc;
 
+use crate::guide::schedule::{GuideState, after_attempt};
+use crate::guide::{GuideError, GuideOutcome};
 use crate::m3u::M3uParser;
 use crate::model::{
-    LoadError, LoadOutcome, PlaylistId, PlaylistName, PlaylistNameError, PlaylistSource,
+    GuideMode, LoadError, LoadOutcome, PlaylistId, PlaylistName, PlaylistNameError, PlaylistSource,
     RefreshPolicy,
 };
 use crate::ports::{
-    CancelToken, Clock, FetchError, FetchRequest, Fetcher, PlaylistDraft, SecretBackend,
-    SecretError, SecretStore, Store, StoreError, StoredPlaylist, StoredSource,
+    CancelToken, Clock, FetchError, FetchRequest, Fetcher, GuideInfo, GuideStore, PlaylistDraft,
+    SecretBackend, SecretError, SecretId, SecretStore, Store, StoreError, StoredPlaylist,
+    StoredSource, StoredUrl,
 };
+use crate::redact::SecretUrl;
 use crate::snapshot::PlaylistSnapshot;
 
 const READ_CHUNK: usize = 64 * 1024;
@@ -30,6 +34,29 @@ pub struct NewPlaylist {
     pub referrer: Option<String>,
     /// `None` uses the default for the source kind (data-model.md Playlist.refresh).
     pub refresh: Option<RefreshPolicy>,
+    pub guide: GuideChoice,
+}
+
+/// What the form says about the guide (FR-001).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub enum GuideChoice {
+    /// The one the playlist declares, if any.
+    #[default]
+    Declared,
+    Custom(SecretUrl),
+    /// Keeps the address already given.
+    KeepCustom,
+    Off,
+}
+
+impl GuideChoice {
+    fn mode(&self) -> GuideMode {
+        match self {
+            Self::Declared => GuideMode::Auto,
+            Self::Custom(_) | Self::KeepCustom => GuideMode::Custom,
+            Self::Off => GuideMode::Off,
+        }
+    }
 }
 
 impl NewPlaylist {
@@ -40,6 +67,7 @@ impl NewPlaylist {
             user_agent: None,
             referrer: None,
             refresh: None,
+            guide: GuideChoice::Declared,
         }
     }
 
@@ -79,6 +107,8 @@ pub struct PlaylistEdit {
     pub user_agent: Option<String>,
     pub referrer: Option<String>,
     pub refresh: RefreshPolicy,
+    /// `None` keeps the current choice.
+    pub guide: Option<GuideChoice>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -171,7 +201,7 @@ impl Library {
             None => propose_name(&new.source, &taken),
         };
 
-        let (snapshot, hash) = self
+        let (snapshot, hash, declared) = self
             .read(
                 &new.source,
                 new.user_agent.as_deref(),
@@ -193,6 +223,11 @@ impl Library {
                 .refresh
                 .unwrap_or_else(|| RefreshPolicy::default_for(&new.source)),
             last_used_at: now,
+            guide_mode: new.guide.mode(),
+            guide_custom: match &new.guide {
+                GuideChoice::Custom(url) => Some(stored_url(url)),
+                _ => None,
+            },
         };
         let id = self.store.upsert_playlist(&draft).map_err(|e| match e {
             StoreError::DuplicateName => AddError::DuplicateName,
@@ -201,11 +236,32 @@ impl Library {
 
         if let PlaylistSource::Url { url } = &new.source
             && has_secret
-            && let Err(err) = self.secrets.put(id, url)
+            && let Err(err) = self.secrets.put(SecretId::Playlist(id), url)
         {
             let _ = self.store.delete_playlist(id);
             return Err(AddError::Secret(err));
         }
+        if let GuideChoice::Custom(url) = &new.guide
+            && url.has_credentials()
+            && let Err(err) = self.secrets.put(SecretId::Guide(id), url)
+        {
+            let _ = self.remove(id);
+            return Err(AddError::Secret(err));
+        }
+        let guide_secret = matches!(&new.guide, GuideChoice::Custom(url) if url.has_credentials());
+        if has_secret || guide_secret {
+            // Marked as changed again: a device it is shared with may have been told of it
+            // before its address was in the secret store.
+            let again = PlaylistDraft {
+                id: Some(id),
+                ..draft
+            };
+            self.store
+                .upsert_playlist(&again)
+                .map_err(AddError::Store)?;
+        }
+        // Without it there is just no guide until the next load.
+        let _ = self.save_declared(id, None, declared.as_ref());
         self.store
             .save_snapshot(id, &snapshot)
             .map_err(AddError::Store)?;
@@ -246,7 +302,8 @@ impl Library {
         });
         let now = self.clock.now();
         match result {
-            Ok((snapshot, hash)) => {
+            Ok((snapshot, hash, declared)) => {
+                let _ = self.save_declared(id, row.guide.declared.as_ref(), declared.as_ref());
                 let cached = (row.content_hash == Some(hash))
                     .then(|| self.store.load_snapshot(id).ok().flatten())
                     .flatten();
@@ -299,6 +356,7 @@ impl Library {
             user_agent: row.user_agent.clone(),
             referrer: row.referrer.clone(),
             refresh: row.refresh,
+            guide: None,
         };
         self.edit(id, edit).map(drop)
     }
@@ -311,6 +369,7 @@ impl Library {
             user_agent: row.user_agent.clone(),
             referrer: row.referrer.clone(),
             refresh,
+            guide: None,
         };
         self.edit(id, edit).map(drop)
     }
@@ -341,11 +400,33 @@ impl Library {
         if let Some(new) = &edit.source {
             match new {
                 PlaylistSource::Url { url } if new.has_secret() => {
-                    self.secrets.put(id, url).map_err(ManageError::Secret)?;
+                    self.secrets
+                        .put(SecretId::Playlist(id), url)
+                        .map_err(ManageError::Secret)?;
                 }
-                _ => self.secrets.delete(id).map_err(ManageError::Secret)?,
+                _ => self
+                    .secrets
+                    .delete(SecretId::Playlist(id))
+                    .map_err(ManageError::Secret)?,
             }
         }
+        let (guide_mode, guide_custom) = match &edit.guide {
+            None => (row.guide.mode, row.guide.custom.clone()),
+            Some(GuideChoice::Custom(url)) => {
+                if url.has_credentials() {
+                    self.secrets
+                        .put(SecretId::Guide(id), url)
+                        .map_err(ManageError::Secret)?;
+                } else {
+                    self.secrets
+                        .delete(SecretId::Guide(id))
+                        .map_err(ManageError::Secret)?;
+                }
+                (GuideMode::Custom, Some(stored_url(url)))
+            }
+            // The address given is kept, so that it can be chosen again.
+            Some(choice) => (choice.mode(), row.guide.custom.clone()),
+        };
         let draft = PlaylistDraft {
             id: Some(id),
             name,
@@ -354,8 +435,18 @@ impl Library {
             referrer: edit.referrer,
             refresh: edit.refresh,
             last_used_at: row.last_used_at,
+            guide_mode,
+            guide_custom,
         };
         self.store.upsert_playlist(&draft)?;
+        // Another address has not been tried yet.
+        if guide_mode != row.guide.mode || draft.guide_custom != row.guide.custom {
+            let fresh = GuideInfo {
+                outcome: row.guide.outcome,
+                ..GuideInfo::default()
+            };
+            self.store.record_guide(id, &fresh)?;
+        }
         Ok(source_changed)
     }
 
@@ -402,9 +493,12 @@ impl Library {
     /// Removes the playlist, everything that depends on it and its secret.
     pub fn remove(&self, id: PlaylistId) -> Result<(), StoreError> {
         self.store.delete_playlist(id)?;
-        self.secrets
-            .delete(id)
-            .map_err(|e| StoreError::Io(e.to_string()))
+        for secret in SecretId::of_playlist(id) {
+            self.secrets
+                .delete(secret)
+                .map_err(|e| StoreError::Io(e.to_string()))?;
+        }
+        Ok(())
     }
 
     fn playlist(&self, id: PlaylistId) -> Result<StoredPlaylist, LoadError> {
@@ -423,7 +517,7 @@ impl Library {
             StoredSource::Url { url: None, .. } => PlaylistSource::Url {
                 url: self
                     .secrets
-                    .get(row.id)
+                    .get(SecretId::Playlist(row.id))
                     .ok()
                     .flatten()
                     .ok_or(LoadError::Io)?,
@@ -447,7 +541,7 @@ impl Library {
         referrer: Option<&str>,
         cancel: &CancelToken,
         progress: &mut dyn FnMut(LoadProgress),
-    ) -> Result<(PlaylistSnapshot, [u8; 32]), LoadError> {
+    ) -> Result<(PlaylistSnapshot, [u8; 32], Option<SecretUrl>), LoadError> {
         let mut reader: Box<dyn Read + Send> = match source {
             PlaylistSource::Url { url } => {
                 let req = FetchRequest {
@@ -482,8 +576,161 @@ impl Library {
             bytes += n as u64;
             progress(LoadProgress { bytes });
         }
+        let declared = parser.guide_url().map(SecretUrl::new);
         let snapshot = parser.finish()?;
-        Ok((snapshot, *hasher.finalize().as_bytes()))
+        Ok((snapshot, *hasher.finalize().as_bytes(), declared))
+    }
+
+    /// Keeps what the header declares, its credentials in the secret store.
+    fn save_declared(
+        &self,
+        id: PlaylistId,
+        before: Option<&StoredUrl>,
+        declared: Option<&SecretUrl>,
+    ) -> Result<(), ManageError> {
+        let stored = declared.map(stored_url);
+        let secret = SecretId::DeclaredGuide(id);
+        match declared {
+            // Compared whole: the redacted form hides a change of password.
+            Some(url) if url.has_credentials() => {
+                if self
+                    .secrets
+                    .get(secret)
+                    .map_err(ManageError::Secret)?
+                    .as_ref()
+                    != Some(url)
+                {
+                    self.secrets.put(secret, url).map_err(ManageError::Secret)?;
+                }
+            }
+            _ if before.is_some_and(|b| b.has_secret) => {
+                self.secrets.delete(secret).map_err(ManageError::Secret)?;
+            }
+            _ => {}
+        }
+        if before != stored.as_ref() {
+            self.store.set_declared_guide(id, stored.as_ref())?;
+        }
+        Ok(())
+    }
+
+    /// From the settings: on keeps the address the user had given, if any.
+    pub fn set_guide_on(&self, id: PlaylistId, on: bool) -> Result<(), ManageError> {
+        let row = self.row(id)?;
+        let mode = match (on, &row.guide.custom) {
+            (false, _) => GuideMode::Off,
+            (true, Some(_)) => GuideMode::Custom,
+            (true, None) => GuideMode::Auto,
+        };
+        Ok(self.store.set_guide_mode(id, mode)?)
+    }
+
+    /// The answer to the one offer of the guide a playlist declares.
+    pub fn answer_guide_offer(&self, id: PlaylistId, accept: bool) -> Result<(), ManageError> {
+        let mode = if accept {
+            GuideMode::Auto
+        } else {
+            GuideMode::Off
+        };
+        Ok(self.store.set_guide_mode(id, mode)?)
+    }
+
+    /// For file playlists saved before the guide existed: reads the header of the file, without
+    /// loading the playlist again (research.md R-60).
+    pub fn read_declared_guides(&self) -> Result<(), StoreError> {
+        for row in self.store.playlists()? {
+            let (StoredSource::File { path } | StoredSource::ImportedFile { stored: path, .. }) =
+                &row.source
+            else {
+                continue;
+            };
+            if row.guide.mode != GuideMode::Ask || row.guide.declared.is_some() {
+                continue;
+            }
+            let mut head = Vec::new();
+            let Ok(file) = File::open(path) else { continue };
+            if file.take(READ_CHUNK as u64).read_to_end(&mut head).is_err() {
+                continue;
+            }
+            let mut parser = M3uParser::new();
+            parser.feed(&head);
+            let declared = parser.guide_url().map(SecretUrl::new);
+            if declared.is_some() {
+                let _ = self.save_declared(row.id, None, declared.as_ref());
+            }
+        }
+        Ok(())
+    }
+
+    /// Downloads the guide of a playlist and replaces the stored one. `None`, without
+    /// connecting, if it is off, undecided or has no address. A failure is only noted.
+    pub fn load_guide(
+        &self,
+        id: PlaylistId,
+        guides: &dyn GuideStore,
+        lang: &str,
+        cancel: &CancelToken,
+    ) -> Result<Option<GuideOutcome>, StoreError> {
+        let Some(row) = self.store.playlists()?.into_iter().find(|p| p.id == id) else {
+            return Ok(None);
+        };
+        let Some(url) = self.guide_address(&row) else {
+            return Ok(None);
+        };
+        let channels: Vec<(Option<String>, String)> = self
+            .store
+            .load_snapshot(id)?
+            .map(|snapshot| {
+                snapshot
+                    .channels
+                    .iter()
+                    .map(|c| (c.tvg_id.clone(), c.name.clone()))
+                    .collect()
+            })
+            .unwrap_or_default();
+        let request = FetchRequest {
+            url,
+            user_agent: row.user_agent.clone(),
+            referrer: row.referrer.clone(),
+        };
+        let now = self.clock.now();
+        let result = self
+            .fetcher
+            .open(&request, cancel)
+            .map_err(guide_fetch_error)
+            .and_then(|reader| guides.replace(id, &channels, reader, lang, now.as_millis() / 1000));
+        if cancel.is_cancelled() {
+            return Ok(None);
+        }
+        let mut state = guide_state(&row.guide);
+        after_attempt(&mut state, result.is_ok(), now);
+        let outcome = match result {
+            Ok(summary) => GuideOutcome::Ok(summary),
+            Err(err) => GuideOutcome::Failed(err),
+        };
+        let guide = GuideInfo {
+            success_at: state.success_at,
+            attempted_at: state.attempted_at,
+            attempts: state.attempts,
+            outcome: Some(outcome),
+            ..row.guide
+        };
+        self.store.record_guide(id, &guide)?;
+        Ok(Some(outcome))
+    }
+
+    /// The address to download, only if the guide is turned on.
+    fn guide_address(&self, row: &StoredPlaylist) -> Option<SecretUrl> {
+        let secret = match row.guide.mode {
+            GuideMode::Auto => SecretId::DeclaredGuide(row.id),
+            GuideMode::Custom => SecretId::Guide(row.id),
+            GuideMode::Ask | GuideMode::Off => return None,
+        };
+        let stored = row.guide.address()?;
+        match &stored.url {
+            Some(url) => Some(url.clone()),
+            None => self.secrets.get(secret).ok().flatten(),
+        }
     }
 
     /// Returns `true` the first time only.
@@ -495,6 +742,38 @@ impl Library {
         settings.insecure_secret_warning_shown = true;
         self.store.save_settings(&settings)?;
         Ok(true)
+    }
+}
+
+/// The persisted form of a guide address.
+pub fn stored_url(url: &SecretUrl) -> StoredUrl {
+    let has_secret = url.has_credentials();
+    StoredUrl {
+        url: (!has_secret).then(|| url.clone()),
+        redacted: url.redacted(),
+        has_secret,
+    }
+}
+
+/// What the scheduler needs from a playlist row.
+pub fn guide_state(guide: &GuideInfo) -> GuideState {
+    GuideState {
+        mode: guide.mode,
+        has_url: guide.address().is_some(),
+        success_at: guide.success_at,
+        attempted_at: guide.attempted_at,
+        attempts: guide.attempts,
+    }
+}
+
+fn guide_fetch_error(err: FetchError) -> GuideError {
+    match err {
+        FetchError::Unreachable => GuideError::Unreachable,
+        FetchError::Timeout => GuideError::Timeout,
+        FetchError::HttpStatus(code) => GuideError::HttpStatus(code),
+        FetchError::Certificate(problem) => GuideError::Certificate(problem),
+        FetchError::Io => GuideError::Io,
+        FetchError::Cancelled => GuideError::Cancelled,
     }
 }
 

@@ -5,6 +5,7 @@
 #![forbid(unsafe_code)]
 
 pub mod favorites;
+pub mod guide;
 pub mod history;
 pub mod identity;
 pub mod library;
@@ -18,8 +19,10 @@ pub mod ports;
 pub mod progress;
 pub mod redact;
 pub mod refresh;
+pub mod release;
 pub mod search;
 pub mod snapshot;
+pub mod sync;
 #[cfg(feature = "testing")]
 pub mod testing;
 pub mod timeshift;

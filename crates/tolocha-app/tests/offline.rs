@@ -5,17 +5,19 @@
 mod common;
 
 use common::{PLAYLIST, Run, temp_dir};
-use tolocha_core::library::NewPlaylist;
+use tolocha_core::library::{GuideChoice, NewPlaylist, PlaylistEdit};
 use tolocha_core::model::{Favorite, PlaylistSource, RefreshPolicy, Timestamp};
-use tolocha_core::ports::{CancelToken, FetchError, LogoCache, LogoLookup, Store};
+use tolocha_core::ports::{CancelToken, FetchError, GuideStore, LogoCache, LogoLookup, Store};
 use tolocha_core::redact::SecretUrl;
 use tolocha_core::refresh::{RefreshScheduler, announce_failure};
 use tolocha_core::search::{Scope, SearchIndex};
 use tolocha_core::testing::FakeResponse;
+use tolocha_store::guide::SqliteGuides;
 use tolocha_store::logos::DEFAULT_LIMIT_BYTES;
 
 const URL: &str = "http://tv.example/list.m3u";
 const LOGO: &str = "http://logos.example/one.png";
+const GUIDE: &str = "http://epg.example/guide.xml";
 
 #[test]
 fn everything_local_works_without_network() {
@@ -55,6 +57,32 @@ fn everything_local_works_without_network() {
             .logo_cache(run.clock.clone(), DEFAULT_LIMIT_BYTES)
             .unwrap();
         logos.store(LOGO, b"\x89PNG\r\n\x1a\nlogo").unwrap();
+        // A guide downloaded in this run.
+        run.fetcher.respond(
+            GUIDE,
+            FakeResponse::body(
+                "<tv><programme start=\"19700101000000\" stop=\"19700105000000\" channel=\"one\">\
+                 <title>Siempre</title></programme></tv>",
+            ),
+        );
+        let row = run.store.playlists().unwrap().remove(0);
+        let edit = PlaylistEdit {
+            name: row.name.as_str().to_owned(),
+            source: None,
+            user_agent: None,
+            referrer: None,
+            refresh: row.refresh,
+            guide: Some(GuideChoice::Custom(SecretUrl::new(GUIDE))),
+        };
+        run.library.edit(added.id, edit).unwrap();
+        run.library
+            .load_guide(
+                added.id,
+                &SqliteGuides::new(&dir),
+                "es",
+                &CancelToken::new(),
+            )
+            .unwrap();
         added.id
     };
 
@@ -74,6 +102,15 @@ fn everything_local_works_without_network() {
 
     let snapshot = run.library.cached_snapshot(id).unwrap().unwrap();
     assert_eq!(snapshot.channels.len(), 2);
+    // The stored guide is read without the network, and a failed renewal keeps it.
+    run.fetcher
+        .respond(GUIDE, FakeResponse::Error(FetchError::Unreachable));
+    let guides = SqliteGuides::new(&dir);
+    run.library
+        .load_guide(id, &guides, "es", &CancelToken::new())
+        .unwrap();
+    let found = guides.now_next(id, 48 * 3600).unwrap();
+    assert_eq!(found[0].1.current.as_ref().unwrap().title, "Siempre");
     assert_eq!(run.store.favorites(id).unwrap().len(), 1);
     assert_eq!(run.store.history(id).unwrap().len(), 1);
     let index = SearchIndex::build(snapshot);

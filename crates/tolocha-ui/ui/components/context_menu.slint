@@ -3,7 +3,7 @@
 import { Theme } from "../theme.slint";
 import { FocusButton } from "focus_button.slint";
 
-export enum MenuItemKind { add-favorite, remove-favorite, move, from-start, mark-watched, mark-unwatched, clear-history }
+export enum MenuItemKind { add-favorite, remove-favorite, move, from-start, mark-watched, mark-unwatched, clear-history, schedule }
 
 export global MenuBridge {
     in property <bool> open;
@@ -24,6 +24,7 @@ export component ContextMenu inherits Rectangle {
         if kind == MenuItemKind.from-start { return @tr("Watch from the start"); }
         if kind == MenuItemKind.mark-watched { return @tr("Mark as watched"); }
         if kind == MenuItemKind.mark-unwatched { return @tr("Mark as not watched"); }
+        if kind == MenuItemKind.schedule { return @tr("Programme list"); }
         return @tr("Clear history");
     }
 

@@ -32,6 +32,8 @@ fn draft() -> PlaylistDraft {
         referrer: None,
         refresh: RefreshPolicy::OnStartup,
         last_used_at: Timestamp(0),
+        guide_mode: Default::default(),
+        guide_custom: None,
     }
 }
 
@@ -89,7 +91,35 @@ fn migrating_keeps_what_was_there() {
         c.execute_batch(
             "DROP TABLE track_choices; DROP TABLE video_progress; DELETE FROM schema_version WHERE version > 1; \
              INSERT INTO settings (key, value) VALUES ('kept', 'yes');",
-        )
+        )?;
+        // What later versions added to the playlists.
+        for column in [
+            "guide_mode",
+            "guide_url",
+            "guide_redacted",
+            "guide_has_secret",
+            "guide_declared_url",
+            "guide_declared_redacted",
+            "guide_declared_has_secret",
+            "guide_success_at",
+            "guide_outcome",
+            "guide_attempted_at",
+            "guide_attempts",
+        ] {
+            c.execute_batch(&format!("ALTER TABLE playlists DROP COLUMN {column}"))?;
+        }
+        c.execute_batch("DROP INDEX playlists_uid; DROP TABLE sync_items; DROP TABLE sync_peers")?;
+        for column in [
+            "uid",
+            "origin_device",
+            "origin_hash",
+            "horizon_ms",
+            "horizon_n",
+            "horizon_device",
+        ] {
+            c.execute_batch(&format!("ALTER TABLE playlists DROP COLUMN {column}"))?;
+        }
+        Ok(())
     })
     .unwrap();
     drop(db);

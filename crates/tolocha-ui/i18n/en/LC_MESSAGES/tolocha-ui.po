@@ -813,3 +813,759 @@ msgstr "Next: {}"
 msgctxt "EndPanel"
 msgid "Starts in {} s"
 msgstr "Starts in {} s"
+
+msgctxt "SettingsView"
+msgid "Tell me about new versions"
+msgstr "Tell me about new versions"
+
+msgctxt "SettingsView"
+msgid "No"
+msgstr "No"
+
+msgctxt "SettingsView"
+msgid "Yes"
+msgstr "Yes"
+
+msgctxt "SettingsView"
+msgid "About TolochaIPTV"
+msgstr "About TolochaIPTV"
+
+msgctxt "AppWindow"
+msgid "A new version of TolochaIPTV is available. See Settings, About."
+msgstr "A new version of TolochaIPTV is available. See Settings, About."
+
+msgctxt "AboutView"
+msgid "Back"
+msgstr "Back"
+
+msgctxt "AboutView"
+msgid "About"
+msgstr "About"
+
+msgctxt "AboutView"
+msgid "Check for updates"
+msgstr "Check for updates"
+
+msgctxt "AboutView"
+msgid "View the release"
+msgstr "View the release"
+
+msgctxt "AboutView"
+msgid "Allow installing"
+msgstr "Allow installing"
+
+msgctxt "AboutView"
+msgid "Update"
+msgstr "Update"
+
+msgctxt "AboutView"
+msgid "Cancel"
+msgstr "Cancel"
+
+msgctxt "AboutView"
+msgid "Project page"
+msgstr "Project page"
+
+msgctxt "AboutView"
+msgid "Licences"
+msgstr "Licences"
+
+msgctxt "AboutView"
+msgid "Checking…"
+msgstr "Checking…"
+
+msgctxt "AboutView"
+msgid "You have the latest version."
+msgstr "You have the latest version."
+
+msgctxt "AboutView"
+msgid "Could not check: there is no connection."
+msgstr "Could not check: there is no connection."
+
+msgctxt "AboutView"
+msgid "Could not check: the server did not answer in time."
+msgstr "Could not check: the server did not answer in time."
+
+msgctxt "AboutView"
+msgid "Could not check: the server refused the request. Try later."
+msgstr "Could not check: the server refused the request. Try later."
+
+msgctxt "AboutView"
+msgid "Could not check: the answer was not understood."
+msgstr "Could not check: the answer was not understood."
+
+msgctxt "AboutView"
+msgid "New version {} ({})"
+msgstr "New version {} ({})"
+
+msgctxt "AboutView"
+msgid "Downloading… {}%"
+msgstr "Downloading… {}%"
+
+msgctxt "AboutView"
+msgid "Checking the package…"
+msgstr "Checking the package…"
+
+msgctxt "AboutView"
+msgid "To update from here, Android has to allow TolochaIPTV to install apps. Allow it in the settings and come back."
+msgstr "To update from here, Android has to allow TolochaIPTV to install apps. Allow it in the settings and come back."
+
+msgctxt "AboutView"
+msgid "Continue in the system installer. Your data is kept."
+msgstr "Continue in the system installer. Your data is kept."
+
+msgctxt "AboutView"
+msgid "There is not enough free space to update."
+msgstr "There is not enough free space to update."
+
+msgctxt "AboutView"
+msgid "The download failed. Try again or get it from the project page."
+msgstr "The download failed. Try again or get it from the project page."
+
+msgctxt "AboutView"
+msgid "The downloaded package is not valid and was not installed."
+msgstr "The downloaded package is not valid and was not installed."
+
+msgctxt "AboutView"
+msgid "This installation is signed with another key and cannot be updated from here. Get the new version from the project page."
+msgstr "This installation is signed with another key and cannot be updated from here. Get the new version from the project page."
+
+msgctxt "AboutView"
+msgid "The system rejected the installation. You can get the new version from the project page."
+msgstr "The system rejected the installation. You can get the new version from the project page."
+
+msgctxt "AboutView"
+msgid "Open this address: {}"
+msgstr "Open this address: {}"
+
+msgctxt "AboutView"
+msgid "Last check: {}"
+msgstr "Last check: {}"
+
+msgctxt "PlaylistFormView"
+msgid "Enter the address of the guide."
+msgstr "Enter the address of the guide."
+
+msgctxt "PlaylistFormView"
+msgid "The address of the guide must start with http:// or https://."
+msgstr "The address of the guide must start with http:// or https://."
+
+msgctxt "PlaylistFormView"
+msgid "Programme guide"
+msgstr "Programme guide"
+
+msgctxt "PlaylistFormView"
+msgid "Use the playlist's guide"
+msgstr "Use the playlist's guide"
+
+msgctxt "PlaylistFormView"
+msgid "Another address"
+msgstr "Another address"
+
+msgctxt "PlaylistFormView"
+msgid "No guide"
+msgstr "No guide"
+
+msgctxt "PlaylistFormView"
+msgid "Guide address"
+msgstr "Guide address"
+
+msgctxt "PlaylistCard"
+msgid "Guide: not downloaded yet"
+msgstr "Guide: not downloaded yet"
+
+msgctxt "PlaylistCard"
+msgid "Guide: downloading…"
+msgstr "Guide: downloading…"
+
+msgctxt "PlaylistCard"
+msgid "Guide: up to date"
+msgstr "Guide: up to date"
+
+msgctxt "PlaylistCard"
+msgid "Guide: press “Update now” to look for one"
+msgstr "Guide: press “Update now” to look for one"
+
+msgctxt "PlaylistCard"
+msgid "Guide: the server could not be reached"
+msgstr "Guide: the server could not be reached"
+
+msgctxt "PlaylistCard"
+msgid "Guide: the server took too long to answer"
+msgstr "Guide: the server took too long to answer"
+
+msgctxt "PlaylistCard"
+msgid "Guide: the server answered with error {}"
+msgstr "Guide: the server answered with error {}"
+
+msgctxt "PlaylistCard"
+msgid "Guide: the security certificate of the server is not valid"
+msgstr "Guide: the security certificate of the server is not valid"
+
+msgctxt "PlaylistCard"
+msgid "Guide: the file is not a programme guide"
+msgstr "Guide: the file is not a programme guide"
+
+msgctxt "PlaylistCard"
+msgid "Guide: only plain or gzip files can be read"
+msgstr "Guide: only plain or gzip files can be read"
+
+msgctxt "PlaylistCard"
+msgid "Guide: the file is too large"
+msgstr "Guide: the file is too large"
+
+msgctxt "PlaylistCard"
+msgid "Guide: none of its programmes are for this playlist"
+msgstr "Guide: none of its programmes are for this playlist"
+
+msgctxt "PlaylistCard"
+msgid "Guide: there is no space left on this device"
+msgstr "Guide: there is no space left on this device"
+
+msgctxt "PlaylistCard"
+msgid "Guide: it could not be saved"
+msgstr "Guide: it could not be saved"
+
+msgctxt "PlayerView"
+msgid "Next: {}"
+msgstr "Next: {}"
+
+msgctxt "AppWindow"
+msgid "Turn on the programme guide?"
+msgstr "Turn on the programme guide?"
+
+msgctxt "AppWindow"
+msgid "“{}” comes with a programme guide. If you turn it on, it is downloaded now and once a day."
+msgstr "“{}” comes with a programme guide. If you turn it on, it is downloaded now and once a day."
+
+msgctxt "AppWindow"
+msgid "Turn on guide"
+msgstr "Turn on guide"
+
+msgctxt "AppWindow"
+msgid "Not now"
+msgstr "Not now"
+
+msgctxt "SettingsView"
+msgid "Guide of the playlist"
+msgstr "Guide of the playlist"
+
+msgctxt "ChannelGuideView"
+msgid "Monday"
+msgstr "Monday"
+
+msgctxt "ChannelGuideView"
+msgid "Tuesday"
+msgstr "Tuesday"
+
+msgctxt "ChannelGuideView"
+msgid "Wednesday"
+msgstr "Wednesday"
+
+msgctxt "ChannelGuideView"
+msgid "Thursday"
+msgstr "Thursday"
+
+msgctxt "ChannelGuideView"
+msgid "Friday"
+msgstr "Friday"
+
+msgctxt "ChannelGuideView"
+msgid "Saturday"
+msgstr "Saturday"
+
+msgctxt "ChannelGuideView"
+msgid "Sunday"
+msgstr "Sunday"
+
+msgctxt "ChannelGuideView"
+msgid "Yesterday"
+msgstr "Yesterday"
+
+msgctxt "ChannelGuideView"
+msgid "Today"
+msgstr "Today"
+
+msgctxt "ChannelGuideView"
+msgid "Tomorrow"
+msgstr "Tomorrow"
+
+msgctxt "ChannelGuideView"
+msgid "Back"
+msgstr "Back"
+
+msgctxt "ChannelGuideView"
+msgid "Now"
+msgstr "Now"
+
+msgctxt "ChannelGuideView"
+msgid "No information"
+msgstr "No information"
+
+msgctxt "ChannelGuideView"
+msgid "On now"
+msgstr "On now"
+
+msgctxt "ChannelGuideView"
+msgid "{} min"
+msgstr "{} min"
+
+msgctxt "ChannelGuideView"
+msgid "Season {}"
+msgstr "Season {}"
+
+msgctxt "ChannelGuideView"
+msgid "Episode {}"
+msgstr "Episode {}"
+
+msgctxt "ChannelGuideView"
+msgid "Close"
+msgstr "Close"
+
+msgctxt "PanelRow"
+msgid "Programme list"
+msgstr "Programme list"
+
+msgctxt "ContextMenu"
+msgid "Programme list"
+msgstr "Programme list"
+
+msgctxt "ProgrammeCard"
+msgid "{} min"
+msgstr "{} min"
+
+msgctxt "ProgrammeCard"
+msgid "Season {}"
+msgstr "Season {}"
+
+msgctxt "ProgrammeCard"
+msgid "Episode {}"
+msgstr "Episode {}"
+
+msgctxt "ProgrammeCard"
+msgid "Close"
+msgstr "Close"
+
+msgctxt "DayNames"
+msgid "Monday"
+msgstr "Monday"
+
+msgctxt "DayNames"
+msgid "Tuesday"
+msgstr "Tuesday"
+
+msgctxt "DayNames"
+msgid "Wednesday"
+msgstr "Wednesday"
+
+msgctxt "DayNames"
+msgid "Thursday"
+msgstr "Thursday"
+
+msgctxt "DayNames"
+msgid "Friday"
+msgstr "Friday"
+
+msgctxt "DayNames"
+msgid "Saturday"
+msgstr "Saturday"
+
+msgctxt "DayNames"
+msgid "Sunday"
+msgstr "Sunday"
+
+msgctxt "DayNames"
+msgid "Yesterday"
+msgstr "Yesterday"
+
+msgctxt "DayNames"
+msgid "Today"
+msgstr "Today"
+
+msgctxt "DayNames"
+msgid "Tomorrow"
+msgstr "Tomorrow"
+
+msgctxt "GuideGridView"
+msgid "Favorites"
+msgstr "Favorites"
+
+msgctxt "GuideGridView"
+msgid "Recently watched"
+msgstr "Recently watched"
+
+msgctxt "GuideGridView"
+msgid "Ungrouped"
+msgstr "Ungrouped"
+
+msgctxt "GuideGridView"
+msgid "Back"
+msgstr "Back"
+
+msgctxt "GuideGridView"
+msgid "Now"
+msgstr "Now"
+
+msgctxt "GuideGridView"
+msgid "No information"
+msgstr "No information"
+
+msgctxt "ProgrammeCell"
+msgid "No information"
+msgstr "No information"
+
+msgctxt "TopBar"
+msgid "Guide"
+msgstr "Guide"
+
+msgctxt "PanelRow"
+msgid "Guide"
+msgstr "Guide"
+
+msgctxt ""
+msgid "Monday"
+msgstr "Monday"
+
+msgctxt ""
+msgid "Tuesday"
+msgstr "Tuesday"
+
+msgctxt ""
+msgid "Wednesday"
+msgstr "Wednesday"
+
+msgctxt ""
+msgid "Thursday"
+msgstr "Thursday"
+
+msgctxt ""
+msgid "Friday"
+msgstr "Friday"
+
+msgctxt ""
+msgid "Saturday"
+msgstr "Saturday"
+
+msgctxt ""
+msgid "Sunday"
+msgstr "Sunday"
+
+msgctxt ""
+msgid "Yesterday"
+msgstr "Yesterday"
+
+msgctxt ""
+msgid "Today"
+msgstr "Today"
+
+msgctxt ""
+msgid "Tomorrow"
+msgstr "Tomorrow"
+
+msgctxt "BackupView"
+msgid "The password needs at least 8 characters."
+msgstr "The password needs at least 8 characters."
+
+msgctxt "BackupView"
+msgid "The two passwords are not the same."
+msgstr "The two passwords are not the same."
+
+msgctxt "BackupView"
+msgid "That file is not a TolochaIPTV backup."
+msgstr "That file is not a TolochaIPTV backup."
+
+msgctxt "BackupView"
+msgid "That backup was made by a newer version. Update the application to read it."
+msgstr "That backup was made by a newer version. Update the application to read it."
+
+msgctxt "BackupView"
+msgid "The password is wrong or the file is damaged."
+msgstr "The password is wrong or the file is damaged."
+
+msgctxt "BackupView"
+msgid "There is too much to fit in a backup."
+msgstr "There is too much to fit in a backup."
+
+msgctxt "BackupView"
+msgid "This device has no way to choose files."
+msgstr "This device has no way to choose files."
+
+msgctxt "BackupView"
+msgid "It could not be done. Nothing was changed."
+msgstr "It could not be done. Nothing was changed."
+
+msgctxt "BackupView"
+msgid "The backup was saved."
+msgstr "The backup was saved."
+
+msgctxt "BackupView"
+msgid "The backup was imported."
+msgstr "The backup was imported."
+
+msgctxt "BackupView"
+msgid "Backup"
+msgstr "Backup"
+
+msgctxt "BackupView"
+msgid "Saved without their channel file, which is too large: {}"
+msgstr "Saved without their channel file, which is too large: {}"
+
+msgctxt "BackupView"
+msgid "Working…"
+msgstr "Working…"
+
+msgctxt "BackupView"
+msgid "Save your lists, favorites and settings to a file protected with a password, or bring them from one."
+msgstr "Save your lists, favorites and settings to a file protected with a password, or bring them from one."
+
+msgctxt "BackupView"
+msgid "Export…"
+msgstr "Export…"
+
+msgctxt "BackupView"
+msgid "Import…"
+msgstr "Import…"
+
+msgctxt "BackupView"
+msgid "Back"
+msgstr "Back"
+
+msgctxt "BackupView"
+msgid "Keep the password: without it the backup cannot be recovered."
+msgstr "Keep the password: without it the backup cannot be recovered."
+
+msgctxt "BackupView"
+msgid "Password"
+msgstr "Password"
+
+msgctxt "BackupView"
+msgid "Repeat the password"
+msgstr "Repeat the password"
+
+msgctxt "BackupView"
+msgid "Hide password"
+msgstr "Hide password"
+
+msgctxt "BackupView"
+msgid "Show password"
+msgstr "Show password"
+
+msgctxt "BackupView"
+msgid "Save…"
+msgstr "Save…"
+
+msgctxt "BackupView"
+msgid "Open"
+msgstr "Open"
+
+msgctxt "BackupView"
+msgid "Cancel"
+msgstr "Cancel"
+
+msgctxt "BackupView"
+msgid "Made on {} by «{}», with these lists:"
+msgstr "Made on {} by «{}», with these lists:"
+
+msgctxt "BackupView"
+msgid "Without their channel file: {}"
+msgstr "Without their channel file: {}"
+
+msgctxt "BackupView"
+msgid "«Combine» keeps what you have and adds what the copy has. Replacing is not possible while sharing."
+msgstr "«Combine» keeps what you have and adds what the copy has. Replacing is not possible while sharing."
+
+msgctxt "BackupView"
+msgid "«Combine» keeps what you have and adds what the copy has. «Replace» removes what you have and leaves the copy."
+msgstr "«Combine» keeps what you have and adds what the copy has. «Replace» removes what you have and leaves the copy."
+
+msgctxt "BackupView"
+msgid "Combine"
+msgstr "Combine"
+
+msgctxt "BackupView"
+msgid "Replace…"
+msgstr "Replace…"
+
+msgctxt "BackupView"
+msgid "Replace everything on this device with the backup? Its lists, favorites, history and settings will be lost."
+msgstr "Replace everything on this device with the backup? Its lists, favorites, history and settings will be lost."
+
+msgctxt "BackupView"
+msgid "Replace"
+msgstr "Replace"
+
+msgctxt "SettingsView"
+msgid "Backup"
+msgstr "Backup"
+
+msgctxt "SettingsView"
+msgid "Export or import…"
+msgstr "Export or import…"
+
+msgctxt "WelcomeView"
+msgid "Import a backup…"
+msgstr "Import a backup…"
+
+msgctxt "CodeInput"
+msgid "Join"
+msgstr "Join"
+
+msgctxt "SharingView"
+msgid "A device has another version of TolochaIPTV. Update all of them to share."
+msgstr "A device has another version of TolochaIPTV. Update all of them to share."
+
+msgctxt "SharingView"
+msgid "This device was removed from the group. It keeps its data."
+msgstr "This device was removed from the group. It keeps its data."
+
+msgctxt "SharingView"
+msgid "The network could not be used. Another application may be using the port."
+msgstr "The network could not be used. Another application may be using the port."
+
+msgctxt "SharingView"
+msgid "The code is wrong or no longer valid."
+msgstr "The code is wrong or no longer valid."
+
+msgctxt "SharingView"
+msgid "The code is no longer valid. Show another one."
+msgstr "The code is no longer valid. Show another one."
+
+msgctxt "SharingView"
+msgid "It could not be done."
+msgstr "It could not be done."
+
+msgctxt "SharingView"
+msgid "Sharing"
+msgstr "Sharing"
+
+msgctxt "SharingView"
+msgid "Share your lists, favorites and what you watch between your devices, over your own network. Nothing goes to the Internet."
+msgstr "Share your lists, favorites and what you watch between your devices, over your own network. Nothing goes to the Internet."
+
+msgctxt "SharingView"
+msgid "Show a code"
+msgstr "Show a code"
+
+msgctxt "SharingView"
+msgid "Enter a code"
+msgstr "Enter a code"
+
+msgctxt "SharingView"
+msgid "Back"
+msgstr "Back"
+
+msgctxt "SharingView"
+msgid "The devices you join will have your lists, including their addresses with user names and passwords, your favorites and what you have watched. They travel encrypted, only between your devices."
+msgstr "The devices you join will have your lists, including their addresses with user names and passwords, your favorites and what you have watched. They travel encrypted, only between your devices."
+
+msgctxt "SharingView"
+msgid "On the other device, open Settings, Sharing, “Enter a code”, and choose “{}”."
+msgstr "On the other device, open Settings, Sharing, “Enter a code”, and choose “{}”."
+
+msgctxt "SharingView"
+msgid "It works once, for 10 minutes."
+msgstr "It works once, for 10 minutes."
+
+msgctxt "SharingView"
+msgid "Looking for a device that shows a code. Both have to be on the same network."
+msgstr "Looking for a device that shows a code. Both have to be on the same network."
+
+msgctxt "SharingView"
+msgid "Choose the device that shows the code."
+msgstr "Choose the device that shows the code."
+
+msgctxt "SharingView"
+msgid "Joining…"
+msgstr "Joining…"
+
+msgctxt "SharingView"
+msgid "No other device yet."
+msgstr "No other device yet."
+
+msgctxt "SharingView"
+msgid "Some changes have not reached every device yet."
+msgstr "Some changes have not reached every device yet."
+
+msgctxt "SharingView"
+msgid "Everything is up to date."
+msgstr "Everything is up to date."
+
+msgctxt "SharingView"
+msgid "Connected"
+msgstr "Connected"
+
+msgctxt "SharingView"
+msgid "No contact yet"
+msgstr "No contact yet"
+
+msgctxt "SharingView"
+msgid "Last contact: {}"
+msgstr "Last contact: {}"
+
+msgctxt "SharingView"
+msgid "Remove"
+msgstr "Remove"
+
+msgctxt "SharingView"
+msgid "Add a device"
+msgstr "Add a device"
+
+msgctxt "SharingView"
+msgid "Sync now"
+msgstr "Sync now"
+
+msgctxt "SharingView"
+msgid "Change name"
+msgstr "Change name"
+
+msgctxt "SharingView"
+msgid "Stop sharing"
+msgstr "Stop sharing"
+
+msgctxt "SharingView"
+msgid "Name of this device"
+msgstr "Name of this device"
+
+msgctxt "SharingView"
+msgid "Remove “{}” from the group? It keeps the data it already has."
+msgstr "Remove “{}” from the group? It keeps the data it already has."
+
+msgctxt "SharingView"
+msgid "Stop sharing on this device? It keeps its data, and will no longer get the changes of the others."
+msgstr "Stop sharing on this device? It keeps its data, and will no longer get the changes of the others."
+
+msgctxt "SharingView"
+msgid "Save"
+msgstr "Save"
+
+msgctxt "SharingView"
+msgid "Cancel"
+msgstr "Cancel"
+
+msgctxt "SharingView"
+msgid "Share"
+msgstr "Share"
+
+msgctxt "AppWindow"
+msgid "This affects all your devices."
+msgstr "This affects all your devices."
+
+msgctxt "PlaylistCard"
+msgid "Copy from {}"
+msgstr "Copy from {}"
+
+msgctxt "PlaylistFormView"
+msgid "Copy from {}. If you choose another file, this device becomes the one the others copy it from."
+msgstr "Copy from {}. If you choose another file, this device becomes the one the others copy it from."
+
+msgctxt "SettingsView"
+msgid "Sharing"
+msgstr "Sharing"
+
+msgctxt "SettingsView"
+msgid "Your devices…"
+msgstr "Your devices…"
+
+msgctxt "WelcomeView"
+msgid "Join my devices…"
+msgstr "Join my devices…"

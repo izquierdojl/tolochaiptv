@@ -9,6 +9,8 @@ export enum FormErrorKind {
     missing-url,
     invalid-url,
     missing-file,
+    missing-guide-url,
+    invalid-guide-url,
     name-too-long,
     duplicate-name,
     unreachable,
@@ -26,7 +28,9 @@ export enum FormErrorKind {
 }
 
 // Focus targets, top to bottom.
-export enum FormField { kind, source, name, user-agent, referrer, save, cancel }
+export enum FormField { kind, source, name, user-agent, referrer, guide, guide-url, save, cancel }
+
+export enum GuideChoiceKind { declared, custom, off }
 
 export global FormBridge {
     // Editing an existing playlist (FR-006) rather than adding one.
@@ -36,7 +40,11 @@ export global FormBridge {
     in-out property <string> name;
     in-out property <string> user-agent;
     in-out property <string> referrer;
+    in property <GuideChoiceKind> guide;
+    in-out property <string> guide-url;
     in property <string> picked-name;
+    // Editing a list received from another device: its name.
+    in property <string> copy-of;
     in property <string> name-placeholder;
     in property <FormField> focused: FormField.kind;
     in property <bool> loading;
@@ -50,6 +58,8 @@ export global FormBridge {
     callback name-edited(text: string);
     callback user-agent-edited(text: string);
     callback referrer-edited(text: string);
+    callback guide-url-edited(text: string);
+    callback set-guide(guide: GuideChoiceKind);
     callback set-file-mode(file: bool);
     callback field-clicked(field: FormField);
     callback pick-file();
@@ -92,6 +102,8 @@ export component PlaylistFormView inherits Rectangle {
             root.reveal(kind-row.y, kind-row.height);
         } else if root.focused == FormField.source && FormBridge.file-mode {
             root.reveal(source-slot.y, source-slot.height);
+        } else if root.focused == FormField.guide {
+            root.reveal(guide-row.y, guide-row.height);
         } else if root.focused == FormField.save || root.focused == FormField.cancel {
             root.reveal(actions.y, actions.height);
         }
@@ -106,6 +118,8 @@ export component PlaylistFormView inherits Rectangle {
             ua-field.grab-focus();
         } else if root.focused == FormField.referrer {
             referrer-field.grab-focus();
+        } else if root.focused == FormField.guide-url && FormBridge.guide == GuideChoiceKind.custom {
+            guide-url-field.grab-focus();
         } else {
             FormBridge.release-focus();
         }
@@ -120,6 +134,8 @@ export component PlaylistFormView inherits Rectangle {
         if kind == FormErrorKind.missing-url { return @tr("Enter the address of the playlist."); }
         if kind == FormErrorKind.invalid-url { return @tr("The address must start with http:// or https://."); }
         if kind == FormErrorKind.missing-file { return @tr("Choose a playlist file."); }
+        if kind == FormErrorKind.missing-guide-url { return @tr("Enter the address of the guide."); }
+        if kind == FormErrorKind.invalid-guide-url { return @tr("The address of the guide must start with http:// or https://."); }
         if kind == FormErrorKind.name-too-long { return @tr("The name can have at most 80 characters."); }
         if kind == FormErrorKind.duplicate-name { return @tr("There is already a playlist with that name."); }
         if kind == FormErrorKind.unreachable { return @tr("The playlist could not be reached. Check the address and your connection."); }
@@ -223,6 +239,13 @@ export component PlaylistFormView inherits Rectangle {
                 }
             }
 
+            if FormBridge.copy-of != "": Text {
+                text: @tr("Copy from {}. If you choose another file, this device becomes the one the others copy it from.", FormBridge.copy-of);
+                color: Theme.muted;
+                font-size: Theme.font-secondary;
+                wrap: word-wrap;
+            }
+
             name-field := TextField {
                 label: @tr("Name (optional)");
                 placeholder: FormBridge.name-placeholder;
@@ -244,6 +267,53 @@ export component PlaylistFormView inherits Rectangle {
                 enabled: !FormBridge.loading;
                 edited(text) => { FormBridge.referrer-edited(text); }
                 focused => { FormBridge.field-clicked(FormField.referrer); }
+            }
+
+            guide-row := VerticalLayout {
+                spacing: Theme.spacing-unit;
+                Text {
+                    text: @tr("Programme guide");
+                    color: Theme.muted;
+                    font-size: Theme.font-secondary;
+                }
+                HorizontalLayout {
+                    spacing: Theme.spacing;
+                    alignment: start;
+                    FocusButton {
+                        text: @tr("Use the playlist's guide");
+                        primary: FormBridge.guide == GuideChoiceKind.declared;
+                        focused: root.focused == FormField.guide && FormBridge.guide == GuideChoiceKind.declared;
+                        clicked => { FormBridge.set-guide(GuideChoiceKind.declared); }
+                    }
+                    FocusButton {
+                        text: @tr("Another address");
+                        primary: FormBridge.guide == GuideChoiceKind.custom;
+                        focused: root.focused == FormField.guide && FormBridge.guide == GuideChoiceKind.custom;
+                        clicked => { FormBridge.set-guide(GuideChoiceKind.custom); }
+                    }
+                    FocusButton {
+                        text: @tr("No guide");
+                        primary: FormBridge.guide == GuideChoiceKind.off;
+                        focused: root.focused == FormField.guide && FormBridge.guide == GuideChoiceKind.off;
+                        clicked => { FormBridge.set-guide(GuideChoiceKind.off); }
+                    }
+                }
+            }
+            // Kept in the tree so that it can take the focus; no room unless it is used.
+            guide-url-slot := Rectangle {
+                height: FormBridge.guide == GuideChoiceKind.custom ? guide-url-field.preferred-height : 0px;
+                clip: true;
+                guide-url-field := TextField {
+                    y: 0;
+                    width: parent.width;
+                    visible: FormBridge.guide == GuideChoiceKind.custom;
+                    label: @tr("Guide address");
+                    placeholder: "https://…/guia.xml.gz";
+                    text <=> FormBridge.guide-url;
+                    enabled: !FormBridge.loading && FormBridge.guide == GuideChoiceKind.custom;
+                    edited(text) => { FormBridge.guide-url-edited(text); }
+                    focused => { FormBridge.field-clicked(FormField.guide-url); }
+                }
             }
 
             if FormBridge.error != FormErrorKind.none: Text {

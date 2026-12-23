@@ -31,6 +31,11 @@ const REMOTE: &[K] = &[
 const BROWSE: &str = include_str!("../ui/views/browse.slint");
 const SEARCH: &str = include_str!("../ui/views/search.slint");
 const PLAYLISTS: &str = include_str!("../ui/views/playlists.slint");
+const SHARING: &str = include_str!("../ui/views/sharing.slint");
+const BACKUP: &str = include_str!("../ui/views/backup.slint");
+const ABOUT: &str = include_str!("../ui/views/about.slint");
+const GRID: &str = include_str!("../ui/views/guide_grid.slint");
+const GUIDE: &str = include_str!("../ui/views/channel_guide.slint");
 const SETTINGS: &str = include_str!("../ui/views/settings.slint");
 const FORM: &str = include_str!("../ui/views/playlist_form.slint");
 const WELCOME: &str = include_str!("../ui/views/welcome.slint");
@@ -335,10 +340,16 @@ fn side_list_and_track_menu() {
 /// The D-pad reaches each button of both panel rows and pressing it does its action.
 #[test]
 fn every_panel_button_is_reachable_with_a_dpad() {
-    let rows = Player::new(vec![1], 1).panel_rows();
+    // With a guide, so that its button is there too.
+    let mut with_guide = Player::new(vec![1], 1);
+    with_guide.set_schedule_button(true);
+    with_guide.set_guide_button(true);
+    let rows = with_guide.panel_rows();
     for (row, buttons) in rows.iter().enumerate() {
         for (column, button) in buttons.iter().enumerate() {
             let mut p = Player::new(vec![1, 2, 3], 2);
+            p.set_schedule_button(true);
+            p.set_guide_button(true);
             // OK opens the panel; then up or down to the row, and left and right along it.
             p.apply(map_key(key(K::Enter), p.input_context()).unwrap());
             if row == 1 {
@@ -368,6 +379,8 @@ fn every_panel_button_is_reachable_with_a_dpad() {
                     assert_eq!(p.input_context(), C::TrackMenu);
                 }
                 PanelButton::Fullscreen => assert_eq!(effect, PlayerEffect::ToggleFullscreen),
+                PanelButton::Schedule => assert_eq!(effect, PlayerEffect::OpenSchedule(2)),
+                PanelButton::Guide => assert_eq!(effect, PlayerEffect::OpenGrid),
                 // Only on videos.
                 PanelButton::Restart => assert_eq!(effect, PlayerEffect::SeekTo(0)),
             }
@@ -527,4 +540,144 @@ fn from_the_start_and_the_marks() {
         );
     }
     assert!(CONTEXT_MENU.contains("MenuBridge.chosen(i)"));
+}
+
+#[test]
+fn settings_rows_are_marked_by_name() {
+    for row in [
+        "language",
+        "startup",
+        "update-check",
+        "guide",
+        "sharing",
+        "backup",
+        "about",
+        "group",
+    ] {
+        let name = format!("SettingsFocusKind.{row}");
+        assert!(SETTINGS.contains(&name), "{name}");
+    }
+}
+
+/// Specification 005: the "About" page.
+#[test]
+fn about_page() {
+    check(
+        "about",
+        &[
+            move_focus(C::Browse),
+            activate(C::Browse, ABOUT, "AboutBridge.button-clicked("),
+            back(C::Browse, ABOUT, "AboutBridge.close()"),
+        ],
+    );
+}
+
+/// Specification 005, block D: the "Backup" page and the way to it from the first screen.
+#[test]
+fn backup_page() {
+    check(
+        "backup",
+        &[
+            move_focus(C::Browse),
+            activate(C::Browse, BACKUP, "BackupBridge.clicked("),
+            back(
+                C::Browse,
+                BACKUP,
+                "BackupBridge.clicked(BackupFocusKind.cancel)",
+            ),
+        ],
+    );
+    check(
+        "import on a new device",
+        &[
+            move_focus(C::Browse),
+            activate(C::Browse, WELCOME, "WelcomeBridge.import-backup()"),
+        ],
+    );
+    assert!(SETTINGS.contains("SettingsBridge.open-backup()"));
+    // Every button of the page has the focus ring and a way to be clicked.
+    for button in [
+        "export", "import", "back", "show", "accept", "cancel", "combine", "replace",
+    ] {
+        let focus = format!("root.focused == BackupFocusKind.{button}");
+        let click = format!("BackupBridge.clicked(BackupFocusKind.{button})");
+        assert!(BACKUP.contains(&focus), "{focus}");
+        assert!(BACKUP.contains(&click), "{click}");
+    }
+}
+
+/// Specification 005, block B: the "Sharing" page.
+#[test]
+fn sharing_page() {
+    check(
+        "sharing",
+        &[
+            move_focus(C::Browse),
+            activate(C::Browse, SHARING, "SharingBridge.clicked("),
+            back(
+                C::Browse,
+                SHARING,
+                "SharingBridge.clicked(SharingFocusKind.cancel, 0)",
+            ),
+        ],
+    );
+    assert!(SETTINGS.contains("SettingsBridge.open-sharing()"));
+    for button in [
+        "show", "enter", "back", "accept", "cancel", "found", "remove", "add", "sync-now",
+        "rename", "leave", "save",
+    ] {
+        let focus = format!("root.focused == SharingFocusKind.{button}");
+        let click = format!("SharingBridge.clicked(SharingFocusKind.{button},");
+        assert!(SHARING.contains(&focus), "{focus}");
+        assert!(SHARING.contains(&click), "{click}");
+    }
+    assert!(SHARING.contains("SharingBridge.clicked(SharingFocusKind.key, key)"));
+}
+
+/// Specification 005, US2: the programmes of a channel and the data of one.
+#[test]
+fn channel_guide() {
+    check(
+        "channel guide",
+        &[
+            move_focus(C::Guide),
+            activate(C::Guide, GUIDE, "GuideBridge.row-clicked(i)"),
+            back(C::Guide, GUIDE, "GuideBridge.close()"),
+            way(
+                A::Now,
+                C::Guide,
+                key(K::Home),
+                // The button "Now" is one of the focused ways: left and right change the day.
+                Pad::Control(GUIDE, "GuideBridge.now()"),
+                &[(GUIDE, "GuideBridge.now()")],
+            ),
+        ],
+    );
+}
+
+/// Specification 005, US3: the grid of a folder.
+#[test]
+fn programme_grid() {
+    check(
+        "grid",
+        &[
+            move_focus(C::Guide),
+            activate(C::Guide, GRID, "GridBridge.cell-clicked(r, c)"),
+            back(C::Guide, GRID, "GridBridge.close()"),
+            way(
+                A::ContextMenu,
+                C::Guide,
+                key(K::Menu),
+                Pad::Hold,
+                &[(GRID, "GridBridge.cell-data(r, c)")],
+            ),
+            way(
+                A::Now,
+                C::Guide,
+                key(K::Home),
+                Pad::Control(GRID, "GridBridge.now()"),
+                &[(GRID, "GridBridge.now()")],
+            ),
+        ],
+    );
 }

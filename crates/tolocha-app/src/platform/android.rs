@@ -1,7 +1,7 @@
 //! Android. The app keeps everything in its private storage; credentials go to the Android
 //! Keystore (research.md R-21).
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
 use jni::objects::{JObject, JString};
@@ -10,8 +10,11 @@ use keyring_core::CredentialStore;
 use slint::android::AndroidApp;
 use slint::android::android_activity::WindowManagerFlags;
 use slint::platform::WindowEvent;
+use tolocha_core::ports::BackupSink;
+use tolocha_core::ports::{InstallOutcome, InstallSupport, Links, UpdateInstaller};
+use tolocha_core::release::Apk;
 use tolocha_ui::controllers::player::ScreenMode;
-use tolocha_ui::file_picker::{FilePicker, PickedFile};
+use tolocha_ui::file_picker::{FilePicker, NoPicker, PickedBackup, PickedFile};
 
 use super::Dirs;
 pub use super::system::proc::{processor_times, system_memory};
@@ -44,6 +47,28 @@ pub extern "system" fn Java_io_github_izquierdojl_tolochaiptv_TolochaActivity_on
     _activity: *mut std::ffi::c_void,
 ) {
     if let Some(sink) = BACKGROUND_SINK.get() {
+        sink();
+    }
+}
+
+/// What to do when the app is on screen again.
+static FOREGROUND_SINK: OnceLock<Box<dyn Fn() + Send + Sync>> = OnceLock::new();
+
+/// Sets what runs when `TolochaActivity` is resumed.
+pub fn set_foreground_sink(sink: impl Fn() + Send + Sync + 'static) {
+    let _ = FOREGROUND_SINK.set(Box::new(sink));
+}
+
+/// `TolochaActivity.onResume`, on the UI thread of Java.
+#[allow(unsafe_code)]
+// SAFETY: JNI looks this symbol up by name; the two pointers that every native method gets
+// are not used.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_io_github_izquierdojl_tolochaiptv_TolochaActivity_onForeground(
+    _env: *mut std::ffi::c_void,
+    _activity: *mut std::ffi::c_void,
+) {
+    if let Some(sink) = FOREGROUND_SINK.get() {
         sink();
     }
 }
@@ -141,6 +166,255 @@ impl FilePicker for AndroidFilePicker {
             }
         }
     }
+
+    fn pick_backup(&self) -> Result<Option<PickedBackup>, NoPicker> {
+        let path = document(call_text(jni_str!("pickBackup"), None))?;
+        Ok(path.map(|path| PickedBackup {
+            path: path.into(),
+            temporary: true,
+        }))
+    }
+
+    fn save_backup(&self, name: &str) -> Result<Option<Box<dyn BackupSink>>, NoPicker> {
+        let address = document(call_text(jni_str!("createBackup"), Some(name)))?;
+        let Some(address) = address else {
+            return Ok(None);
+        };
+        let Some(cache) = answer("cachePath", call_text(jni_str!("cachePath"), None)) else {
+            return Ok(None);
+        };
+        Ok(Some(Box::new(DocumentSink {
+            address,
+            temporary: std::path::Path::new(&cache).join("export.tolocha"),
+            file: None,
+            saved: false,
+        })))
+    }
+}
+
+/// A call of `TolochaActivity` that answers a text or nothing. Blocks: off the UI thread.
+fn call_text(
+    method: &'static jni::strings::JNIStr,
+    argument: Option<&str>,
+) -> jni::errors::Result<Option<String>> {
+    Ok(with_activity(|env, activity| {
+        let answer = match argument {
+            Some(argument) => {
+                let argument = env.new_string(argument)?;
+                env.call_method(
+                    activity,
+                    method,
+                    jni_sig!((JString) -> JString),
+                    &[(&argument).into()],
+                )?
+            }
+            None => env.call_method(activity, method, jni_sig!(() -> JString), &[])?,
+        }
+        .l()?;
+        if answer.is_null() {
+            return Ok(None);
+        }
+        Ok(Some(env.cast_local::<JString>(answer)?.try_to_string(env)?))
+    })?
+    .flatten())
+}
+
+/// The answer of a document picker, "!" meaning there is none.
+fn document(answer: jni::errors::Result<Option<String>>) -> Result<Option<String>, NoPicker> {
+    match answer {
+        Ok(Some(text)) if text == "!" => Err(NoPicker),
+        Ok(answer) => Ok(answer),
+        Err(err) => {
+            log::warn!("the document picker failed: {err}");
+            Ok(None)
+        }
+    }
+}
+
+/// A backup written to the private cache, already encrypted, and then copied to the document.
+struct DocumentSink {
+    address: String,
+    temporary: std::path::PathBuf,
+    file: Option<std::fs::File>,
+    saved: bool,
+}
+
+impl std::io::Write for DocumentSink {
+    fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
+        if self.file.is_none() {
+            self.file = Some(std::fs::File::create(&self.temporary)?);
+        }
+        match self.file.as_mut() {
+            Some(file) => file.write(data),
+            None => Err(std::io::Error::other("closed")),
+        }
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+impl BackupSink for DocumentSink {
+    fn commit(mut self: Box<Self>) -> std::io::Result<()> {
+        self.file = None;
+        let path = self.temporary.to_string_lossy().into_owned();
+        let saved = with_activity(|env, activity| {
+            let address = env.new_string(&self.address)?;
+            let path = env.new_string(&path)?;
+            env.call_method(
+                activity,
+                jni_str!("saveBackup"),
+                jni_sig!((JString, JString) -> bool),
+                &[(&address).into(), (&path).into()],
+            )?
+            .z()
+        });
+        self.saved = answer("saveBackup", saved).unwrap_or(false);
+        if self.saved {
+            Ok(())
+        } else {
+            Err(std::io::Error::other("the document could not be written"))
+        }
+    }
+}
+
+impl Drop for DocumentSink {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.temporary);
+        if !self.saved {
+            let deleted = with_activity(|env, activity| {
+                let address = env.new_string(&self.address)?;
+                env.call_method(
+                    activity,
+                    jni_str!("deleteDocument"),
+                    jni_sig!((JString) -> ()),
+                    &[(&address).into()],
+                )?
+                .v()
+            });
+            answer("deleteDocument", deleted);
+        }
+    }
+}
+
+/// Takes or releases the lock that lets announcements of other devices in.
+pub fn set_multicast(on: bool) {
+    let done = with_activity(|env, activity| {
+        env.call_method(
+            activity,
+            jni_str!("setMulticast"),
+            jni_sig!((bool) -> ()),
+            &[on.into()],
+        )?
+        .v()
+    });
+    answer("setMulticast", done);
+}
+
+/// The system installer, through `TolochaActivity` (specification 005, research.md R-54).
+#[derive(Debug, Clone, Copy, Default)]
+pub struct AndroidInstaller;
+
+impl UpdateInstaller for AndroidInstaller {
+    fn support(&self) -> InstallSupport {
+        InstallSupport::Install
+    }
+
+    fn can_install(&self) -> bool {
+        answer(
+            "canInstall",
+            with_activity(|env, activity| {
+                env.call_method(activity, jni_str!("canInstall"), jni_sig!(() -> bool), &[])?
+                    .z()
+            }),
+        )
+        .unwrap_or(false)
+    }
+
+    fn open_permission(&self) {
+        answer(
+            "openInstallSettings",
+            with_activity(|env, activity| {
+                env.call_method(
+                    activity,
+                    jni_str!("openInstallSettings"),
+                    jni_sig!(() -> ()),
+                    &[],
+                )?
+                .v()
+            }),
+        );
+    }
+
+    fn free_space(&self, _: &Path) -> Option<u64> {
+        let free = answer(
+            "freeSpace",
+            with_activity(|env, activity| {
+                env.call_method(activity, jni_str!("freeSpace"), jni_sig!(() -> jlong), &[])?
+                    .j()
+            }),
+        )?;
+        u64::try_from(free).ok()
+    }
+
+    fn install(&self, path: &Path, apk: &Apk) -> InstallOutcome {
+        let outcome = answer(
+            "installPackage",
+            with_activity(|env, activity| {
+                let path = env.new_string(path.to_string_lossy())?;
+                let hash = env.new_string(apk.sha256.as_deref().unwrap_or_default())?;
+                env.call_method(
+                    activity,
+                    jni_str!("installPackage"),
+                    jni_sig!((JString, jlong, JString) -> jint),
+                    &[
+                        jni::JValue::Object(&path),
+                        jni::JValue::Long(i64::try_from(apk.size).unwrap_or(0)),
+                        jni::JValue::Object(&hash),
+                    ],
+                )?
+                .i()
+            }),
+        );
+        match outcome {
+            Some(0) => InstallOutcome::Opened,
+            Some(1) => InstallOutcome::Invalid,
+            Some(2) => InstallOutcome::OtherSignature,
+            _ => InstallOutcome::Rejected,
+        }
+    }
+}
+
+/// Addresses open in the browser of the device, if it has one.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct AndroidLinks;
+
+impl Links for AndroidLinks {
+    fn open(&self, url: &str) -> bool {
+        answer(
+            "openLink",
+            with_activity(|env, activity| {
+                let url = env.new_string(url)?;
+                env.call_method(
+                    activity,
+                    jni_str!("openLink"),
+                    jni_sig!((JString) -> bool),
+                    &[jni::JValue::Object(&url)],
+                )?
+                .z()
+            }),
+        )
+        .unwrap_or(false)
+    }
+}
+
+/// The result of a call into the activity, logging its failure.
+fn answer<T>(what: &str, result: jni::errors::Result<Option<T>>) -> Option<T> {
+    result.unwrap_or_else(|err| {
+        log::warn!("{what} failed: {err}");
+        None
+    })
 }
 
 /// Runs `f` with the running `TolochaActivity` on the current thread (attached to the JVM if it

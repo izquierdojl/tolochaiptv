@@ -9,6 +9,9 @@ export component TopBar inherits Rectangle {
     callback search();
     callback playlists();
     callback settings();
+    // Only with a programme guide.
+    in property <bool> show-guide;
+    callback guide();
 
     height: Theme.row-height + 2 * Theme.spacing;
     background: Theme.surface-raised;
@@ -64,11 +67,19 @@ export component TopBar inherits Rectangle {
                     clicked => { root.playlists(); }
                 }
             }
+            if root.show-guide: VerticalLayout {
+                alignment: center;
+                FocusButton {
+                    text: @tr("Guide");
+                    focused: root.focused-item == 2;
+                    clicked => { root.guide(); }
+                }
+            }
             VerticalLayout {
                 alignment: center;
                 FocusButton {
                     text: @tr("Settings");
-                    focused: root.focused-item == 2;
+                    focused: root.focused-item == (root.show-guide ? 3 : 2);
                     clicked => { root.settings(); }
                 }
             }

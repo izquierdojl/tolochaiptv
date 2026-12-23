@@ -1,0 +1,83 @@
+// One programme in the grid (specification 005, US3). Width follows its length.
+import { Theme } from "../theme.slint";
+import { PointerBridge } from "pointer.slint";
+
+export struct GridCell {
+    // Where it starts and how wide it is, as parts of the width of the hours.
+    x: float,
+    width: float,
+    // Empty: no information.
+    title: string,
+    on-air: bool,
+    focused: bool,
+}
+
+export component ProgrammeCell inherits Rectangle {
+    in property <GridCell> cell;
+    callback clicked();
+    callback secondary-clicked();
+    // How far the pointer was dragged.
+    callback dragged(x: length, y: length);
+
+    property <bool> dragging;
+    property <bool> held;
+
+    border-radius: Theme.radius-control;
+    background: root.cell.focused ? Theme.focus-fill : (touch.has-hover || root.cell.on-air ? Theme.surface-soft : Theme.surface-raised);
+    border-width: root.cell.focused ? Theme.focus-ring-width : (root.cell.on-air ? 2px : 1px);
+    border-color: root.cell.focused ? Theme.focus-ring : (root.cell.on-air ? Theme.playing : Theme.line);
+    clip: true;
+    accessible-role: AccessibleRole.button;
+    accessible-label: label.text;
+    accessible-action-default => { root.clicked(); }
+
+    label := Text {
+        x: Theme.spacing;
+        width: max(0px, parent.width - 2 * Theme.spacing);
+        height: parent.height;
+        // What is on is said with a mark and weight, not only with a color (FR-017).
+        text: (root.cell.on-air ? "▶ " : "") + (root.cell.title == "" ? @tr("No information") : root.cell.title);
+        color: root.cell.title == "" ? Theme.muted : Theme.foreground;
+        font-size: Theme.font-secondary;
+        font-weight: root.cell.on-air ? Theme.weight-strong : Theme.weight-regular;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+
+    Timer {
+        interval: 600ms;
+        running: touch.pressed && !root.dragging && !root.held;
+        triggered => {
+            root.held = true;
+            root.secondary-clicked();
+        }
+    }
+
+    touch := TouchArea {
+        clicked => {
+            if !root.dragging && !root.held {
+                root.clicked();
+            }
+        }
+        moved => {
+            if self.pressed && (abs(self.mouse-x - self.pressed-x) > Theme.touch-min / 2 || abs(self.mouse-y - self.pressed-y) > Theme.touch-min / 2) {
+                root.dragging = true;
+            }
+        }
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.down {
+                root.held = false;
+            }
+            if event.kind == PointerEventKind.up && event.button == PointerEventButton.back {
+                PointerBridge.back();
+            }
+            if event.kind == PointerEventKind.down && event.button == PointerEventButton.right {
+                root.secondary-clicked();
+            }
+            if event.kind == PointerEventKind.up && root.dragging {
+                root.dragging = false;
+                root.dragged(self.mouse-x - self.pressed-x, self.mouse-y - self.pressed-y);
+            }
+        }
+    }
+}

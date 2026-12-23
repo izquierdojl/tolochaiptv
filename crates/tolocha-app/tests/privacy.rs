@@ -8,7 +8,7 @@ use std::path::Path;
 use std::sync::{Mutex, PoisonError};
 
 use common::{PLAYLIST, Run, temp_dir};
-use tolocha_core::library::NewPlaylist;
+use tolocha_core::library::{GuideChoice, NewPlaylist, PlaylistEdit};
 use tolocha_core::model::{PlaylistId, PlaylistSource};
 use tolocha_core::playback::{Headers, Session};
 use tolocha_core::ports::{CancelToken, FetchError, Store};
@@ -16,6 +16,7 @@ use tolocha_core::progress::{Progress, ProgressState};
 use tolocha_core::redact::SecretUrl;
 use tolocha_core::testing::FakeResponse;
 use tolocha_core::tracks::TrackChoice;
+use tolocha_store::guide::SqliteGuides;
 use tolocha_ui::controllers::playlist_form::PlaylistForm;
 
 const USER: &str = "us3rname";
@@ -234,9 +235,104 @@ fn credentials_appear_nowhere() {
 
     save_and_resume_videos(&run, added.id);
 
+    load_guides_with_credentials(&run, added.id);
+
+    export_and_import(&run, &dir);
+
     let log = LOG.lock().unwrap_or_else(PoisonError::into_inner);
     for line in log.iter() {
         assert_clean("log", line);
     }
     assert_files_clean(&dir);
+}
+
+/// Specification 005, FR-046: nothing about a copy names an address or the password, in the
+/// file, in what is shown, in the errors or in what is left on either device.
+fn export_and_import(run: &Run, dir: &Path) {
+    use tolocha_store::backup::{Backups, ImportMode};
+    use tolocha_store::changes::SqliteChanges;
+
+    let backups = |run: &Run, dir: &Path| {
+        let secrets = tolocha_store::secrets::open_secret_store(dir, None);
+        let store = run.store.as_ref().clone();
+        Backups::new(store.clone(), SqliteChanges::new(store, secrets))
+    };
+    let mut file = Vec::new();
+    let report = backups(run, dir)
+        .export(TOKEN, "PC", "0.0.0", &mut file)
+        .unwrap();
+    assert_clean("export report", &format!("{report:?}"));
+    assert_clean("copy", &String::from_utf8_lossy(&file));
+
+    let other = temp_dir();
+    let target = Run::open(&other, 2_000);
+    let importer = backups(&target, &other);
+    let wrong = importer
+        .open(&mut file.as_slice(), "not the password")
+        .map(|_| ())
+        .unwrap_err();
+    assert_clean("import error", &format!("{wrong} {wrong:?}"));
+    let opened = importer.open(&mut file.as_slice(), TOKEN).unwrap();
+    assert_clean("summary", &format!("{:?}", opened.summary()));
+    let changed = importer.apply(opened, ImportMode::Combine).unwrap();
+    assert_clean("changes", &format!("{changed:?}"));
+    let rows = target.store.playlists().unwrap();
+    assert!(!rows.is_empty());
+    assert_clean("imported rows", &format!("{rows:?}"));
+    assert_files_clean(&other);
+}
+
+/// Specification 005, FR-007: the address of a guide is as private as that of the list, when
+/// it loads and when it fails.
+fn load_guides_with_credentials(run: &Run, playlist: PlaylistId) {
+    let guides = SqliteGuides::new(run.store.dir());
+    let guide = url("guide.xml");
+    let missing = url("gone.xml");
+    run.fetcher.respond(
+        &guide,
+        FakeResponse::body(
+            "<tv><programme start=\"19700101000000\" stop=\"19700101010000\" channel=\"one\">\
+             <title>x</title></programme></tv>",
+        ),
+    );
+    run.fetcher
+        .respond(&missing, FakeResponse::Error(FetchError::HttpStatus(401)));
+    for address in [&guide, &missing] {
+        let row = run.store.playlists().unwrap().remove(0);
+        let edit = PlaylistEdit {
+            name: row.name.as_str().to_owned(),
+            source: None,
+            user_agent: None,
+            referrer: None,
+            refresh: row.refresh,
+            guide: Some(GuideChoice::Custom(SecretUrl::new(address.as_str()))),
+        };
+        run.library.edit(playlist, edit).unwrap();
+        let outcome = run
+            .library
+            .load_guide(playlist, &guides, "es", &CancelToken::new())
+            .unwrap();
+        assert!(outcome.is_some());
+        let rows = run.store.playlists().unwrap();
+        assert_clean("guide row", &format!("{rows:?} {outcome:?}"));
+        let form = PlaylistForm::edit(&rows[0], Vec::new());
+        assert_clean("guide field", form.guide_url());
+    }
+    for request in run.fetcher.requests() {
+        assert_clean("request", &format!("{request:?}"));
+    }
+}
+
+/// Specification 005, FR-038: the check for a new version says nothing about the user.
+#[test]
+fn the_version_check_carries_no_identification() {
+    use tolocha_core::release::{Version, check, releases_url};
+    use tolocha_core::testing::FakeFetcher;
+
+    let fetcher = FakeFetcher::new();
+    check(&fetcher, Version::current());
+    let request = &fetcher.requests()[0];
+    assert_eq!(request.url.expose(), releases_url());
+    assert!(!request.url.expose().contains('?'));
+    assert_eq!((&request.user_agent, &request.referrer), (&None, &None));
 }

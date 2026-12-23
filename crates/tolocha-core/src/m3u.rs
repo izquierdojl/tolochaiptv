@@ -69,6 +69,7 @@ pub struct M3uParser {
     out: ParsedEntries,
     seen_extinf: bool,
     seen_stream_inf: bool,
+    guide_url: Option<String>,
 }
 
 impl M3uParser {
@@ -104,6 +105,12 @@ impl M3uParser {
             chunk = &chunk[pos + 1..];
         }
         self.push(chunk);
+    }
+
+    /// The guide the header declares; read it before [`finish`](Self::finish), after the
+    /// first lines were fed.
+    pub fn guide_url(&self) -> Option<&str> {
+        self.guide_url.as_deref()
     }
 
     /// Parses the end of the input and returns the valid entries.
@@ -216,8 +223,10 @@ impl M3uParser {
             self.options.extgrp = non_empty(rest);
         } else if strip_prefix_ci(line, "#EXT-X-STREAM-INF").is_some() {
             self.seen_stream_inf = true;
+        } else if let Some(rest) = strip_prefix_ci(line, "#EXTM3U") {
+            self.guide_url = self.guide_url.take().or_else(|| declared_guide(rest));
         } else if line.starts_with('#') {
-            // Header, other directives and comments.
+            // Other directives and comments.
         } else if scheme(line).is_some() {
             self.complete_entry(line);
         } else if self.pending.is_some() {
@@ -262,6 +271,22 @@ impl M3uParser {
             self.out.entries.push(entry);
         }
     }
+}
+
+/// `x-tvg-url` or `url-tvg` of the header: the first address, only `http` and `https`
+/// (contracts/guide-xmltv.md).
+fn declared_guide(header: &str) -> Option<String> {
+    let lower = header.to_ascii_lowercase();
+    let value = ["x-tvg-url=", "url-tvg="].iter().find_map(|key| {
+        let at = lower.find(key)? + key.len();
+        let rest = &header[at..];
+        Some(match rest.strip_prefix('"') {
+            Some(quoted) => quoted.split('"').next().unwrap_or_default(),
+            None => rest.split_whitespace().next().unwrap_or_default(),
+        })
+    })?;
+    let first = value.split(',').next().unwrap_or_default().trim();
+    is_http(first).then(|| first.to_owned())
 }
 
 /// Parses a whole playlist held in memory.
