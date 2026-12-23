@@ -3,10 +3,12 @@
 //! The form never loses what the user typed: cancelling the file picker, a failed load or a
 //! cancelled load all go back to editing with every field intact.
 
-use tolocha_core::library::{AddError, ManageError, NewPlaylist, PlaylistEdit, propose_name};
+use tolocha_core::library::{
+    AddError, GuideChoice, ManageError, NewPlaylist, PlaylistEdit, propose_name,
+};
 use tolocha_core::model::{
-    CertificateProblem, LoadError, PlaylistId, PlaylistName, PlaylistNameError, PlaylistSource,
-    RefreshPolicy,
+    CertificateProblem, GuideMode, LoadError, PlaylistId, PlaylistName, PlaylistNameError,
+    PlaylistSource, RefreshPolicy,
 };
 use tolocha_core::ports::{StoredPlaylist, StoredSource};
 use tolocha_core::redact::SecretUrl;
@@ -22,6 +24,9 @@ pub enum Field {
     Name,
     UserAgent,
     Referrer,
+    /// The three choices of the guide, and its address when it is another one.
+    Guide,
+    GuideUrl,
     Cancel,
     Save,
 }
@@ -49,6 +54,15 @@ pub enum SourceKind {
     File,
 }
 
+/// Where the guide comes from (FR-001).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GuideKind {
+    /// The one the playlist declares.
+    Declared,
+    Custom,
+    Off,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FormState {
     Editing,
@@ -64,6 +78,8 @@ pub enum FormError {
     MissingUrl,
     InvalidUrl,
     MissingFile,
+    MissingGuideUrl,
+    InvalidGuideUrl,
     NameTooLong,
     DuplicateName,
     Unreachable,
@@ -116,6 +132,8 @@ pub struct PlaylistForm {
     name: String,
     user_agent: String,
     referrer: String,
+    guide: GuideKind,
+    guide_url: String,
     state: FormState,
     error: Option<FormError>,
     /// `PlaylistName::uniqueness_key` of the existing playlists.
@@ -134,6 +152,9 @@ struct Original {
     url: String,
     file: Option<PickedFile>,
     refresh: RefreshPolicy,
+    guide: GuideKind,
+    /// The text the guide address field started with, redacted.
+    guide_url: String,
 }
 
 impl PlaylistForm {
@@ -146,6 +167,8 @@ impl PlaylistForm {
             name: String::new(),
             user_agent: String::new(),
             referrer: String::new(),
+            guide: GuideKind::Declared,
+            guide_url: String::new(),
             state: FormState::Editing,
             error: None,
             taken: taken.into_iter().map(|n| n.to_lowercase()).collect(),
@@ -184,7 +207,21 @@ impl PlaylistForm {
         form.user_agent = row.user_agent.clone().unwrap_or_default();
         form.referrer = row.referrer.clone().unwrap_or_default();
         form.focused = Field::Name;
+        form.guide = match row.guide.mode {
+            GuideMode::Auto => GuideKind::Declared,
+            GuideMode::Custom => GuideKind::Custom,
+            // Not asked yet counts as none: nothing changes unless a choice is made.
+            GuideMode::Ask | GuideMode::Off => GuideKind::Off,
+        };
+        form.guide_url = row
+            .guide
+            .custom
+            .as_ref()
+            .map(|c| c.redacted.to_string())
+            .unwrap_or_default();
         form.editing = Some(Original {
+            guide: form.guide,
+            guide_url: form.guide_url.clone(),
             id: row.id,
             name: form.name.clone(),
             kind,
@@ -227,7 +264,18 @@ impl PlaylistForm {
         if self.taken.contains(&parsed.uniqueness_key()) {
             return Err(FormError::DuplicateName);
         }
+        let same_guide = self.guide == original.guide
+            && (self.guide != GuideKind::Custom || self.guide_url.trim() == original.guide_url);
+        let guide = if same_guide {
+            None
+        } else if self.guide == GuideKind::Custom && self.guide_url.trim() == original.guide_url {
+            // Back to the address given before, which the field only shows redacted.
+            Some(GuideChoice::KeepCustom)
+        } else {
+            Some(self.guide_choice()?)
+        };
         Ok(PlaylistEdit {
+            guide,
             name,
             source,
             user_agent: non_empty(&self.user_agent),
@@ -245,6 +293,44 @@ impl PlaylistForm {
                 FormError::Storage
             }
         });
+    }
+
+    pub fn guide(&self) -> GuideKind {
+        self.guide
+    }
+    pub fn guide_url(&self) -> &str {
+        &self.guide_url
+    }
+
+    pub fn set_guide(&mut self, guide: GuideKind) {
+        if !self.is_loading() {
+            self.guide = guide;
+            self.error = None;
+        }
+    }
+
+    pub fn set_guide_url(&mut self, url: &str) {
+        if !self.is_loading() {
+            url.clone_into(&mut self.guide_url);
+            self.error = None;
+        }
+    }
+
+    fn guide_choice(&self) -> Result<GuideChoice, FormError> {
+        Ok(match self.guide {
+            GuideKind::Declared => GuideChoice::Declared,
+            GuideKind::Off => GuideChoice::Off,
+            GuideKind::Custom => {
+                let url = self.guide_url.trim();
+                if url.is_empty() {
+                    return Err(FormError::MissingGuideUrl);
+                }
+                if !is_http_url(url) {
+                    return Err(FormError::InvalidGuideUrl);
+                }
+                GuideChoice::Custom(SecretUrl::new(url))
+            }
+        })
     }
 
     pub fn kind(&self) -> SourceKind {
@@ -289,8 +375,8 @@ impl PlaylistForm {
         !self.is_loading()
             && match self.focused {
                 Field::Source => self.kind == SourceKind::Url,
-                Field::Name | Field::UserAgent | Field::Referrer => true,
-                Field::Kind | Field::Cancel | Field::Save => false,
+                Field::Name | Field::UserAgent | Field::Referrer | Field::GuideUrl => true,
+                Field::Kind | Field::Guide | Field::Cancel | Field::Save => false,
             }
     }
 
@@ -310,7 +396,15 @@ impl PlaylistForm {
                 }
                 Field::Source if self.kind == SourceKind::File => FormEffect::PickFile,
                 Field::Source | Field::Name | Field::UserAgent => self.move_focus(Direction::Down),
-                Field::Referrer | Field::Save => FormEffect::Submit,
+                Field::Guide => {
+                    self.set_guide(match self.guide {
+                        GuideKind::Declared => GuideKind::Custom,
+                        GuideKind::Custom => GuideKind::Off,
+                        GuideKind::Off => GuideKind::Declared,
+                    });
+                    FormEffect::Changed
+                }
+                Field::Referrer | Field::GuideUrl | Field::Save => FormEffect::Submit,
                 Field::Cancel => FormEffect::Close,
             },
             Action::Back => FormEffect::Close,
@@ -340,10 +434,40 @@ impl PlaylistForm {
             (F::UserAgent, Direction::Up | Direction::Previous) => F::Name,
             (F::UserAgent, Direction::Down | Direction::Next) => F::Referrer,
             (F::Referrer, Direction::Up | Direction::Previous) => F::UserAgent,
-            (F::Referrer, Direction::Down | Direction::Next) => F::Save,
+            (F::Referrer, Direction::Down | Direction::Next) => F::Guide,
+            (F::Guide, Direction::Left) => {
+                self.set_guide(match self.guide {
+                    GuideKind::Declared | GuideKind::Custom => GuideKind::Declared,
+                    GuideKind::Off => GuideKind::Custom,
+                });
+                return FormEffect::Changed;
+            }
+            (F::Guide, Direction::Right) => {
+                self.set_guide(match self.guide {
+                    GuideKind::Declared => GuideKind::Custom,
+                    GuideKind::Custom | GuideKind::Off => GuideKind::Off,
+                });
+                return FormEffect::Changed;
+            }
+            (F::Guide, Direction::Up | Direction::Previous) => F::Referrer,
+            (F::Guide, Direction::Down | Direction::Next) => {
+                if self.guide == GuideKind::Custom {
+                    F::GuideUrl
+                } else {
+                    F::Save
+                }
+            }
+            (F::GuideUrl, Direction::Up | Direction::Previous) => F::Guide,
+            (F::GuideUrl, Direction::Down | Direction::Next) => F::Save,
             (F::Save, Direction::Left | Direction::Previous) => F::Cancel,
             (F::Cancel, Direction::Right | Direction::Next) => F::Save,
-            (F::Save | F::Cancel, Direction::Up) => F::Referrer,
+            (F::Save | F::Cancel, Direction::Up) => {
+                if self.guide == GuideKind::Custom {
+                    F::GuideUrl
+                } else {
+                    F::Guide
+                }
+            }
             _ => return FormEffect::None,
         };
         self.focused = next;
@@ -487,6 +611,7 @@ impl PlaylistForm {
         }
         new.user_agent = non_empty(&self.user_agent);
         new.referrer = non_empty(&self.referrer);
+        new.guide = self.guide_choice()?;
         Ok(new)
     }
 

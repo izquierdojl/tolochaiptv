@@ -10,7 +10,10 @@ cargo-fuzz = true
 
 [dependencies]
 libfuzzer-sys = "0.4"
-tolocha-core = { path = "../crates/tolocha-core" }
+tolocha-core = { path = "../crates/tolocha-core", features = ["testing"] }
+tolocha-store = { path = "../crates/tolocha-store" }
+tolocha-sync = { path = "../crates/tolocha-sync" }
+serde_json = "1"
 
 # Not part of the main workspace: built with nightly by `cargo fuzz` (.github/workflows/fuzz.yml).
 [workspace]
@@ -18,6 +21,27 @@ tolocha-core = { path = "../crates/tolocha-core" }
 [[bin]]
 name = "parse_m3u"
 path = "fuzz_targets/parse_m3u.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "parse_xmltv"
+path = "fuzz_targets/parse_xmltv.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "backup_file"
+path = "fuzz_targets/backup_file.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "sync_message"
+path = "fuzz_targets/sync_message.rs"
 test = false
 doc = false
 bench = false

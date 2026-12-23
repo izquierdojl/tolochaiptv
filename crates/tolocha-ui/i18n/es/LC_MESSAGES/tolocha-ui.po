@@ -815,3 +815,759 @@ msgstr "Siguiente: {}"
 msgctxt "EndPanel"
 msgid "Starts in {} s"
 msgstr "Empieza en {} s"
+
+msgctxt "SettingsView"
+msgid "Tell me about new versions"
+msgstr "Avisar de versiones nuevas"
+
+msgctxt "SettingsView"
+msgid "No"
+msgstr "No"
+
+msgctxt "SettingsView"
+msgid "Yes"
+msgstr "Sí"
+
+msgctxt "SettingsView"
+msgid "About TolochaIPTV"
+msgstr "Acerca de TolochaIPTV"
+
+msgctxt "AppWindow"
+msgid "A new version of TolochaIPTV is available. See Settings, About."
+msgstr "Hay una versión nueva de TolochaIPTV. Mira en Ajustes, Acerca de."
+
+msgctxt "AboutView"
+msgid "Back"
+msgstr "Volver"
+
+msgctxt "AboutView"
+msgid "About"
+msgstr "Acerca de"
+
+msgctxt "AboutView"
+msgid "Check for updates"
+msgstr "Buscar actualizaciones"
+
+msgctxt "AboutView"
+msgid "View the release"
+msgstr "Ver la versión"
+
+msgctxt "AboutView"
+msgid "Allow installing"
+msgstr "Permitir instalar"
+
+msgctxt "AboutView"
+msgid "Update"
+msgstr "Actualizar"
+
+msgctxt "AboutView"
+msgid "Cancel"
+msgstr "Cancelar"
+
+msgctxt "AboutView"
+msgid "Project page"
+msgstr "Página del proyecto"
+
+msgctxt "AboutView"
+msgid "Licences"
+msgstr "Licencias"
+
+msgctxt "AboutView"
+msgid "Checking…"
+msgstr "Comprobando…"
+
+msgctxt "AboutView"
+msgid "You have the latest version."
+msgstr "Tienes la última versión."
+
+msgctxt "AboutView"
+msgid "Could not check: there is no connection."
+msgstr "No se ha podido comprobar: no hay conexión."
+
+msgctxt "AboutView"
+msgid "Could not check: the server did not answer in time."
+msgstr "No se ha podido comprobar: el servidor no ha respondido a tiempo."
+
+msgctxt "AboutView"
+msgid "Could not check: the server refused the request. Try later."
+msgstr "No se ha podido comprobar: el servidor ha rechazado la petición. Prueba más tarde."
+
+msgctxt "AboutView"
+msgid "Could not check: the answer was not understood."
+msgstr "No se ha podido comprobar: no se ha entendido la respuesta."
+
+msgctxt "AboutView"
+msgid "New version {} ({})"
+msgstr "Versión nueva {} ({})"
+
+msgctxt "AboutView"
+msgid "Downloading… {}%"
+msgstr "Descargando… {} %"
+
+msgctxt "AboutView"
+msgid "Checking the package…"
+msgstr "Comprobando el paquete…"
+
+msgctxt "AboutView"
+msgid "To update from here, Android has to allow TolochaIPTV to install apps. Allow it in the settings and come back."
+msgstr "Para actualizar desde aquí, Android tiene que permitir que TolochaIPTV instale aplicaciones. Permítelo en los ajustes y vuelve."
+
+msgctxt "AboutView"
+msgid "Continue in the system installer. Your data is kept."
+msgstr "Continúa en el instalador del sistema. Tus datos se conservan."
+
+msgctxt "AboutView"
+msgid "There is not enough free space to update."
+msgstr "No hay espacio libre suficiente para actualizar."
+
+msgctxt "AboutView"
+msgid "The download failed. Try again or get it from the project page."
+msgstr "La descarga ha fallado. Inténtalo de nuevo o descárgala de la página del proyecto."
+
+msgctxt "AboutView"
+msgid "The downloaded package is not valid and was not installed."
+msgstr "El paquete descargado no es válido y no se ha instalado."
+
+msgctxt "AboutView"
+msgid "This installation is signed with another key and cannot be updated from here. Get the new version from the project page."
+msgstr "Esta instalación está firmada con otra clave y no se puede actualizar desde aquí. Descarga la versión nueva de la página del proyecto."
+
+msgctxt "AboutView"
+msgid "The system rejected the installation. You can get the new version from the project page."
+msgstr "El sistema ha rechazado la instalación. Puedes descargar la versión nueva de la página del proyecto."
+
+msgctxt "AboutView"
+msgid "Open this address: {}"
+msgstr "Abre esta dirección: {}"
+
+msgctxt "AboutView"
+msgid "Last check: {}"
+msgstr "Última comprobación: {}"
+
+msgctxt "PlaylistFormView"
+msgid "Enter the address of the guide."
+msgstr "Escribe la dirección de la guía."
+
+msgctxt "PlaylistFormView"
+msgid "The address of the guide must start with http:// or https://."
+msgstr "La dirección de la guía debe empezar por http:// o https://."
+
+msgctxt "PlaylistFormView"
+msgid "Programme guide"
+msgstr "Guía de programación"
+
+msgctxt "PlaylistFormView"
+msgid "Use the playlist's guide"
+msgstr "Usar la guía de la lista"
+
+msgctxt "PlaylistFormView"
+msgid "Another address"
+msgstr "Otra dirección"
+
+msgctxt "PlaylistFormView"
+msgid "No guide"
+msgstr "Sin guía"
+
+msgctxt "PlaylistFormView"
+msgid "Guide address"
+msgstr "Dirección de la guía"
+
+msgctxt "PlaylistCard"
+msgid "Guide: not downloaded yet"
+msgstr "Guía: sin descargar todavía"
+
+msgctxt "PlaylistCard"
+msgid "Guide: downloading…"
+msgstr "Guía: descargando…"
+
+msgctxt "PlaylistCard"
+msgid "Guide: up to date"
+msgstr "Guía: al día"
+
+msgctxt "PlaylistCard"
+msgid "Guide: press “Update now” to look for one"
+msgstr "Guía: pulsa «Actualizar ahora» para buscarla"
+
+msgctxt "PlaylistCard"
+msgid "Guide: the server could not be reached"
+msgstr "Guía: no se pudo conectar con el servidor"
+
+msgctxt "PlaylistCard"
+msgid "Guide: the server took too long to answer"
+msgstr "Guía: el servidor tardó demasiado en responder"
+
+msgctxt "PlaylistCard"
+msgid "Guide: the server answered with error {}"
+msgstr "Guía: el servidor respondió con el error {}"
+
+msgctxt "PlaylistCard"
+msgid "Guide: the security certificate of the server is not valid"
+msgstr "Guía: el certificado de seguridad del servidor no es válido"
+
+msgctxt "PlaylistCard"
+msgid "Guide: the file is not a programme guide"
+msgstr "Guía: el archivo no es una guía de programación"
+
+msgctxt "PlaylistCard"
+msgid "Guide: only plain or gzip files can be read"
+msgstr "Guía: solo se leen archivos sin comprimir o en gzip"
+
+msgctxt "PlaylistCard"
+msgid "Guide: the file is too large"
+msgstr "Guía: el archivo es demasiado grande"
+
+msgctxt "PlaylistCard"
+msgid "Guide: none of its programmes are for this playlist"
+msgstr "Guía: ningún programa es de los canales de esta lista"
+
+msgctxt "PlaylistCard"
+msgid "Guide: there is no space left on this device"
+msgstr "Guía: no queda espacio en este dispositivo"
+
+msgctxt "PlaylistCard"
+msgid "Guide: it could not be saved"
+msgstr "Guía: no se pudo guardar"
+
+msgctxt "PlayerView"
+msgid "Next: {}"
+msgstr "Después: {}"
+
+msgctxt "AppWindow"
+msgid "Turn on the programme guide?"
+msgstr "¿Activar la guía de programación?"
+
+msgctxt "AppWindow"
+msgid "“{}” comes with a programme guide. If you turn it on, it is downloaded now and once a day."
+msgstr "«{}» trae una guía de programación. Si la activas, se descarga ahora y una vez al día."
+
+msgctxt "AppWindow"
+msgid "Turn on guide"
+msgstr "Activar guía"
+
+msgctxt "AppWindow"
+msgid "Not now"
+msgstr "Ahora no"
+
+msgctxt "SettingsView"
+msgid "Guide of the playlist"
+msgstr "Guía de la lista"
+
+msgctxt "ChannelGuideView"
+msgid "Monday"
+msgstr "lunes"
+
+msgctxt "ChannelGuideView"
+msgid "Tuesday"
+msgstr "martes"
+
+msgctxt "ChannelGuideView"
+msgid "Wednesday"
+msgstr "miércoles"
+
+msgctxt "ChannelGuideView"
+msgid "Thursday"
+msgstr "jueves"
+
+msgctxt "ChannelGuideView"
+msgid "Friday"
+msgstr "viernes"
+
+msgctxt "ChannelGuideView"
+msgid "Saturday"
+msgstr "sábado"
+
+msgctxt "ChannelGuideView"
+msgid "Sunday"
+msgstr "domingo"
+
+msgctxt "ChannelGuideView"
+msgid "Yesterday"
+msgstr "Ayer"
+
+msgctxt "ChannelGuideView"
+msgid "Today"
+msgstr "Hoy"
+
+msgctxt "ChannelGuideView"
+msgid "Tomorrow"
+msgstr "Mañana"
+
+msgctxt "ChannelGuideView"
+msgid "Back"
+msgstr "Volver"
+
+msgctxt "ChannelGuideView"
+msgid "Now"
+msgstr "Ahora"
+
+msgctxt "ChannelGuideView"
+msgid "No information"
+msgstr "Sin información"
+
+msgctxt "ChannelGuideView"
+msgid "On now"
+msgstr "En emisión"
+
+msgctxt "ChannelGuideView"
+msgid "{} min"
+msgstr "{} min"
+
+msgctxt "ChannelGuideView"
+msgid "Season {}"
+msgstr "Temporada {}"
+
+msgctxt "ChannelGuideView"
+msgid "Episode {}"
+msgstr "Episodio {}"
+
+msgctxt "ChannelGuideView"
+msgid "Close"
+msgstr "Cerrar"
+
+msgctxt "PanelRow"
+msgid "Programme list"
+msgstr "Programación"
+
+msgctxt "ContextMenu"
+msgid "Programme list"
+msgstr "Programación"
+
+msgctxt "ProgrammeCard"
+msgid "{} min"
+msgstr "{} min"
+
+msgctxt "ProgrammeCard"
+msgid "Season {}"
+msgstr "Temporada {}"
+
+msgctxt "ProgrammeCard"
+msgid "Episode {}"
+msgstr "Episodio {}"
+
+msgctxt "ProgrammeCard"
+msgid "Close"
+msgstr "Cerrar"
+
+msgctxt "DayNames"
+msgid "Monday"
+msgstr "lunes"
+
+msgctxt "DayNames"
+msgid "Tuesday"
+msgstr "martes"
+
+msgctxt "DayNames"
+msgid "Wednesday"
+msgstr "miércoles"
+
+msgctxt "DayNames"
+msgid "Thursday"
+msgstr "jueves"
+
+msgctxt "DayNames"
+msgid "Friday"
+msgstr "viernes"
+
+msgctxt "DayNames"
+msgid "Saturday"
+msgstr "sábado"
+
+msgctxt "DayNames"
+msgid "Sunday"
+msgstr "domingo"
+
+msgctxt "DayNames"
+msgid "Yesterday"
+msgstr "Ayer"
+
+msgctxt "DayNames"
+msgid "Today"
+msgstr "Hoy"
+
+msgctxt "DayNames"
+msgid "Tomorrow"
+msgstr "Mañana"
+
+msgctxt "GuideGridView"
+msgid "Favorites"
+msgstr "Favoritos"
+
+msgctxt "GuideGridView"
+msgid "Recently watched"
+msgstr "Vistos recientemente"
+
+msgctxt "GuideGridView"
+msgid "Ungrouped"
+msgstr "Sin grupo"
+
+msgctxt "GuideGridView"
+msgid "Back"
+msgstr "Volver"
+
+msgctxt "GuideGridView"
+msgid "Now"
+msgstr "Ahora"
+
+msgctxt "GuideGridView"
+msgid "No information"
+msgstr "Sin información"
+
+msgctxt "ProgrammeCell"
+msgid "No information"
+msgstr "Sin información"
+
+msgctxt "TopBar"
+msgid "Guide"
+msgstr "Guía"
+
+msgctxt "PanelRow"
+msgid "Guide"
+msgstr "Guía"
+
+msgctxt ""
+msgid "Monday"
+msgstr "lunes"
+
+msgctxt ""
+msgid "Tuesday"
+msgstr "martes"
+
+msgctxt ""
+msgid "Wednesday"
+msgstr "miércoles"
+
+msgctxt ""
+msgid "Thursday"
+msgstr "jueves"
+
+msgctxt ""
+msgid "Friday"
+msgstr "viernes"
+
+msgctxt ""
+msgid "Saturday"
+msgstr "sábado"
+
+msgctxt ""
+msgid "Sunday"
+msgstr "domingo"
+
+msgctxt ""
+msgid "Yesterday"
+msgstr "Ayer"
+
+msgctxt ""
+msgid "Today"
+msgstr "Hoy"
+
+msgctxt ""
+msgid "Tomorrow"
+msgstr "Mañana"
+
+msgctxt "BackupView"
+msgid "The password needs at least 8 characters."
+msgstr "La contraseña necesita al menos 8 caracteres."
+
+msgctxt "BackupView"
+msgid "The two passwords are not the same."
+msgstr "Las dos contraseñas no coinciden."
+
+msgctxt "BackupView"
+msgid "That file is not a TolochaIPTV backup."
+msgstr "Ese archivo no es una copia de TolochaIPTV."
+
+msgctxt "BackupView"
+msgid "That backup was made by a newer version. Update the application to read it."
+msgstr "Esa copia la hizo una versión más nueva. Actualiza la aplicación para leerla."
+
+msgctxt "BackupView"
+msgid "The password is wrong or the file is damaged."
+msgstr "La contraseña no es correcta o el archivo está dañado."
+
+msgctxt "BackupView"
+msgid "There is too much to fit in a backup."
+msgstr "Hay demasiado para caber en una copia."
+
+msgctxt "BackupView"
+msgid "This device has no way to choose files."
+msgstr "Este dispositivo no permite elegir archivos."
+
+msgctxt "BackupView"
+msgid "It could not be done. Nothing was changed."
+msgstr "No se ha podido hacer. No se ha cambiado nada."
+
+msgctxt "BackupView"
+msgid "The backup was saved."
+msgstr "Copia guardada."
+
+msgctxt "BackupView"
+msgid "The backup was imported."
+msgstr "Copia importada."
+
+msgctxt "BackupView"
+msgid "Backup"
+msgstr "Copia de seguridad"
+
+msgctxt "BackupView"
+msgid "Saved without their channel file, which is too large: {}"
+msgstr "Guardadas sin su archivo de canales, que es demasiado grande: {}"
+
+msgctxt "BackupView"
+msgid "Working…"
+msgstr "Trabajando…"
+
+msgctxt "BackupView"
+msgid "Save your lists, favorites and settings to a file protected with a password, or bring them from one."
+msgstr "Guarda tus listas, favoritos y ajustes en un archivo protegido con contraseña, o tráelos de uno."
+
+msgctxt "BackupView"
+msgid "Export…"
+msgstr "Exportar…"
+
+msgctxt "BackupView"
+msgid "Import…"
+msgstr "Importar…"
+
+msgctxt "BackupView"
+msgid "Back"
+msgstr "Volver"
+
+msgctxt "BackupView"
+msgid "Keep the password: without it the backup cannot be recovered."
+msgstr "Guarda la contraseña: sin ella no se puede recuperar la copia."
+
+msgctxt "BackupView"
+msgid "Password"
+msgstr "Contraseña"
+
+msgctxt "BackupView"
+msgid "Repeat the password"
+msgstr "Repite la contraseña"
+
+msgctxt "BackupView"
+msgid "Hide password"
+msgstr "Ocultar contraseña"
+
+msgctxt "BackupView"
+msgid "Show password"
+msgstr "Ver contraseña"
+
+msgctxt "BackupView"
+msgid "Save…"
+msgstr "Guardar…"
+
+msgctxt "BackupView"
+msgid "Open"
+msgstr "Abrir"
+
+msgctxt "BackupView"
+msgid "Cancel"
+msgstr "Cancelar"
+
+msgctxt "BackupView"
+msgid "Made on {} by «{}», with these lists:"
+msgstr "Hecha el {} por «{}», con estas listas:"
+
+msgctxt "BackupView"
+msgid "Without their channel file: {}"
+msgstr "Sin su archivo de canales: {}"
+
+msgctxt "BackupView"
+msgid "«Combine» keeps what you have and adds what the copy has. Replacing is not possible while sharing."
+msgstr "«Combinar» conserva lo que tienes y añade lo de la copia. No se puede sustituir mientras compartes."
+
+msgctxt "BackupView"
+msgid "«Combine» keeps what you have and adds what the copy has. «Replace» removes what you have and leaves the copy."
+msgstr "«Combinar» conserva lo que tienes y añade lo de la copia. «Sustituir» quita lo que tienes y deja la copia."
+
+msgctxt "BackupView"
+msgid "Combine"
+msgstr "Combinar"
+
+msgctxt "BackupView"
+msgid "Replace…"
+msgstr "Sustituir…"
+
+msgctxt "BackupView"
+msgid "Replace everything on this device with the backup? Its lists, favorites, history and settings will be lost."
+msgstr "¿Sustituir todo lo de este dispositivo por la copia? Se perderán sus listas, favoritos, historial y ajustes."
+
+msgctxt "BackupView"
+msgid "Replace"
+msgstr "Sustituir"
+
+msgctxt "SettingsView"
+msgid "Backup"
+msgstr "Copia de seguridad"
+
+msgctxt "SettingsView"
+msgid "Export or import…"
+msgstr "Exportar o importar…"
+
+msgctxt "WelcomeView"
+msgid "Import a backup…"
+msgstr "Importar una copia…"
+
+msgctxt "CodeInput"
+msgid "Join"
+msgstr "Unir"
+
+msgctxt "SharingView"
+msgid "A device has another version of TolochaIPTV. Update all of them to share."
+msgstr "Un equipo tiene otra versión de TolochaIPTV. Actualízalos todos para compartir."
+
+msgctxt "SharingView"
+msgid "This device was removed from the group. It keeps its data."
+msgstr "Este equipo se ha retirado del grupo. Conserva sus datos."
+
+msgctxt "SharingView"
+msgid "The network could not be used. Another application may be using the port."
+msgstr "No se ha podido usar la red. Puede que otra aplicación esté usando el puerto."
+
+msgctxt "SharingView"
+msgid "The code is wrong or no longer valid."
+msgstr "El código no es correcto o ya no vale."
+
+msgctxt "SharingView"
+msgid "The code is no longer valid. Show another one."
+msgstr "El código ya no vale. Muestra otro."
+
+msgctxt "SharingView"
+msgid "It could not be done."
+msgstr "No se ha podido hacer."
+
+msgctxt "SharingView"
+msgid "Sharing"
+msgstr "Compartir"
+
+msgctxt "SharingView"
+msgid "Share your lists, favorites and what you watch between your devices, over your own network. Nothing goes to the Internet."
+msgstr "Comparte tus listas, favoritos y lo que ves entre tus equipos, por tu propia red. Nada sale a Internet."
+
+msgctxt "SharingView"
+msgid "Show a code"
+msgstr "Mostrar código"
+
+msgctxt "SharingView"
+msgid "Enter a code"
+msgstr "Escribir código"
+
+msgctxt "SharingView"
+msgid "Back"
+msgstr "Volver"
+
+msgctxt "SharingView"
+msgid "The devices you join will have your lists, including their addresses with user names and passwords, your favorites and what you have watched. They travel encrypted, only between your devices."
+msgstr "Los equipos que unas tendrán tus listas, incluidas sus direcciones con usuarios y contraseñas, tus favoritos y lo que has visto. Viajan cifrados, solo entre tus equipos."
+
+msgctxt "SharingView"
+msgid "On the other device, open Settings, Sharing, “Enter a code”, and choose “{}”."
+msgstr "En el otro equipo, abre Ajustes, Compartir, «Escribir código» y elige «{}»."
+
+msgctxt "SharingView"
+msgid "It works once, for 10 minutes."
+msgstr "Sirve una vez, durante 10 minutos."
+
+msgctxt "SharingView"
+msgid "Looking for a device that shows a code. Both have to be on the same network."
+msgstr "Buscando un equipo que muestre un código. Los dos tienen que estar en la misma red."
+
+msgctxt "SharingView"
+msgid "Choose the device that shows the code."
+msgstr "Elige el equipo que muestra el código."
+
+msgctxt "SharingView"
+msgid "Joining…"
+msgstr "Uniendo…"
+
+msgctxt "SharingView"
+msgid "No other device yet."
+msgstr "Todavía no hay otro equipo."
+
+msgctxt "SharingView"
+msgid "Some changes have not reached every device yet."
+msgstr "Algunos cambios no han llegado todavía a todos los equipos."
+
+msgctxt "SharingView"
+msgid "Everything is up to date."
+msgstr "Todo está al día."
+
+msgctxt "SharingView"
+msgid "Connected"
+msgstr "Conectado"
+
+msgctxt "SharingView"
+msgid "No contact yet"
+msgstr "Sin contacto todavía"
+
+msgctxt "SharingView"
+msgid "Last contact: {}"
+msgstr "Último contacto: {}"
+
+msgctxt "SharingView"
+msgid "Remove"
+msgstr "Retirar"
+
+msgctxt "SharingView"
+msgid "Add a device"
+msgstr "Añadir equipo"
+
+msgctxt "SharingView"
+msgid "Sync now"
+msgstr "Sincronizar ahora"
+
+msgctxt "SharingView"
+msgid "Change name"
+msgstr "Cambiar nombre"
+
+msgctxt "SharingView"
+msgid "Stop sharing"
+msgstr "Dejar de compartir"
+
+msgctxt "SharingView"
+msgid "Name of this device"
+msgstr "Nombre de este equipo"
+
+msgctxt "SharingView"
+msgid "Remove “{}” from the group? It keeps the data it already has."
+msgstr "¿Retirar «{}» del grupo? Conserva los datos que ya tiene."
+
+msgctxt "SharingView"
+msgid "Stop sharing on this device? It keeps its data, and will no longer get the changes of the others."
+msgstr "¿Dejar de compartir en este equipo? Conserva sus datos y no recibirá más los cambios de los demás."
+
+msgctxt "SharingView"
+msgid "Save"
+msgstr "Guardar"
+
+msgctxt "SharingView"
+msgid "Cancel"
+msgstr "Cancelar"
+
+msgctxt "SharingView"
+msgid "Share"
+msgstr "Compartir"
+
+msgctxt "AppWindow"
+msgid "This affects all your devices."
+msgstr "Afecta a todos tus equipos."
+
+msgctxt "PlaylistCard"
+msgid "Copy from {}"
+msgstr "Copia de {}"
+
+msgctxt "PlaylistFormView"
+msgid "Copy from {}. If you choose another file, this device becomes the one the others copy it from."
+msgstr "Copia de {}. Si eliges otro archivo, este equipo pasa a ser del que copian los demás."
+
+msgctxt "SettingsView"
+msgid "Sharing"
+msgstr "Compartir"
+
+msgctxt "SettingsView"
+msgid "Your devices…"
+msgstr "Tus equipos…"
+
+msgctxt "WelcomeView"
+msgid "Join my devices…"
+msgstr "Unir a mis equipos…"

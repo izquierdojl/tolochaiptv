@@ -1,0 +1,252 @@
+// Export and import of the configuration (specification 005, block D). State lives in
+// src/controllers/backup.rs.
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "../theme.slint";
+import { FocusButton } from "../components/focus_button.slint";
+import { TextField } from "../components/text_field.slint";
+
+export enum BackupPageKind { home, export, password, summary, confirm }
+export enum BackupFocusKind { export, import, password, again, show, accept, combine, replace, cancel, back }
+export enum BackupMessage { none, weak-password, mismatch, not-a-backup, newer-format, wrong-password, too-large, no-picker, failed, saved, imported }
+
+export global BackupBridge {
+    in property <BackupPageKind> page;
+    in property <BackupFocusKind> focused;
+    in property <BackupMessage> message;
+    in property <bool> grouped;
+    in property <bool> working;
+    in property <bool> show-password;
+    in-out property <string> password;
+    in-out property <string> again;
+    in property <string> device-name;
+    in property <string> date;
+    in property <[string]> lists;
+    // Lists whose file did not fit, one after another.
+    in property <string> without-content;
+    callback password-edited(text: string);
+    callback again-edited(text: string);
+    callback field-clicked(field: BackupFocusKind);
+    callback clicked(button: BackupFocusKind);
+    callback release-focus();
+}
+
+export component BackupView inherits Rectangle {
+    background: Theme.surface;
+
+    property <BackupFocusKind> focused: BackupBridge.focused;
+    property <BackupPageKind> page: BackupBridge.page;
+    changed focused => { root.apply-focus(); }
+    changed page => { root.apply-focus(); }
+    init => { root.apply-focus(); }
+
+    function apply-focus() {
+        if (root.page == BackupPageKind.export || root.page == BackupPageKind.password) && root.focused == BackupFocusKind.password {
+            password-slot.grab();
+        } else if root.page == BackupPageKind.export && root.focused == BackupFocusKind.again {
+            again-slot.grab();
+        } else {
+            BackupBridge.release-focus();
+        }
+    }
+
+    function message-text(m: BackupMessage) -> string {
+        if m == BackupMessage.weak-password { return @tr("The password needs at least 8 characters."); }
+        if m == BackupMessage.mismatch { return @tr("The two passwords are not the same."); }
+        if m == BackupMessage.not-a-backup { return @tr("That file is not a TolochaIPTV backup."); }
+        if m == BackupMessage.newer-format { return @tr("That backup was made by a newer version. Update the application to read it."); }
+        if m == BackupMessage.wrong-password { return @tr("The password is wrong or the file is damaged."); }
+        if m == BackupMessage.too-large { return @tr("There is too much to fit in a backup."); }
+        if m == BackupMessage.no-picker { return @tr("This device has no way to choose files."); }
+        if m == BackupMessage.failed { return @tr("It could not be done. Nothing was changed."); }
+        if m == BackupMessage.saved { return @tr("The backup was saved."); }
+        if m == BackupMessage.imported { return @tr("The backup was imported."); }
+        return "";
+    }
+
+    ScrollView {
+        VerticalLayout {
+            alignment: start;
+            padding: 3 * Theme.spacing;
+            padding-left: max(3 * Theme.spacing, (root.width - (Theme.tv ? 1200px : 720px)) / 2);
+            padding-right: self.padding-left;
+            spacing: 2 * Theme.spacing;
+
+            Text {
+                text: @tr("Backup");
+                color: Theme.foreground;
+                font-size: Theme.font-title;
+                font-weight: Theme.weight-strong;
+            }
+
+            if BackupBridge.message != BackupMessage.none: Text {
+                text: root.message-text(BackupBridge.message);
+                color: Theme.foreground;
+                font-size: Theme.font-channel;
+                font-weight: Theme.weight-strong;
+                wrap: word-wrap;
+                accessible-role: AccessibleRole.text;
+            }
+            if BackupBridge.page == BackupPageKind.home && BackupBridge.without-content != "": Text {
+                text: @tr("Saved without their channel file, which is too large: {}", BackupBridge.without-content);
+                color: Theme.muted;
+                font-size: Theme.font-secondary;
+                wrap: word-wrap;
+            }
+            if BackupBridge.working: Text {
+                text: @tr("Working…");
+                color: Theme.muted;
+                font-size: Theme.font-channel;
+            }
+
+            if BackupBridge.page == BackupPageKind.home: Text {
+                text: @tr("Save your lists, favorites and settings to a file protected with a password, or bring them from one.");
+                color: Theme.muted;
+                font-size: Theme.font-secondary;
+                wrap: word-wrap;
+            }
+            if BackupBridge.page == BackupPageKind.home: HorizontalLayout {
+                alignment: start;
+                spacing: Theme.spacing;
+                FocusButton {
+                    text: @tr("Export…");
+                    focused: root.focused == BackupFocusKind.export;
+                    clicked => { BackupBridge.clicked(BackupFocusKind.export); }
+                }
+                FocusButton {
+                    text: @tr("Import…");
+                    focused: root.focused == BackupFocusKind.import;
+                    clicked => { BackupBridge.clicked(BackupFocusKind.import); }
+                }
+                FocusButton {
+                    text: @tr("Back");
+                    focused: root.focused == BackupFocusKind.back;
+                    clicked => { BackupBridge.clicked(BackupFocusKind.back); }
+                }
+            }
+
+            if BackupBridge.page == BackupPageKind.export: Text {
+                text: @tr("Keep the password: without it the backup cannot be recovered.");
+                color: Theme.foreground;
+                font-size: Theme.font-channel;
+                wrap: word-wrap;
+            }
+            // Always there, so that they keep their text while the page changes under them.
+            password-slot := VerticalLayout {
+                visible: BackupBridge.page == BackupPageKind.export || BackupBridge.page == BackupPageKind.password;
+                height: self.visible ? self.preferred-height : 0px;
+                public function grab() { password-field.grab-focus(); }
+                password-field := TextField {
+                    label: @tr("Password");
+                    password: !BackupBridge.show-password;
+                    text <=> BackupBridge.password;
+                    enabled: !BackupBridge.working && parent.visible;
+                    edited(t) => { BackupBridge.password-edited(t); }
+                    focused => { BackupBridge.field-clicked(BackupFocusKind.password); }
+                }
+            }
+            again-slot := VerticalLayout {
+                visible: BackupBridge.page == BackupPageKind.export;
+                height: self.visible ? self.preferred-height : 0px;
+                public function grab() { again-field.grab-focus(); }
+                again-field := TextField {
+                    label: @tr("Repeat the password");
+                    password: !BackupBridge.show-password;
+                    text <=> BackupBridge.again;
+                    enabled: !BackupBridge.working && parent.visible;
+                    edited(t) => { BackupBridge.again-edited(t); }
+                    focused => { BackupBridge.field-clicked(BackupFocusKind.again); }
+                }
+            }
+            if BackupBridge.page == BackupPageKind.export || BackupBridge.page == BackupPageKind.password: HorizontalLayout {
+                alignment: start;
+                spacing: Theme.spacing;
+                FocusButton {
+                    text: BackupBridge.show-password ? @tr("Hide password") : @tr("Show password");
+                    focused: root.focused == BackupFocusKind.show;
+                    clicked => { BackupBridge.clicked(BackupFocusKind.show); }
+                }
+                FocusButton {
+                    text: BackupBridge.page == BackupPageKind.export ? @tr("Save…") : @tr("Open");
+                    primary: true;
+                    focused: root.focused == BackupFocusKind.accept;
+                    clicked => { BackupBridge.clicked(BackupFocusKind.accept); }
+                }
+                FocusButton {
+                    text: @tr("Cancel");
+                    focused: root.focused == BackupFocusKind.cancel;
+                    clicked => { BackupBridge.clicked(BackupFocusKind.cancel); }
+                }
+            }
+
+            if BackupBridge.page == BackupPageKind.summary: Text {
+                text: @tr("Made on {} by «{}», with these lists:", BackupBridge.date, BackupBridge.device-name);
+                color: Theme.foreground;
+                font-size: Theme.font-channel;
+                wrap: word-wrap;
+            }
+            if BackupBridge.page == BackupPageKind.summary: VerticalLayout {
+                for name in BackupBridge.lists: Text {
+                    text: "• " + name;
+                    color: Theme.foreground;
+                    font-size: Theme.font-secondary;
+                    overflow: elide;
+                }
+            }
+            if BackupBridge.page == BackupPageKind.summary && BackupBridge.without-content != "": Text {
+                text: @tr("Without their channel file: {}", BackupBridge.without-content);
+                color: Theme.muted;
+                font-size: Theme.font-secondary;
+                wrap: word-wrap;
+            }
+            if BackupBridge.page == BackupPageKind.summary: Text {
+                text: BackupBridge.grouped
+                    ? @tr("«Combine» keeps what you have and adds what the copy has. Replacing is not possible while sharing.")
+                    : @tr("«Combine» keeps what you have and adds what the copy has. «Replace» removes what you have and leaves the copy.");
+                color: Theme.muted;
+                font-size: Theme.font-secondary;
+                wrap: word-wrap;
+            }
+            if BackupBridge.page == BackupPageKind.summary: HorizontalLayout {
+                alignment: start;
+                spacing: Theme.spacing;
+                FocusButton {
+                    text: @tr("Combine");
+                    primary: true;
+                    focused: root.focused == BackupFocusKind.combine;
+                    clicked => { BackupBridge.clicked(BackupFocusKind.combine); }
+                }
+                if !BackupBridge.grouped: FocusButton {
+                    text: @tr("Replace…");
+                    focused: root.focused == BackupFocusKind.replace;
+                    clicked => { BackupBridge.clicked(BackupFocusKind.replace); }
+                }
+                FocusButton {
+                    text: @tr("Cancel");
+                    focused: root.focused == BackupFocusKind.cancel;
+                    clicked => { BackupBridge.clicked(BackupFocusKind.cancel); }
+                }
+            }
+
+            if BackupBridge.page == BackupPageKind.confirm: Text {
+                text: @tr("Replace everything on this device with the backup? Its lists, favorites, history and settings will be lost.");
+                color: Theme.foreground;
+                font-size: Theme.font-channel;
+                wrap: word-wrap;
+            }
+            if BackupBridge.page == BackupPageKind.confirm: HorizontalLayout {
+                alignment: start;
+                spacing: Theme.spacing;
+                FocusButton {
+                    text: @tr("Cancel");
+                    focused: root.focused == BackupFocusKind.cancel;
+                    clicked => { BackupBridge.clicked(BackupFocusKind.cancel); }
+                }
+                FocusButton {
+                    text: @tr("Replace");
+                    focused: root.focused == BackupFocusKind.replace;
+                    clicked => { BackupBridge.clicked(BackupFocusKind.replace); }
+                }
+            }
+        }
+    }
+}

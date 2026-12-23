@@ -34,6 +34,7 @@ fn playlist(id: i64, refresh: RefreshPolicy) -> StoredPlaylist {
         last_attempt: None,
         last_used_at: Timestamp(0),
         content_hash: None,
+        guide: Default::default(),
     }
 }
 

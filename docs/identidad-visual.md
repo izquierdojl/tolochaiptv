@@ -128,7 +128,10 @@ girar el dispositivo:
 |---|---|---|
 | **TV** | Android en modo televisión (tipo de interfaz del sistema `TELEVISION`) | Columna de grupos y columna de canales a la vez; escala TV; margen seguro del 5 %; sin gestos |
 | **Escritorio** | Resto de casos con anchura ≥ 840 px lógicos | Columna de grupos y columna de canales a la vez; escala escritorio |
-| **Compacta** | Anchura < 840 px lógicos (móvil vertical, ventana estrecha) | Una sola columna: pantalla de grupos → pantalla de canales (Atrás vuelve); barra superior con búsqueda y selector de listas; filas de 56 px; escala escritorio |
+| **Compacta** | Anchura < 840 px lógicos (ventana estrecha, tableta en vertical, móvil pequeño) | Una sola columna: pantalla de grupos → pantalla de canales (Atrás vuelve); barra superior con búsqueda y selector de listas; filas de 56 px; escala escritorio |
+
+En Android la aplicación se muestra solo en horizontal. Las tabletas con Android 16 o posterior
+ignoran esta restricción y pueden girar a vertical.
 
 El reproductor ocupa siempre toda la pantalla; solo cambia el tamaño del panel superpuesto.
 

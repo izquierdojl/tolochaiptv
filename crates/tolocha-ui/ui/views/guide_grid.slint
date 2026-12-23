@@ -1,0 +1,202 @@
+// The grid of a folder: channels in rows, hours in columns (specification 005, US3). State lives
+// in src/controllers/grid.rs; only the rows and programmes on screen are built.
+import { Theme } from "../theme.slint";
+import { FocusButton } from "../components/focus_button.slint";
+import { ProgrammeCard, GuideProgramme } from "../components/programme_card.slint";
+import { ProgrammeCell, GridCell } from "../components/programme_cell.slint";
+import { GuideDay, DayNames } from "../components/day_name.slint";
+import { GroupKind } from "browse.slint";
+
+export struct GridRow {
+    number: int,
+    name: string,
+    cells: [GridCell],
+}
+
+export global GridBridge {
+    in property <bool> open;
+    in property <GroupKind> folder-kind;
+    // Empty on a playlist group: without a group.
+    in property <string> folder;
+    in property <bool> has-previous;
+    in property <bool> has-next;
+    in property <bool> header-focused;
+    in property <GuideDay> day;
+    in property <int> weekday;
+    in property <string> date;
+    // The focused programme, whole.
+    in property <string> focused-title;
+    in property <string> focused-time;
+    in property <[string]> hours;
+    // Where the present falls, as a part of the width of the hours; outside 0..1 it is not shown.
+    in property <float> now-x;
+    in property <[GridRow]> rows;
+    in property <bool> detail-open;
+    in property <GuideProgramme> detail;
+    callback fitted(rows: int);
+    callback cell-clicked(row: int, cell: int);
+    callback cell-data(row: int, cell: int);
+    callback scrolled(rows: int, half-hours: int);
+    callback previous-folder();
+    callback next-folder();
+    callback now();
+    callback close();
+    callback detail-closed();
+}
+
+export component GuideGridView inherits Rectangle {
+    background: Theme.surface;
+
+    property <length> pad: 2 * Theme.spacing;
+    property <length> row-step: Theme.row-height + Theme.spacing / 2;
+    property <length> names: min(root.width * 0.24, Theme.tv ? 360px : 220px);
+
+    function folder-label() -> string {
+        if GridBridge.folder-kind == GroupKind.favorites { return @tr("Favorites"); }
+        if GridBridge.folder-kind == GroupKind.recent { return @tr("Recently watched"); }
+        return GridBridge.folder == "" ? @tr("Ungrouped") : GridBridge.folder;
+    }
+
+    TouchArea { }
+
+    VerticalLayout {
+        padding: root.pad;
+        spacing: Theme.spacing;
+
+        HorizontalLayout {
+            vertical-stretch: 0;
+            spacing: Theme.spacing;
+            FocusButton {
+                text: "‹ " + @tr("Back");
+                clicked => { GridBridge.close(); }
+            }
+            FocusButton {
+                text: "‹";
+                enabled: GridBridge.has-previous;
+                clicked => { GridBridge.previous-folder(); }
+            }
+            Rectangle {
+                horizontal-stretch: 1;
+                border-radius: Theme.radius-control;
+                border-width: GridBridge.header-focused ? Theme.focus-ring-width : 0px;
+                border-color: Theme.focus-ring;
+                background: GridBridge.header-focused ? Theme.focus-fill : transparent;
+                Text {
+                    x: Theme.spacing;
+                    width: parent.width - 2 * Theme.spacing;
+                    height: parent.height;
+                    text: (GridBridge.header-focused ? "‹ " : "") + root.folder-label() + (GridBridge.header-focused ? " ›" : "");
+                    color: Theme.foreground;
+                    font-size: Theme.font-title;
+                    font-weight: Theme.weight-strong;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+            }
+            FocusButton {
+                text: "›";
+                enabled: GridBridge.has-next;
+                clicked => { GridBridge.next-folder(); }
+            }
+            VerticalLayout {
+                alignment: center;
+                Text {
+                    text: DayNames.name(GridBridge.day, GridBridge.weekday) + " " + GridBridge.date;
+                    color: Theme.foreground;
+                    font-size: Theme.font-channel;
+                }
+            }
+            FocusButton {
+                text: @tr("Now");
+                clicked => { GridBridge.now(); }
+            }
+        }
+
+        // The focused programme, with its whole title and times.
+        Text {
+            vertical-stretch: 0;
+            text: GridBridge.focused-time + "   " + (GridBridge.focused-title == "" ? @tr("No information") : GridBridge.focused-title);
+            color: Theme.foreground;
+            font-size: Theme.font-channel;
+            overflow: elide;
+        }
+
+        area := Rectangle {
+            vertical-stretch: 1;
+            clip: true;
+            property <length> ruler: Theme.font-secondary * 2;
+            property <length> hours-width: self.width - root.names;
+            property <int> fits: max(1, floor((self.height - self.ruler) / root.row-step));
+
+            changed fits => { GridBridge.fitted(self.fits); }
+            init => { GridBridge.fitted(self.fits); }
+
+            // The wheel over the grid: channels, or hours sideways.
+            TouchArea {
+                scroll-event(event) => {
+                    if event.delta-y != 0px {
+                        GridBridge.scrolled(event.delta-y < 0px ? 3 : -3, 0);
+                    } else if event.delta-x != 0px {
+                        GridBridge.scrolled(0, event.delta-x < 0px ? 1 : -1);
+                    }
+                    EventResult.accept
+                }
+            }
+
+            for hour[i] in GridBridge.hours: Text {
+                x: root.names + area.hours-width * i / max(1, GridBridge.hours.length);
+                y: 0;
+                text: hour;
+                color: Theme.muted;
+                font-size: Theme.font-secondary;
+            }
+
+            for row[r] in GridBridge.rows: Rectangle {
+                y: area.ruler + r * root.row-step;
+                height: Theme.row-height;
+                Text {
+                    x: 0;
+                    width: root.names - Theme.spacing;
+                    height: parent.height;
+                    text: row.number + "  " + row.name;
+                    color: Theme.foreground;
+                    font-size: Theme.font-secondary;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+                for cell[c] in row.cells: ProgrammeCell {
+                    x: root.names + area.hours-width * cell.x;
+                    width: max(2px, area.hours-width * cell.width - 2px);
+                    height: parent.height;
+                    cell: cell;
+                    clicked => { GridBridge.cell-clicked(r, c); }
+                    secondary-clicked => { GridBridge.cell-data(r, c); }
+                    dragged(dx, dy) => {
+                        GridBridge.scrolled(-round(dy / root.row-step), -round(dx / (area.hours-width / 6)));
+                    }
+                }
+            }
+
+            // The present: a line through every row, with its name on top (FR-017).
+            if GridBridge.now-x >= 0 && GridBridge.now-x <= 1: Rectangle {
+                x: root.names + area.hours-width * GridBridge.now-x;
+                width: Theme.guide-now-line;
+                background: Theme.brand;
+                Text {
+                    x: 4px;
+                    y: 0;
+                    text: "▼ " + @tr("Now");
+                    color: Theme.playing;
+                    font-size: Theme.font-secondary;
+                    font-weight: Theme.weight-strong;
+                }
+            }
+        }
+    }
+
+    if GridBridge.detail-open: ProgrammeCard {
+        detail: GridBridge.detail;
+        close => { GridBridge.detail-closed(); }
+    }
+}

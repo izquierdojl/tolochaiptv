@@ -8,8 +8,30 @@ export enum PlaylistStatus { ok, updating, failed }
 export enum RefreshKind { on-startup, daily, never }
 export enum AgoUnit { never, minutes, hours, days }
 
+export enum GuideStatusKind {
+    none,
+    pending,
+    loading,
+    ok,
+    update-to-find,
+    unreachable,
+    timeout,
+    http-status,
+    certificate,
+    not-a-guide,
+    unsupported-format,
+    too-large,
+    no-match,
+    no-space,
+    failed,
+}
+
 export struct PlaylistItem {
+    guide: GuideStatusKind,
+    guide-http-status: int,
     name: string,
+    // A list received from another device: its name.
+    copy-of: string,
     active: bool,
     status: PlaylistStatus,
     refresh: RefreshKind,
@@ -43,6 +65,28 @@ component PlaylistCard inherits Rectangle {
         if root.item.ago-unit == AgoUnit.hours { return @tr("Updated {n} hour ago" | "Updated {n} hours ago" % root.item.ago); }
         if root.item.ago-unit == AgoUnit.days { return @tr("Updated {n} day ago" | "Updated {n} days ago" % root.item.ago); }
         return @tr("Never updated");
+    }
+
+    function guide-text() -> string {
+        if root.item.guide == GuideStatusKind.pending { return @tr("Guide: not downloaded yet"); }
+        if root.item.guide == GuideStatusKind.loading { return @tr("Guide: downloading…"); }
+        if root.item.guide == GuideStatusKind.ok { return @tr("Guide: up to date"); }
+        if root.item.guide == GuideStatusKind.update-to-find { return @tr("Guide: press “Update now” to look for one"); }
+        if root.item.guide == GuideStatusKind.unreachable { return @tr("Guide: the server could not be reached"); }
+        if root.item.guide == GuideStatusKind.timeout { return @tr("Guide: the server took too long to answer"); }
+        if root.item.guide == GuideStatusKind.http-status { return @tr("Guide: the server answered with error {}", root.item.guide-http-status); }
+        if root.item.guide == GuideStatusKind.certificate { return @tr("Guide: the security certificate of the server is not valid"); }
+        if root.item.guide == GuideStatusKind.not-a-guide { return @tr("Guide: the file is not a programme guide"); }
+        if root.item.guide == GuideStatusKind.unsupported-format { return @tr("Guide: only plain or gzip files can be read"); }
+        if root.item.guide == GuideStatusKind.too-large { return @tr("Guide: the file is too large"); }
+        if root.item.guide == GuideStatusKind.no-match { return @tr("Guide: none of its programmes are for this playlist"); }
+        if root.item.guide == GuideStatusKind.no-space { return @tr("Guide: there is no space left on this device"); }
+        return @tr("Guide: it could not be saved");
+    }
+
+    function guide-problem() -> bool {
+        return root.item.guide != GuideStatusKind.pending && root.item.guide != GuideStatusKind.loading
+            && root.item.guide != GuideStatusKind.ok && root.item.guide != GuideStatusKind.update-to-find;
     }
 
     function refresh-text() -> string {
@@ -87,6 +131,18 @@ component PlaylistCard inherits Rectangle {
                     color: root.item.status == PlaylistStatus.failed ? Theme.danger-text : Theme.muted;
                     font-size: Theme.font-secondary;
                     overflow: elide;
+                }
+                if root.item.copy-of != "": Text {
+                    text: @tr("Copy from {}", root.item.copy-of);
+                    color: Theme.muted;
+                    font-size: Theme.font-secondary;
+                    overflow: elide;
+                }
+                if root.item.guide != GuideStatusKind.none: Text {
+                    text: root.guide-text();
+                    color: root.guide-problem() ? Theme.danger-text : Theme.muted;
+                    font-size: Theme.font-secondary;
+                    wrap: word-wrap;
                 }
             }
         }

@@ -131,6 +131,19 @@ impl Ui {
         });
     }
 
+    /// Positions arrived from another device: read again, keeping what is shown meanwhile.
+    pub(super) fn reload_progress(&mut self, playlist: PlaylistId) {
+        if self.progress.playlist != Some(playlist) {
+            return;
+        }
+        let store = self.services.store.clone();
+        self.services.workers.run(move || {
+            if let Ok(rows) = store.progress(playlist) {
+                post(move |ui| ui.progress_loaded(playlist, rows));
+            }
+        });
+    }
+
     fn progress_loaded(&mut self, playlist: PlaylistId, rows: Vec<Progress>) {
         if self.progress.playlist != Some(playlist) {
             return;

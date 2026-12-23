@@ -58,7 +58,7 @@ fn fetcher(retries: usize) -> UreqFetcher {
     let timeouts = Timeouts {
         connect: Duration::from_secs(2),
         per_read: Duration::from_millis(500),
-        total: Duration::from_secs(5),
+        total: Some(Duration::from_secs(5)),
     };
     UreqFetcher::new(timeouts, vec![Duration::from_millis(10); retries])
 }
@@ -184,4 +184,51 @@ fn errors_never_contain_the_url() {
     let secret = format!("{}?username=juan&password=s3cr3t", server.url);
     let err = read_all(&fetcher(0), &req(&secret)).unwrap_err();
     assert!(!format!("{err} {err:?}").contains("s3cr3t"));
+}
+
+/// Specification 005, SC-011 and research.md R-54: a check gives up after 10 s and is not
+/// repeated; a large package has no overall limit, only 20 s for each read.
+#[test]
+fn checks_and_packages_have_their_own_limits() {
+    assert_eq!(
+        Timeouts::CHECK.total,
+        Some(tolocha_core::release::CHECK_LIMIT)
+    );
+    assert_eq!(Timeouts::PACKAGE.total, None);
+    assert_eq!(Timeouts::PACKAGE.per_read, Duration::from_secs(20));
+    assert_eq!(Timeouts::PLAYLIST.total, Some(Duration::from_secs(120)));
+    let server = serve(vec![status(503), ok("late")]);
+    let check = UreqFetcher::for_releases();
+    assert_eq!(
+        read_all(&check, &req(&server.url)),
+        Err(FetchError::HttpStatus(503))
+    );
+}
+
+/// A package that arrives slowly, for longer than a read may wait, still arrives whole.
+#[test]
+fn a_slow_download_without_overall_limit_completes() {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/a.apk", listener.local_addr().unwrap());
+    std::thread::spawn(move || {
+        let (mut client, _) = listener.accept().unwrap();
+        let mut request = [0; 1024];
+        let _ = client.read(&mut request);
+        client
+            .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 6\r\n\r\n")
+            .unwrap();
+        for _ in 0..6 {
+            std::thread::sleep(Duration::from_millis(100));
+            client.write_all(b"x").unwrap();
+        }
+    });
+    let fetcher = UreqFetcher::new(
+        Timeouts {
+            connect: Duration::from_secs(2),
+            per_read: Duration::from_millis(300),
+            total: None,
+        },
+        Vec::new(),
+    );
+    assert_eq!(read_all(&fetcher, &req(&url)).unwrap(), "xxxxxx");
 }

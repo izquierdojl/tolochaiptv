@@ -19,6 +19,11 @@ TolochaIPTV es solo un reproductor: **no incluye, sugiere ni distribuye canales 
   dejaron, marca de vistas y paso al siguiente episodio.
 - Logotipos de canal con caché en disco.
 - Funciona sin conexión con la última copia guardada de cada lista.
+- Guía de programación (XMLTV): programa actual, programación de cada canal y parrilla.
+- Datos compartidos entre tus dispositivos por tu propia red: listas, favoritos, historial y
+  posiciones de los vídeos. Desactivado de entrada.
+- Copia de seguridad en un archivo protegido con contraseña, para recuperar o trasladar la
+  configuración.
 - Interfaz en español y en inglés.
 
 ## Instalación
@@ -75,8 +80,20 @@ completo está en [docs/uso.md](docs/uso.md).
 - Sin telemetría ni analítica.
 - Solo se conecta a lo que tú pides: tus listas, sus logotipos y los canales que reproduces, y las
   actualizaciones que hayas activado.
+- La guía de programación solo se descarga si la activas en una lista, desde la dirección que esa
+  lista declara o la que tú escribas. Se guarda en tu dispositivo y su dirección se protege como la de
+  la lista.
+- La comprobación de versiones nuevas consulta `api.github.com` solo cuando pulsas «Buscar
+  actualizaciones» o si activas el aviso (desactivado de entrada). La petición no lleva ningún dato ni
+  identificador tuyo: solo el `User-Agent` `TolochaIPTV/<versión>`.
 - Las direcciones con credenciales se guardan en el almacén seguro del sistema. Si no hay ninguno,
   en un archivo que solo tu usuario puede leer, y la aplicación te avisa.
+- Compartir entre dispositivos está desactivado de entrada: sin activarlo no se abre ningún puerto ni
+  se busca nada. Activado, los dispositivos que unas con un código se hablan **solo por tu red local**,
+  cifrados, con las direcciones de las listas (credenciales incluidas) y lo que has visto. Usa el
+  puerto 47853 (UDP y TCP): si tienes cortafuegos, basta con permitirlo en uno de cada dos equipos.
+  El cifrado usa las bibliotecas `snow` y `spake2`, que no han pasado una auditoría formal.
+- La copia de seguridad va cifrada con la contraseña que elijas; sin ella no se puede recuperar.
 - Las credenciales no se escriben en los registros.
 
 ## Desarrollo

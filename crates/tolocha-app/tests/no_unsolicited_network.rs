@@ -116,3 +116,109 @@ fn videos_are_listed_marked_and_counted_down_offline() {
     assert_eq!(player.tick_countdown(), PlayerEffect::Play(1));
     assert_eq!(run.fetcher.calls(), 0);
 }
+
+/// Specification 005, FR-038: new versions are only asked for when the user asked for it.
+#[test]
+fn versions_are_not_checked_unless_turned_on_and_then_once_a_day() {
+    use tolocha_core::release::{Version, check, check_due, releases_url};
+    use tolocha_core::testing::FakeFetcher;
+
+    let dir = temp_dir();
+    add(&dir, RefreshPolicy::Never);
+    let fetcher = FakeFetcher::new();
+    fetcher.respond(releases_url(), FakeResponse::body("{}"));
+    // Start-up, as the app does it: ask only when due.
+    let launch = |now: i64| {
+        let run = Run::open(&dir, now);
+        let mut settings = run.store.settings().unwrap();
+        let now = tolocha_core::model::Timestamp::from_millis(now);
+        if check_due(settings.update_check, settings.update_checked_at, now) {
+            check(&fetcher, Version::current());
+            settings.update_checked_at = Some(now);
+            run.store.save_settings(&settings).unwrap();
+        }
+    };
+    launch(2_000);
+    assert_eq!(fetcher.calls(), 0, "off by default");
+
+    let run = Run::open(&dir, 2_000);
+    let mut settings = run.store.settings().unwrap();
+    settings.update_check = true;
+    run.store.save_settings(&settings).unwrap();
+    for hour in [1, 2, 20, 24] {
+        launch(hour * 3_600_000);
+    }
+    assert_eq!(fetcher.calls(), 1);
+    launch(26 * 3_600_000);
+    assert_eq!(fetcher.calls(), 2);
+}
+
+/// Specification 005, FR-001 and FR-003: no guide is downloaded before the user chooses it, nor
+/// with it turned off; turned on, once a day.
+#[test]
+fn guides_are_only_downloaded_when_turned_on() {
+    use tolocha_core::guide::schedule::guide_due;
+    use tolocha_core::library::{GuideChoice, guide_state};
+    use tolocha_core::model::GuideMode;
+    use tolocha_core::ports::Clock;
+    use tolocha_store::guide::SqliteGuides;
+
+    const GUIDE: &str = "http://epg.example/guide.xml";
+    let dir = temp_dir();
+    let run = Run::open(&dir, 1_000);
+    let list = format!("#EXTM3U x-tvg-url=\"{GUIDE}\"\n#EXTINF:-1 tvg-id=\"a\",A\nhttp://x/a\n");
+    run.fetcher.respond(URL, FakeResponse::body(list));
+    run.fetcher.respond(GUIDE, FakeResponse::body("<tv/>"));
+    let mut new = NewPlaylist::new(PlaylistSource::from_url(SecretUrl::new(URL)));
+    new.guide = GuideChoice::Off;
+    let id = run
+        .library
+        .add(new, &CancelToken::new(), &mut |_| {})
+        .unwrap()
+        .id;
+    let guides = SqliteGuides::new(&dir);
+    let check = |run: &Run| {
+        let row = run.store.playlists().unwrap().remove(0);
+        if guide_due(&guide_state(&row.guide), run.clock.now()) {
+            run.library
+                .load_guide(row.id, &guides, "es", &CancelToken::new())
+                .unwrap();
+        }
+        // Also when asked for directly, as "Update now" does.
+        run.library
+            .load_guide(row.id, &guides, "es", &CancelToken::new())
+            .unwrap()
+    };
+    for mode in [GuideMode::Off, GuideMode::Ask] {
+        run.store.set_guide_mode(id, mode).unwrap();
+        assert_eq!(check(&run), None);
+        assert_eq!(run.fetcher.calls(), 1, "only the playlist, {mode:?}");
+    }
+    run.library.answer_guide_offer(id, true).unwrap();
+    check(&run);
+    assert!(run.fetcher.calls() > 1);
+}
+
+/// Specification 005, FR-018 and SC-009: with sharing off, nothing listens or connects.
+#[test]
+fn nothing_listens_until_sharing_is_turned_on() {
+    use std::sync::Arc;
+    use tolocha_store::changes::SqliteChanges;
+    use tolocha_sync::{Config, Sharing};
+
+    let dir = temp_dir();
+    let run = Run::open(&dir, 1_000);
+    assert!(!run.store.settings().unwrap().sharing, "off by default");
+    let secrets = tolocha_store::secrets::open_secret_store(&dir, None);
+    let changes = SqliteChanges::new(run.store.as_ref().clone(), Arc::clone(&secrets));
+    let sharing = Sharing::new(
+        Arc::new(changes),
+        secrets,
+        Config::new("x", "linux", "0"),
+        Arc::new(|event| panic!("{event:?}")),
+    );
+    sharing.start();
+    sharing.sync_now();
+    assert_eq!(sharing.address(), None);
+    assert!(!sharing.status().unwrap().in_group);
+}

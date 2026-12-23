@@ -11,8 +11,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use keyring_core::{CredentialStore, Entry};
-use tolocha_core::model::PlaylistId;
-use tolocha_core::ports::{SecretBackend, SecretError, SecretStore};
+use tolocha_core::ports::{SecretBackend, SecretError, SecretId, SecretStore};
 use tolocha_core::redact::SecretUrl;
 
 pub const SECRETS_FILE: &str = "secrets.json";
@@ -83,12 +82,12 @@ impl SystemSecretStore {
         Entry::new_in_store(&self.store, SERVICE, name).map_err(keyring_error)
     }
 
-    fn entry(&self, id: PlaylistId) -> Result<Entry, SecretError> {
-        self.entry_for(&entry_name(&id.0.to_string()))
+    fn entry(&self, id: SecretId) -> Result<Entry, SecretError> {
+        self.entry_for(&entry_name(&id.name()))
     }
 }
 
-/// How the keyring names the secret of a playlist, given its key in `secrets.json`.
+/// How the keyring names a secret, given its key in `secrets.json`.
 fn entry_name(key: &str) -> String {
     format!("playlist-{key}")
 }
@@ -108,13 +107,13 @@ impl SecretStore for SystemSecretStore {
         SecretBackend::System
     }
 
-    fn put(&self, id: PlaylistId, url: &SecretUrl) -> Result<(), SecretError> {
+    fn put(&self, id: SecretId, url: &SecretUrl) -> Result<(), SecretError> {
         self.entry(id)?
             .set_password(url.expose())
             .map_err(keyring_error)
     }
 
-    fn get(&self, id: PlaylistId) -> Result<Option<SecretUrl>, SecretError> {
+    fn get(&self, id: SecretId) -> Result<Option<SecretUrl>, SecretError> {
         match self.entry(id)?.get_password() {
             Ok(url) => Ok(Some(SecretUrl::new(url))),
             Err(keyring_core::Error::NoEntry) => Ok(None),
@@ -122,7 +121,7 @@ impl SecretStore for SystemSecretStore {
         }
     }
 
-    fn delete(&self, id: PlaylistId) -> Result<(), SecretError> {
+    fn delete(&self, id: SecretId) -> Result<(), SecretError> {
         match self.entry(id)?.delete_credential() {
             Ok(()) | Err(keyring_core::Error::NoEntry) => Ok(()),
             Err(err) => Err(keyring_error(err)),
@@ -174,7 +173,7 @@ struct Migrating {
 
 impl Migrating {
     /// The file is of no use once it is empty.
-    fn forget(&self, id: PlaylistId) {
+    fn forget(&self, id: SecretId) {
         if self.file.delete(id).is_err() {
             log::warn!("could not remove a migrated secret from the file");
         }
@@ -187,20 +186,20 @@ impl SecretStore for Migrating {
         SecretBackend::System
     }
 
-    fn put(&self, id: PlaylistId, url: &SecretUrl) -> Result<(), SecretError> {
+    fn put(&self, id: SecretId, url: &SecretUrl) -> Result<(), SecretError> {
         self.system.put(id, url)?;
         self.forget(id);
         Ok(())
     }
 
-    fn get(&self, id: PlaylistId) -> Result<Option<SecretUrl>, SecretError> {
+    fn get(&self, id: SecretId) -> Result<Option<SecretUrl>, SecretError> {
         match self.system.get(id)? {
             Some(url) => Ok(Some(url)),
             None => self.file.get(id),
         }
     }
 
-    fn delete(&self, id: PlaylistId) -> Result<(), SecretError> {
+    fn delete(&self, id: SecretId) -> Result<(), SecretError> {
         self.system.delete(id)?;
         self.forget(id);
         Ok(())
@@ -266,22 +265,22 @@ impl SecretStore for OwnerOnlyFile {
         SecretBackend::OwnerOnlyFile
     }
 
-    fn put(&self, id: PlaylistId, url: &SecretUrl) -> Result<(), SecretError> {
+    fn put(&self, id: SecretId, url: &SecretUrl) -> Result<(), SecretError> {
         let _guard = self.lock.lock().unwrap_or_else(PoisonError::into_inner);
         let mut map = self.read();
-        map.insert(id.0.to_string(), url.expose().to_owned());
+        map.insert(id.name(), url.expose().to_owned());
         self.write(&map)
     }
 
-    fn get(&self, id: PlaylistId) -> Result<Option<SecretUrl>, SecretError> {
+    fn get(&self, id: SecretId) -> Result<Option<SecretUrl>, SecretError> {
         let _guard = self.lock.lock().unwrap_or_else(PoisonError::into_inner);
-        Ok(self.read().remove(&id.0.to_string()).map(SecretUrl::new))
+        Ok(self.read().remove(&id.name()).map(SecretUrl::new))
     }
 
-    fn delete(&self, id: PlaylistId) -> Result<(), SecretError> {
+    fn delete(&self, id: SecretId) -> Result<(), SecretError> {
         let _guard = self.lock.lock().unwrap_or_else(PoisonError::into_inner);
         let mut map = self.read();
-        if map.remove(&id.0.to_string()).is_some() {
+        if map.remove(&id.name()).is_some() {
             self.write(&map)?;
         }
         Ok(())

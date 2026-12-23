@@ -9,6 +9,8 @@ pub enum MenuItem {
     AddFavorite,
     RemoveFavorite,
     Move,
+    /// The programmes of the channel; only with a guide.
+    Schedule,
     /// A video left halfway, without going on from there.
     FromStart,
     MarkWatched,
@@ -51,6 +53,17 @@ impl ContextMenu {
         favorites: usize,
         video: VideoItems,
     ) -> Option<Self> {
+        Self::for_row(target, is_favorite, favorites, video, false)
+    }
+
+    /// As [`for_target`](Self::for_target), for a channel that may have programmes.
+    pub fn for_row(
+        target: Target,
+        is_favorite: bool,
+        favorites: usize,
+        video: VideoItems,
+        schedule: bool,
+    ) -> Option<Self> {
         let mut items = Vec::new();
         if is_favorite {
             items.push(MenuItem::RemoveFavorite);
@@ -59,6 +72,9 @@ impl ContextMenu {
         }
         if target.group == GroupRef::Favorites && favorites >= 2 {
             items.push(MenuItem::Move);
+        }
+        if schedule && target.channel.is_some() {
+            items.push(MenuItem::Schedule);
         }
         if video.resumable && target.channel.is_some() {
             items.push(MenuItem::FromStart);

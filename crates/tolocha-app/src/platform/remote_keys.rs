@@ -12,6 +12,7 @@ const MEDIA_PREVIOUS: i32 = 88;
 const MEDIA_PLAY: i32 = 126;
 const MEDIA_PAUSE: i32 = 127;
 const INFO: i32 = 165;
+const GUIDE: i32 = 172;
 const CHANNEL_UP: i32 = 166;
 const CHANNEL_DOWN: i32 = 167;
 const MEDIA_TOP_MENU: i32 = 226;
@@ -30,6 +31,7 @@ pub fn key_text(key_code: i32) -> Option<SharedString> {
         // Play and Pause alone also toggle: the player has a single pause state.
         MEDIA_PLAY_PAUSE | MEDIA_PLAY | MEDIA_PAUSE => Key::Pause.into(),
         INFO => "i".into(),
+        GUIDE => "g".into(),
         MEDIA_TOP_MENU | TV_MEDIA_CONTEXT_MENU => Key::Menu.into(),
         _ => return None,
     })

@@ -15,19 +15,32 @@ use ureq::Agent;
 pub struct Timeouts {
     pub connect: Duration,
     pub per_read: Duration,
-    pub total: Duration,
+    /// `None`: a download may take as long as it keeps arriving.
+    pub total: Option<Duration>,
 }
 
 impl Timeouts {
     pub const PLAYLIST: Self = Self {
         connect: Duration::from_secs(10),
         per_read: Duration::from_secs(20),
-        total: Duration::from_secs(120),
+        total: Some(Duration::from_secs(120)),
     };
     pub const LOGO: Self = Self {
         connect: Duration::from_secs(5),
         per_read: Duration::from_secs(5),
-        total: Duration::from_secs(10),
+        total: Some(Duration::from_secs(10)),
+    };
+    /// The check for a new version (specification 005, SC-011).
+    pub const CHECK: Self = Self {
+        connect: Duration::from_secs(5),
+        per_read: Duration::from_secs(10),
+        total: Some(tolocha_core::release::CHECK_LIMIT),
+    };
+    /// The package of a new version, well over 100 MB (research.md R-54).
+    pub const PACKAGE: Self = Self {
+        connect: Duration::from_secs(10),
+        per_read: Duration::from_secs(20),
+        total: None,
     };
 }
 
@@ -54,11 +67,21 @@ impl UreqFetcher {
         Self::new(Timeouts::LOGO, Vec::new())
     }
 
+    /// The check for a new version: one attempt.
+    pub fn for_releases() -> Self {
+        Self::new(Timeouts::CHECK, Vec::new())
+    }
+
+    /// The package of a new version: not resumed, a cut starts again.
+    pub fn for_packages() -> Self {
+        Self::new(Timeouts::PACKAGE, Vec::new())
+    }
+
     pub fn new(timeouts: Timeouts, retry_delays: Vec<Duration>) -> Self {
         let agent: Agent = Agent::config_builder()
             .timeout_connect(Some(timeouts.connect))
             .timeout_per_read(Some(timeouts.per_read))
-            .timeout_global(Some(timeouts.total))
+            .timeout_global(timeouts.total)
             .user_agent(DEFAULT_USER_AGENT)
             .http_status_as_error(true)
             .tls_config(tls_config())

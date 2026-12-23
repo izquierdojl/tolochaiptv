@@ -23,6 +23,8 @@ fn draft(name: &str, source: StoredSource) -> PlaylistDraft {
         referrer: None,
         refresh: RefreshPolicy::OnStartup,
         last_used_at: Timestamp(1_000),
+        guide_mode: Default::default(),
+        guide_custom: None,
     }
 }
 
@@ -205,4 +207,68 @@ fn delete_cascades_to_dependent_rows() {
     assert!(store.history(id).unwrap().is_empty());
     assert!(store.hidden_groups(id).unwrap().is_empty());
     assert_eq!(store.delete_playlist(id), Err(StoreError::NotFound));
+}
+
+/// Specification 005: the guide of a playlist is stored like its address, and an address with
+/// credentials never reaches the database.
+#[test]
+fn guide_columns_round_trip() {
+    use tolocha_core::guide::{GuideError, GuideOutcome, GuideSummary};
+    use tolocha_core::model::GuideMode;
+    use tolocha_core::ports::{GuideInfo, StoredUrl};
+
+    let store = SqliteStore::open(&common::temp_dir(), None).unwrap();
+    let mut d = draft("Uno", plain_url("http://h.tv/a.m3u"));
+    d.guide_mode = GuideMode::Custom;
+    d.guide_custom = Some(StoredUrl {
+        url: Some(SecretUrl::new("http://g.tv/x.xml?password=p4ss")),
+        redacted: RedactedUrl::from_raw("http://g.tv/x.xml?password=p4ss"),
+        has_secret: true,
+    });
+    let id = store.upsert_playlist(&d).unwrap();
+    let guide = store.playlists().unwrap().remove(0).guide;
+    assert_eq!(guide.mode, GuideMode::Custom);
+    let custom = guide.custom.unwrap();
+    assert!(custom.has_secret && custom.url.is_none());
+    assert!(!custom.redacted.as_str().contains("p4ss"));
+    assert_eq!(guide.declared, None);
+
+    let declared = StoredUrl {
+        url: Some(SecretUrl::new("http://g.tv/d.xml")),
+        redacted: RedactedUrl::from_raw("http://g.tv/d.xml"),
+        has_secret: false,
+    };
+    store.set_declared_guide(id, Some(&declared)).unwrap();
+    store.set_guide_mode(id, GuideMode::Auto).unwrap();
+    for outcome in [
+        GuideOutcome::Ok(GuideSummary {
+            channels: 3,
+            programmes: 40,
+            discarded: 2,
+            truncated: true,
+        }),
+        GuideOutcome::Failed(GuideError::HttpStatus(503)),
+        GuideOutcome::Failed(GuideError::Certificate(CertificateProblem::Expired)),
+        GuideOutcome::Failed(GuideError::NoMatch),
+        GuideOutcome::Failed(GuideError::UnsupportedFormat),
+        GuideOutcome::Failed(GuideError::NoSpace),
+    ] {
+        let info = GuideInfo {
+            success_at: Some(Timestamp(5)),
+            outcome: Some(outcome),
+            attempted_at: Some(Timestamp(9)),
+            attempts: 2,
+            ..GuideInfo::default()
+        };
+        store.record_guide(id, &info).unwrap();
+        let guide = store.playlists().unwrap().remove(0).guide;
+        assert_eq!(guide.outcome, Some(outcome));
+        assert_eq!(
+            (guide.success_at, guide.attempted_at, guide.attempts),
+            (Some(Timestamp(5)), Some(Timestamp(9)), 2)
+        );
+        assert_eq!(guide.declared.as_ref(), Some(&declared));
+    }
+    store.set_declared_guide(id, None).unwrap();
+    assert_eq!(store.playlists().unwrap().remove(0).guide.declared, None);
 }

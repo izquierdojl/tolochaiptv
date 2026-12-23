@@ -6,6 +6,7 @@ export component TextField inherits VerticalLayout {
     in property <string> placeholder;
     in-out property <string> text;
     in property <bool> enabled: true;
+    in property <bool> password;
     out property <bool> has-focus: input.has-focus;
     callback edited(text: string);
     // The field took the keyboard focus (click or tap).
@@ -49,6 +50,7 @@ export component TextField inherits VerticalLayout {
             text <=> root.text;
             enabled: root.enabled;
             single-line: true;
+            input-type: root.password ? InputType.password : InputType.text;
             color: Theme.foreground;
             font-size: Theme.font-channel;
             vertical-alignment: center;

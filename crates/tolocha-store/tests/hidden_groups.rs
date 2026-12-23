@@ -20,6 +20,8 @@ fn playlist(store: &SqliteStore, name: &str) -> PlaylistId {
             referrer: None,
             refresh: RefreshPolicy::Never,
             last_used_at: Timestamp(0),
+            guide_mode: Default::default(),
+            guide_custom: None,
         })
         .unwrap()
 }

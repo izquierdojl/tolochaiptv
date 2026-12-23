@@ -1,0 +1,289 @@
+// Sharing data between devices (specification 005, block B). State lives in
+// src/controllers/sharing.rs.
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "../theme.slint";
+import { FocusButton } from "../components/focus_button.slint";
+import { TextField } from "../components/text_field.slint";
+import { CodeInput, CodeText } from "../components/code_input.slint";
+
+export enum SharingPageKind { off, consent, show-code, search, enter-code, joining, group, rename, confirm-remove, confirm-leave }
+export enum SharingFocusKind { show, enter, back, accept, cancel, found, key, remove, add, sync-now, rename, leave, name, save }
+export enum SharingMessage { none, incompatible, removed, network, wrong-code, code-expired, failed }
+
+export struct SharingDevice {
+    name: string,
+    connected: bool,
+    last-contact: string,
+}
+
+export global SharingBridge {
+    in property <SharingPageKind> page;
+    in property <SharingFocusKind> focused;
+    // Which found device, key or removal button has the focus.
+    in property <int> focused-index;
+    in property <SharingMessage> message;
+    in property <[SharingDevice]> devices;
+    in property <[string]> found;
+    in property <bool> pending;
+    in property <string> own-name;
+    in property <string> code;
+    in property <string> typed;
+    // The device being removed.
+    in property <string> subject;
+    in-out property <string> new-name;
+    callback name-edited(text: string);
+    callback name-clicked();
+    callback clicked(button: SharingFocusKind, index: int);
+    callback release-focus();
+}
+
+export component SharingView inherits Rectangle {
+    background: Theme.surface;
+
+    property <SharingFocusKind> focused: SharingBridge.focused;
+    property <SharingPageKind> page: SharingBridge.page;
+    changed focused => { root.apply-focus(); }
+    changed page => { root.apply-focus(); }
+    init => { root.apply-focus(); }
+
+    function apply-focus() {
+        if root.page == SharingPageKind.rename && root.focused == SharingFocusKind.name {
+            name-slot.grab();
+        } else {
+            SharingBridge.release-focus();
+        }
+    }
+
+    function message-text(m: SharingMessage) -> string {
+        if m == SharingMessage.incompatible { return @tr("A device has another version of TolochaIPTV. Update all of them to share."); }
+        if m == SharingMessage.removed { return @tr("This device was removed from the group. It keeps its data."); }
+        if m == SharingMessage.network { return @tr("The network could not be used. Another application may be using the port."); }
+        if m == SharingMessage.wrong-code { return @tr("The code is wrong or no longer valid."); }
+        if m == SharingMessage.code-expired { return @tr("The code is no longer valid. Show another one."); }
+        if m == SharingMessage.failed { return @tr("It could not be done."); }
+        return "";
+    }
+
+    ScrollView {
+        VerticalLayout {
+            alignment: start;
+            padding: 3 * Theme.spacing;
+            padding-left: max(3 * Theme.spacing, (root.width - (Theme.tv ? 1200px : 720px)) / 2);
+            padding-right: self.padding-left;
+            spacing: 2 * Theme.spacing;
+
+            Text {
+                text: @tr("Sharing");
+                color: Theme.foreground;
+                font-size: Theme.font-title;
+                font-weight: Theme.weight-strong;
+            }
+            if SharingBridge.message != SharingMessage.none: Text {
+                text: root.message-text(SharingBridge.message);
+                color: Theme.danger-text;
+                font-size: Theme.font-channel;
+                wrap: word-wrap;
+            }
+
+            if SharingBridge.page == SharingPageKind.off: Text {
+                text: @tr("Share your lists, favorites and what you watch between your devices, over your own network. Nothing goes to the Internet.");
+                color: Theme.muted;
+                font-size: Theme.font-secondary;
+                wrap: word-wrap;
+            }
+            if SharingBridge.page == SharingPageKind.off: HorizontalLayout {
+                alignment: start;
+                spacing: Theme.spacing;
+                FocusButton {
+                    text: @tr("Show a code");
+                    focused: root.focused == SharingFocusKind.show;
+                    clicked => { SharingBridge.clicked(SharingFocusKind.show, 0); }
+                }
+                FocusButton {
+                    text: @tr("Enter a code");
+                    focused: root.focused == SharingFocusKind.enter;
+                    clicked => { SharingBridge.clicked(SharingFocusKind.enter, 0); }
+                }
+                FocusButton {
+                    text: @tr("Back");
+                    focused: root.focused == SharingFocusKind.back;
+                    clicked => { SharingBridge.clicked(SharingFocusKind.back, 0); }
+                }
+            }
+
+            if SharingBridge.page == SharingPageKind.consent: Text {
+                text: @tr("The devices you join will have your lists, including their addresses with user names and passwords, your favorites and what you have watched. They travel encrypted, only between your devices.");
+                color: Theme.foreground;
+                font-size: Theme.font-channel;
+                wrap: word-wrap;
+            }
+
+            if SharingBridge.page == SharingPageKind.show-code: Text {
+                text: @tr("On the other device, open Settings, Sharing, “Enter a code”, and choose “{}”.", SharingBridge.own-name);
+                color: Theme.muted;
+                font-size: Theme.font-secondary;
+                wrap: word-wrap;
+            }
+            if SharingBridge.page == SharingPageKind.show-code: CodeText {
+                code: SharingBridge.code;
+            }
+            if SharingBridge.page == SharingPageKind.show-code: Text {
+                text: @tr("It works once, for 10 minutes.");
+                color: Theme.muted;
+                font-size: Theme.font-secondary;
+                horizontal-alignment: center;
+            }
+
+            if SharingBridge.page == SharingPageKind.search: Text {
+                text: SharingBridge.found.length == 0
+                    ? @tr("Looking for a device that shows a code. Both have to be on the same network.")
+                    : @tr("Choose the device that shows the code.");
+                color: Theme.muted;
+                font-size: Theme.font-secondary;
+                wrap: word-wrap;
+            }
+            if SharingBridge.page == SharingPageKind.search: VerticalLayout {
+                spacing: Theme.spacing;
+                for name[i] in SharingBridge.found: FocusButton {
+                    text: name;
+                    focused: root.focused == SharingFocusKind.found && SharingBridge.focused-index == i;
+                    clicked => { SharingBridge.clicked(SharingFocusKind.found, i); }
+                }
+            }
+
+            if SharingBridge.page == SharingPageKind.enter-code: CodeInput {
+                typed: SharingBridge.typed;
+                focused-key: root.focused == SharingFocusKind.key ? SharingBridge.focused-index : -1;
+                pressed(key) => { SharingBridge.clicked(SharingFocusKind.key, key); }
+            }
+
+            if SharingBridge.page == SharingPageKind.joining: Text {
+                text: @tr("Joining…");
+                color: Theme.foreground;
+                font-size: Theme.font-channel;
+            }
+
+            if SharingBridge.page == SharingPageKind.group: Text {
+                text: SharingBridge.devices.length == 0 ? @tr("No other device yet.")
+                    : SharingBridge.pending ? @tr("Some changes have not reached every device yet.")
+                    : @tr("Everything is up to date.");
+                color: Theme.muted;
+                font-size: Theme.font-secondary;
+                wrap: word-wrap;
+            }
+            if SharingBridge.page == SharingPageKind.group: VerticalLayout {
+                spacing: Theme.spacing;
+                for device[i] in SharingBridge.devices: HorizontalLayout {
+                    spacing: Theme.spacing;
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        alignment: center;
+                        Text {
+                            text: device.name;
+                            color: Theme.foreground;
+                            font-size: Theme.font-channel;
+                            overflow: elide;
+                        }
+                        Text {
+                            text: device.connected ? @tr("Connected")
+                                : device.last-contact == "" ? @tr("No contact yet")
+                                : @tr("Last contact: {}", device.last-contact);
+                            color: Theme.muted;
+                            font-size: Theme.font-secondary;
+                            overflow: elide;
+                        }
+                    }
+                    FocusButton {
+                        text: @tr("Remove");
+                        focused: root.focused == SharingFocusKind.remove && SharingBridge.focused-index == i;
+                        clicked => { SharingBridge.clicked(SharingFocusKind.remove, i); }
+                    }
+                }
+            }
+            if SharingBridge.page == SharingPageKind.group: HorizontalLayout {
+                alignment: start;
+                spacing: Theme.spacing;
+                FocusButton {
+                    text: @tr("Add a device");
+                    focused: root.focused == SharingFocusKind.add;
+                    clicked => { SharingBridge.clicked(SharingFocusKind.add, 0); }
+                }
+                FocusButton {
+                    text: @tr("Sync now");
+                    focused: root.focused == SharingFocusKind.sync-now;
+                    clicked => { SharingBridge.clicked(SharingFocusKind.sync-now, 0); }
+                }
+            }
+            if SharingBridge.page == SharingPageKind.group: HorizontalLayout {
+                alignment: start;
+                spacing: Theme.spacing;
+                FocusButton {
+                    text: @tr("Change name");
+                    focused: root.focused == SharingFocusKind.rename;
+                    clicked => { SharingBridge.clicked(SharingFocusKind.rename, 0); }
+                }
+                FocusButton {
+                    text: @tr("Stop sharing");
+                    focused: root.focused == SharingFocusKind.leave;
+                    clicked => { SharingBridge.clicked(SharingFocusKind.leave, 0); }
+                }
+                FocusButton {
+                    text: @tr("Back");
+                    focused: root.focused == SharingFocusKind.back;
+                    clicked => { SharingBridge.clicked(SharingFocusKind.back, 0); }
+                }
+            }
+
+            // Always there, so that it keeps its text while the page changes under it.
+            name-slot := VerticalLayout {
+                visible: SharingBridge.page == SharingPageKind.rename;
+                height: self.visible ? self.preferred-height : 0px;
+                public function grab() { name-field.grab-focus(); }
+                name-field := TextField {
+                    label: @tr("Name of this device");
+                    text <=> SharingBridge.new-name;
+                    enabled: parent.visible;
+                    edited(t) => { SharingBridge.name-edited(t); }
+                    focused => { SharingBridge.name-clicked(); }
+                }
+            }
+
+            if SharingBridge.page == SharingPageKind.confirm-remove: Text {
+                text: @tr("Remove “{}” from the group? It keeps the data it already has.", SharingBridge.subject);
+                color: Theme.foreground;
+                font-size: Theme.font-channel;
+                wrap: word-wrap;
+            }
+            if SharingBridge.page == SharingPageKind.confirm-leave: Text {
+                text: @tr("Stop sharing on this device? It keeps its data, and will no longer get the changes of the others.");
+                color: Theme.foreground;
+                font-size: Theme.font-channel;
+                wrap: word-wrap;
+            }
+
+            if SharingBridge.page != SharingPageKind.off && SharingBridge.page != SharingPageKind.group
+                && SharingBridge.page != SharingPageKind.joining: HorizontalLayout {
+                alignment: center;
+                spacing: Theme.spacing;
+                if SharingBridge.page == SharingPageKind.rename: FocusButton {
+                    text: @tr("Save");
+                    primary: true;
+                    focused: root.focused == SharingFocusKind.save;
+                    clicked => { SharingBridge.clicked(SharingFocusKind.save, 0); }
+                }
+                FocusButton {
+                    text: @tr("Cancel");
+                    focused: root.focused == SharingFocusKind.cancel;
+                    clicked => { SharingBridge.clicked(SharingFocusKind.cancel, 0); }
+                }
+                if SharingBridge.page == SharingPageKind.consent || SharingBridge.page == SharingPageKind.confirm-remove
+                    || SharingBridge.page == SharingPageKind.confirm-leave: FocusButton {
+                    text: SharingBridge.page == SharingPageKind.consent ? @tr("Share")
+                        : SharingBridge.page == SharingPageKind.confirm-remove ? @tr("Remove") : @tr("Stop sharing");
+                    focused: root.focused == SharingFocusKind.accept;
+                    clicked => { SharingBridge.clicked(SharingFocusKind.accept, 0); }
+                }
+            }
+        }
+    }
+}

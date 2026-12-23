@@ -4,17 +4,21 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
+use slint::ComponentHandle as _;
 use tolocha_core::library::Loaded;
-use tolocha_core::model::{LoadError, LoadOutcome, PlaylistId};
+use tolocha_core::model::{GuideMode, LoadError, LoadOutcome, PlaylistId};
 use tolocha_core::navigator::group_norm;
 use tolocha_core::ports::{CancelToken, Clock, Store, StoredPlaylist};
 use tolocha_core::refresh::announce_failure;
 use tolocha_core::search::SearchIndex;
+use tolocha_ui::FormBridge;
 use tolocha_ui::Screen;
 use tolocha_ui::controllers::confirm::{Confirm, ConfirmKind};
 use tolocha_ui::controllers::notifications::Notice;
 use tolocha_ui::controllers::playlist_form::PlaylistForm;
-use tolocha_ui::controllers::playlists::{PlaylistRow, PlaylistsEffect, PlaylistsView, RowStatus};
+use tolocha_ui::controllers::playlists::{
+    PlaylistRow, PlaylistsEffect, PlaylistsView, RowStatus, guide_status,
+};
 use tolocha_ui::controllers::settings::{GroupToggle, SettingsEffect, SettingsView};
 use tolocha_ui::present;
 
@@ -42,6 +46,8 @@ impl Ui {
         self.stored_playlists()
             .into_iter()
             .map(|p| PlaylistRow {
+                copy_of: self.copy_of(p.id),
+                guide: guide_status(&p, self.guides.loading.contains(&p.id)),
                 id: p.id,
                 name: p.name.as_str().to_owned(),
                 active: shown == Some(p.id),
@@ -71,7 +77,7 @@ impl Ui {
     }
 
     /// Updates the manager if it is open (a refresh finished, a playlist changed).
-    fn update_playlists(&mut self) {
+    pub(super) fn update_playlists(&mut self) {
         let rows = self.playlist_rows();
         let app = self.window();
         if let View::Playlists(view) = &mut self.view {
@@ -106,7 +112,10 @@ impl Ui {
                 }
             }
             PlaylistsEffect::Edit(id) => self.open_edit(id),
-            PlaylistsEffect::RefreshNow(id) => self.refresh(id),
+            PlaylistsEffect::RefreshNow(id) => {
+                self.guides.forced.insert(id);
+                self.refresh(id);
+            }
             PlaylistsEffect::SetRefresh(id, policy) => {
                 if let Err(err) = self.services.library.set_refresh(id, policy) {
                     log::warn!("could not change the refresh policy: {err}");
@@ -139,8 +148,11 @@ impl Ui {
             if let (Some(app), Some(state)) = (self.window(), &self.browse) {
                 present::browse(&app, &state.browse, &state.name);
             }
+            self.guide_offer();
         } else {
-            self.show_welcome();
+            // The shown list may have been deleted from another device: show one of the
+            // others, or the first screen if there is none.
+            self.start();
         }
     }
 
@@ -162,7 +174,7 @@ impl Ui {
     }
 
     /// The library writes the settings too (active playlist): keep the copy in step.
-    fn reload_settings(&mut self) {
+    pub(super) fn reload_settings(&mut self) {
         match self.services.store.settings() {
             Ok(settings) => self.settings = settings,
             Err(err) => log::warn!("could not read settings: {err}"),
@@ -182,6 +194,8 @@ impl Ui {
         let form = PlaylistForm::edit(row, taken);
         if let Some(app) = self.window() {
             present::form(&app, &form, true);
+            app.global::<FormBridge>()
+                .set_copy_of(self.copy_of(id).into());
         }
         self.view = View::Form {
             form: Box::new(form),
@@ -216,6 +230,8 @@ impl Ui {
                 self.update_logo_headers();
                 if source_changed {
                     self.refresh(id);
+                } else {
+                    self.guide_changed(id);
                 }
                 self.open_playlists();
             }
@@ -262,6 +278,11 @@ impl Ui {
             return;
         }
         self.update_playlists();
+        if !self.copy_of(id).is_empty()
+            && let Ok(Some(list)) = self.services.changes.uid_of(id)
+        {
+            self.services.sharing.refresh_file(list);
+        }
         let library = Arc::clone(&self.services.library);
         self.services.workers.run(move || {
             let result = library.load(id, &CancelToken::new(), &mut |_| {});
@@ -284,6 +305,11 @@ impl Ui {
                     self.push_notices([Notice::RefreshFailed]);
                 }
             }
+        }
+        if self.guides.forced.remove(&id) {
+            self.guide_refresh_now(id);
+        } else {
+            self.guide_check();
         }
         self.update_playlists();
     }
@@ -355,7 +381,14 @@ impl Ui {
             self.settings.language,
             self.settings.startup_channel,
             groups,
-        );
+        )
+        .with_update_check(self.settings.update_check)
+        .with_guide(self.browse.as_ref().map(|state| {
+            self.stored_playlists().into_iter().any(|p| {
+                p.id == state.playlist
+                    && matches!(p.guide.mode, GuideMode::Auto | GuideMode::Custom)
+            })
+        }));
         self.present_settings(&view);
         self.view = View::Settings(view);
         self.set_screen(Screen::Settings);
@@ -388,6 +421,30 @@ impl Ui {
                 self.save_settings();
             }
             SettingsEffect::GroupHidden { norm, hidden } => self.set_group_hidden(&norm, hidden),
+            SettingsEffect::UpdateCheck(on) => {
+                self.settings.update_check = on;
+                self.save_settings();
+            }
+            SettingsEffect::Guide(on) => {
+                if let Some(id) = self.browse.as_ref().map(|s| s.playlist) {
+                    if let Err(err) = self.services.library.set_guide_on(id, on) {
+                        log::warn!("could not save the choice of guide: {err}");
+                    }
+                    self.guide_changed(id);
+                }
+            }
+            SettingsEffect::OpenSharing => {
+                self.open_sharing();
+                return;
+            }
+            SettingsEffect::OpenBackup => {
+                self.open_backup();
+                return;
+            }
+            SettingsEffect::OpenAbout => {
+                self.open_about();
+                return;
+            }
             SettingsEffect::Close => {
                 self.leave_secondary_view();
                 return;
@@ -398,7 +455,7 @@ impl Ui {
         }
     }
 
-    fn save_settings(&self) {
+    pub(super) fn save_settings(&self) {
         if let Err(err) = self.services.store.save_settings(&self.settings) {
             log::warn!("could not save settings: {err}");
         }

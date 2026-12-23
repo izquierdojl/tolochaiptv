@@ -34,6 +34,27 @@ hay que desinstalarlas primero, y al hacerlo se borran las listas y los ajustes 
 A partir de la primera versión firmada con la clave del proyecto, cada versión se instala sobre la
 anterior conservando los datos.
 
+## Actualizar desde la aplicación
+
+En **Ajustes, Acerca de TolochaIPTV**, pulsa **Buscar actualizaciones** y, si hay versión nueva,
+**Actualizar**. La aplicación descarga el APK, comprueba su tamaño y su huella, que está firmado con la
+misma clave que el instalado y que es más reciente, y lo entrega al instalador de Android, que pide tu
+confirmación. Los datos se conservan.
+
+- La primera vez hay que permitir que TolochaIPTV instale aplicaciones; la propia página abre ese ajuste.
+  Algunos televisores no tienen esa pantalla y abren la de seguridad.
+- Hace falta libre el doble del tamaño del APK.
+- Si la descarga se corta, empieza de nuevo. El archivo se borra al terminar, al cancelar y al arrancar.
+- Una instalación de depuración o firmada con otra clave no se puede actualizar así.
+
+Permisos que pide la aplicación: acceso a internet y `REQUEST_INSTALL_PACKAGES` (instalar la versión
+nueva cuando tú lo pides) y `CHANGE_WIFI_MULTICAST_STATE` (encontrar tus otros dispositivos al
+compartir).
+
+Mientras compartes o buscas un dispositivo, la aplicación pide al wifi que deje pasar los anuncios de
+la red, lo que gasta algo de batería; lo suelta al pasar a segundo plano, momento en que también se
+cierra la conexión con los demás.
+
 ## Credenciales
 
 Las direcciones con usuario, contraseña o token se guardan cifradas con una clave del Android

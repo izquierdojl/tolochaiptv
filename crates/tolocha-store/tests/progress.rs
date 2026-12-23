@@ -25,6 +25,8 @@ fn draft(name: &str) -> PlaylistDraft {
         referrer: None,
         refresh: RefreshPolicy::OnStartup,
         last_used_at: Timestamp(0),
+        guide_mode: Default::default(),
+        guide_custom: None,
     }
 }
 
@@ -115,12 +117,42 @@ fn the_migration_keeps_what_there_was() {
     drop(store);
     let db = Db::open(&db_path).unwrap();
     db.call(|c| {
-        c.execute_batch("DROP TABLE video_progress; DELETE FROM schema_version WHERE version > 2;")
+        c.execute_batch(
+            "DROP TABLE video_progress; DELETE FROM schema_version WHERE version > 2;",
+        )?;
+        // What later versions added to the playlists.
+        for column in [
+            "guide_mode",
+            "guide_url",
+            "guide_redacted",
+            "guide_has_secret",
+            "guide_declared_url",
+            "guide_declared_redacted",
+            "guide_declared_has_secret",
+            "guide_success_at",
+            "guide_outcome",
+            "guide_attempted_at",
+            "guide_attempts",
+        ] {
+            c.execute_batch(&format!("ALTER TABLE playlists DROP COLUMN {column}"))?;
+        }
+        c.execute_batch("DROP INDEX playlists_uid; DROP TABLE sync_items; DROP TABLE sync_peers")?;
+        for column in [
+            "uid",
+            "origin_device",
+            "origin_hash",
+            "horizon_ms",
+            "horizon_n",
+            "horizon_device",
+        ] {
+            c.execute_batch(&format!("ALTER TABLE playlists DROP COLUMN {column}"))?;
+        }
+        Ok(())
     })
     .unwrap();
     drop(db);
     let store = SqliteStore::open(&dir, None).unwrap();
-    assert_eq!(SCHEMA_VERSION, 3);
+    assert_eq!(SCHEMA_VERSION, 5);
     assert_eq!(store.history(id).unwrap().len(), 1);
     store.save_progress(id, &progress("a", 1)).unwrap();
     assert_eq!(all(&store, id).len(), 1);

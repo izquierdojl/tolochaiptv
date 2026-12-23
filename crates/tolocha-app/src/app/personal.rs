@@ -159,7 +159,8 @@ impl Ui {
         let is_favorite = state.browse.is_favorite(&target.key);
         let count = state.favorites.items().len();
         let video = self.video_items(&target);
-        self.menu = ContextMenu::for_target(target, is_favorite, count, video);
+        let schedule = target.channel.is_some_and(|c| self.guide_has(c));
+        self.menu = ContextMenu::for_row(target, is_favorite, count, video, schedule);
         if let Some(app) = self.window() {
             present::menu(&app, self.menu.as_ref());
         }
@@ -185,6 +186,11 @@ impl Ui {
                         self.toggle_favorite(target.key, &target.name);
                     }
                     MenuItem::Move => self.browse_select(|b| b.start_move()),
+                    MenuItem::Schedule => {
+                        if let Some(channel) = target.channel {
+                            self.open_schedule(channel);
+                        }
+                    }
                     MenuItem::FromStart => {
                         if let Some(channel) = target.channel {
                             self.play_from_start(channel);
@@ -230,6 +236,11 @@ impl Ui {
             self.dismiss_notice();
             return;
         };
+        if let (ConfirmKind::GuideOffer(_), Some(id)) = (&pending.kind, pending.playlist) {
+            self.show_notice();
+            self.guide_answer(id, confirmed);
+            return;
+        }
         if let (true, Some(id)) = (confirmed, pending.playlist) {
             self.show_notice();
             self.delete_playlist(id);

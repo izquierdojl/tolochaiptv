@@ -128,11 +128,102 @@ se recuerda para ese canal, también después de cerrar la aplicación. El telet
 fotogramas perdidos. También la resolución y la frecuencia de la pantalla, y el uso de procesador y de
 memoria del equipo (el procesador, no en Android). Lo que la transmisión o el sistema no indican aparece como «No disponible».
 
+## Guía de programación
+
+La guía es la de tu lista (XMLTV) u otra dirección que indiques; la aplicación no trae ninguna.
+
+- **Activarla**: al añadir una lista que declara guía, deja marcada «Guía». En las listas que ya
+  tenías, la aplicación lo pregunta una sola vez al actualizarlas. Si una lista no se actualiza nunca
+  (por ejemplo, un archivo local), edítala en «Listas» y elige la guía allí, o usa «Ajustes» →
+  «Guía de la lista».
+- **Actualización**: se renueva sola una vez al día y con «Actualizar ahora».
+- **En la lista y en la información**: cada canal con guía muestra el programa en emisión y su avance;
+  la información añade el siguiente.
+- **Programación de un canal**: menú contextual → «Programación», o el botón «Programación» de la
+  información.
+- **Parrilla de la carpeta**: `G`, la tecla Guía del mando o el botón «Guía».
+
+| Tecla | Parrilla | Programación de un canal |
+|---|---|---|
+| `←` `→` | Programa anterior o siguiente | Día anterior o siguiente |
+| `↑` `↓` | Canal de arriba o de abajo, a la misma hora | Programa anterior o siguiente |
+| RePág, AvPág, CH+, CH− | Página de canales | Página de programas |
+| Inicio | Ahora | Ahora |
+| Intro, OK | Ver el canal si está en emisión; si no, la ficha | Ficha |
+| Menú, clic derecho, pulsación larga | Ficha | |
+| Esc, Atrás, `G` | Cerrar | Cerrar |
+
+En la parrilla, para cambiar de carpeta sube desde el primer canal y usa `←` y `→`. Las horas se
+muestran en la zona horaria del dispositivo.
+
 ## Ajustes
 
 - **Idioma**.
 - **Canal al arrancar**: ninguno o el último visto.
+- **Avisar de versiones nuevas**: desactivado de entrada. Activado, la aplicación lo comprueba al
+  arrancar, como mucho una vez al día, y avisa una sola vez de cada versión.
+- **Acerca de TolochaIPTV**: versión, licencia y actualizaciones.
+- **Guía de la lista**: activa o desactiva la guía de la lista en uso.
+- **Compartir**: tus dispositivos (véase más abajo).
+- **Copia de seguridad**: exportar e importar la configuración.
 - **Grupos**: oculta los que no quieras ver.
+
+## Compartir entre dispositivos
+
+Los dispositivos de un grupo tienen las mismas listas, favoritos, grupos ocultos, historial,
+posiciones de los vídeos y pistas elegidas. No se comparten el idioma, el canal al arrancar ni la
+lista en uso. Todo va por tu red local, cifrado; cada dispositivo guarda su copia completa y funciona
+aunque los demás estén apagados.
+
+**Unir dos dispositivos** (los dos en la misma red y con la aplicación abierta):
+
+1. En el que ya está configurado, **Ajustes → Compartir → Mostrar código**.
+2. En el otro, **Ajustes → Compartir → Escribir código**, elige el primero en la lista y teclea los
+   8 dígitos (con el teclado o con las teclas que aparecen en pantalla). Si está recién instalado, usa
+   **Unir a mis equipos** en la pantalla de bienvenida.
+
+El código sirve una vez, durante 10 minutos, y se anula a los 5 intentos. Al unirse no se pierde
+nada: lo que tuviera cada uno queda en los dos.
+
+En la pantalla del grupo se ven los demás dispositivos y su último contacto, y se puede **Añadir un
+dispositivo**, **Sincronizar ahora**, **Cambiar nombre**, **Retirar** uno o **Dejar de compartir**.
+Quien sale o es retirado conserva sus datos. Un dispositivo retirado podría seguir hablando con otro
+que todavía no se haya enterado, así que abre los demás después de retirarlo.
+
+Con un grupo, borrar una lista o el historial afecta a todos, y se avisa al hacerlo.
+
+**Listas de archivo**: los demás reciben una copia del archivo («Copia de …» en la pantalla de
+listas), que se renueva cuando se actualiza en el dispositivo de origen. Si en otro editas la lista y
+eliges otro archivo, ese pasa a ser el de origen. Las de más de 64 MB no se envían.
+
+**Si no se encuentran**: comprueba que están en la misma red (no en una red de invitados), que el
+cortafuegos permite el puerto 47853 UDP y TCP en alguno de ellos y que el router deja pasar el
+tráfico entre cable y wifi.
+
+## Copia de seguridad
+
+**Ajustes → Copia de seguridad**, o **Importar una copia** en la pantalla de bienvenida.
+
+- **Exportar**: elige una contraseña de al menos 8 caracteres, escríbela dos veces y elige dónde
+  guardar el archivo `TolochaIPTV-AAAA-MM-DD.tolocha`. Incluye las listas con sus direcciones,
+  favoritos, historial, posiciones, ajustes y el contenido de las listas de archivo (hasta 64 MB cada
+  una). **Sin la contraseña no se puede recuperar.**
+- **Importar**: elige el archivo y escribe la contraseña. Antes de cambiar nada se ve qué contiene.
+  **Combinar** conserva lo que tienes y añade lo de la copia; **Sustituir** lo reemplaza (no está
+  disponible mientras compartes).
+
+Una importación se completa entera o no cambia nada. En un televisor sin selector de archivos,
+usa **Compartir**.
+
+## Acerca de y versiones nuevas
+
+La página muestra la versión instalada, el sistema, la licencia, la dirección del proyecto y los
+componentes de terceros (**Licencias**). Abrirla no conecta a ningún sitio: la comprobación se hace al
+pulsar **Buscar actualizaciones**, y pregunta a GitHub por la última versión publicada.
+
+Si hay una nueva, se ven su número, fecha y novedades (con `↑` y `↓` se desplazan). En Linux y
+Windows, **Ver la versión** abre su página en el navegador; si no se puede abrir, se muestra la
+dirección. En Android, **Actualizar** la descarga y la instala (véase [android.md](./android.md)).
 
 ## Android y Android TV
 

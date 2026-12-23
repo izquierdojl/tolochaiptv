@@ -3,19 +3,27 @@
 use std::collections::{HashMap, HashSet};
 use std::io::{self, Read};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
+use crate::guide::matching::MatchKind;
+use crate::guide::schedule::{NowNext, Slot};
+use crate::guide::{GuideError, GuideSummary, Programme};
 use crate::identity::ChannelKey;
+use crate::model::GuideMode;
 use crate::model::{Favorite, HistoryEntry, LoadOutcome, PlaylistId, Settings, Timestamp};
 use crate::ports::{
-    CancelToken, Clock, FetchError, FetchRequest, Fetcher, LogoCache, LogoLookup, PlaylistDraft,
-    SecretBackend, SecretError, SecretStore, Store, StoreError, StoredPlaylist, SystemLocale,
+    CancelToken, ChangeLog, Changed, Clock, FetchError, FetchRequest, Fetcher, GuideInfo,
+    GuideStore, LogoCache, LogoLookup, Peer, PlaylistDraft, SecretBackend, SecretError, SecretId,
+    SecretStore, SharedFile, Store, StoreError, StoredPlaylist, StoredUrl, SystemLocale,
 };
 use crate::progress::{PROGRESS_LIMIT, Progress};
 use crate::redact::SecretUrl;
 use crate::snapshot::PlaylistSnapshot;
+use crate::sync::clock::DeviceId;
+use crate::sync::item::{Item, Kind};
+use crate::sync::merge::{Horizons, State, merge};
 use crate::tracks::TrackChoice;
 
 /// Maximum history entries per playlist (data-model.md HistoryEntry).
@@ -63,6 +71,23 @@ impl Default for MemStore {
     }
 }
 
+impl MemStore {
+    fn with_row(
+        &self,
+        id: PlaylistId,
+        change: impl FnOnce(&mut StoredPlaylist),
+    ) -> Result<(), StoreError> {
+        let mut inner = lock(&self.inner);
+        let row = inner
+            .playlists
+            .iter_mut()
+            .find(|p| p.id == id)
+            .ok_or(StoreError::NotFound)?;
+        change(row);
+        Ok(())
+    }
+}
+
 impl Store for MemStore {
     fn playlists(&self) -> Result<Vec<StoredPlaylist>, StoreError> {
         Ok(lock(&self.inner).playlists.clone())
@@ -91,6 +116,8 @@ impl Store for MemStore {
                 row.referrer = draft.referrer.clone();
                 row.refresh = draft.refresh;
                 row.last_used_at = draft.last_used_at;
+                row.guide.mode = draft.guide_mode;
+                row.guide.custom = draft.guide_custom.clone();
                 Ok(id)
             }
             None => {
@@ -107,6 +134,11 @@ impl Store for MemStore {
                     last_attempt: None,
                     last_used_at: draft.last_used_at,
                     content_hash: None,
+                    guide: GuideInfo {
+                        mode: draft.guide_mode,
+                        custom: draft.guide_custom.clone(),
+                        ..GuideInfo::default()
+                    },
                 });
                 Ok(id)
             }
@@ -159,6 +191,27 @@ impl Store for MemStore {
             .ok_or(StoreError::NotFound)?;
         row.last_used_at = at;
         Ok(())
+    }
+
+    fn set_declared_guide(
+        &self,
+        id: PlaylistId,
+        declared: Option<&StoredUrl>,
+    ) -> Result<(), StoreError> {
+        self.with_row(id, |row| row.guide.declared = declared.cloned())
+    }
+
+    fn set_guide_mode(&self, id: PlaylistId, mode: GuideMode) -> Result<(), StoreError> {
+        self.with_row(id, |row| row.guide.mode = mode)
+    }
+
+    fn record_guide(&self, id: PlaylistId, guide: &GuideInfo) -> Result<(), StoreError> {
+        self.with_row(id, |row| {
+            row.guide.success_at = guide.success_at;
+            row.guide.outcome = guide.outcome;
+            row.guide.attempted_at = guide.attempted_at;
+            row.guide.attempts = guide.attempts;
+        })
     }
 
     fn load_snapshot(&self, id: PlaylistId) -> Result<Option<PlaylistSnapshot>, StoreError> {
@@ -458,7 +511,7 @@ impl Clock for FakeClock {
 #[derive(Debug)]
 pub struct MemSecretStore {
     kind: SecretBackend,
-    secrets: Mutex<HashMap<PlaylistId, SecretUrl>>,
+    secrets: Mutex<HashMap<SecretId, SecretUrl>>,
     /// `put` fails with [`SecretError::Unavailable`] (a keystore that stopped answering).
     failing: bool,
 }
@@ -486,7 +539,7 @@ impl SecretStore for MemSecretStore {
         self.kind
     }
 
-    fn put(&self, id: PlaylistId, url: &SecretUrl) -> Result<(), SecretError> {
+    fn put(&self, id: SecretId, url: &SecretUrl) -> Result<(), SecretError> {
         if self.failing {
             return Err(SecretError::Unavailable);
         }
@@ -494,11 +547,11 @@ impl SecretStore for MemSecretStore {
         Ok(())
     }
 
-    fn get(&self, id: PlaylistId) -> Result<Option<SecretUrl>, SecretError> {
+    fn get(&self, id: SecretId) -> Result<Option<SecretUrl>, SecretError> {
         Ok(lock(&self.secrets).get(&id).cloned())
     }
 
-    fn delete(&self, id: PlaylistId) -> Result<(), SecretError> {
+    fn delete(&self, id: SecretId) -> Result<(), SecretError> {
         lock(&self.secrets).remove(&id);
         Ok(())
     }
@@ -536,5 +589,257 @@ pub struct FixedLocale(pub Option<String>);
 impl SystemLocale for FixedLocale {
     fn locale(&self) -> Option<String> {
         self.0.clone()
+    }
+}
+
+/// An [`UpdateInstaller`](crate::ports::UpdateInstaller) that does nothing.
+#[derive(Debug)]
+pub struct FakeInstaller {
+    support: crate::ports::InstallSupport,
+    pub allowed: AtomicBool,
+    pub free: Mutex<Option<u64>>,
+}
+
+impl FakeInstaller {
+    pub fn new(support: crate::ports::InstallSupport) -> Self {
+        Self {
+            support,
+            allowed: AtomicBool::new(true),
+            free: Mutex::new(None),
+        }
+    }
+}
+
+impl crate::ports::UpdateInstaller for FakeInstaller {
+    fn support(&self) -> crate::ports::InstallSupport {
+        self.support
+    }
+    fn can_install(&self) -> bool {
+        self.allowed.load(Ordering::SeqCst)
+    }
+    fn open_permission(&self) {}
+    fn free_space(&self, _: &std::path::Path) -> Option<u64> {
+        *lock(&self.free)
+    }
+    fn install(
+        &self,
+        _: &std::path::Path,
+        _: &crate::release::Apk,
+    ) -> crate::ports::InstallOutcome {
+        crate::ports::InstallOutcome::Opened
+    }
+}
+
+/// Records the addresses opened.
+#[derive(Debug, Default)]
+pub struct FakeLinks {
+    pub opened: Mutex<Vec<String>>,
+    /// As on a system without browser.
+    pub broken: AtomicBool,
+}
+
+impl crate::ports::Links for FakeLinks {
+    fn open(&self, url: &str) -> bool {
+        if self.broken.load(Ordering::SeqCst) {
+            return false;
+        }
+        lock(&self.opened).push(url.to_owned());
+        true
+    }
+}
+
+/// Records what it was given instead of reading guides.
+#[derive(Debug, Default)]
+pub struct FakeGuideStore {
+    answer: Mutex<Option<Result<GuideSummary, GuideError>>>,
+    channels: Mutex<Vec<(Option<String>, String)>>,
+    removed: Mutex<Vec<PlaylistId>>,
+}
+
+impl FakeGuideStore {
+    /// What the next replacements return.
+    pub fn answer(&self, answer: Result<GuideSummary, GuideError>) {
+        *lock(&self.answer) = Some(answer);
+    }
+    /// The playlist channels of the last replacement.
+    pub fn channels(&self) -> Vec<(Option<String>, String)> {
+        lock(&self.channels).clone()
+    }
+    pub fn removed(&self) -> Vec<PlaylistId> {
+        lock(&self.removed).clone()
+    }
+}
+
+impl GuideStore for FakeGuideStore {
+    fn replace(
+        &self,
+        _: PlaylistId,
+        channels: &[(Option<String>, String)],
+        _: Box<dyn Read + Send>,
+        _: &str,
+        _: i64,
+    ) -> Result<GuideSummary, GuideError> {
+        *lock(&self.channels) = channels.to_vec();
+        lock(&self.answer).unwrap_or(Ok(GuideSummary::default()))
+    }
+    fn links(&self, _: PlaylistId) -> Result<Vec<(MatchKind, String, u32)>, GuideError> {
+        Ok(Vec::new())
+    }
+    fn now_next(&self, _: PlaylistId, _: i64) -> Result<Vec<(u32, NowNext)>, GuideError> {
+        Ok(Vec::new())
+    }
+    fn day(&self, _: PlaylistId, _: u32, _: i64, _: i64) -> Result<Vec<Programme>, GuideError> {
+        Ok(Vec::new())
+    }
+    fn grid(
+        &self,
+        _: PlaylistId,
+        _: &[u32],
+        _: i64,
+        _: i64,
+    ) -> Result<Vec<(u32, Vec<Slot>)>, GuideError> {
+        Ok(Vec::new())
+    }
+    fn programme(&self, _: PlaylistId, _: u32, _: i64) -> Result<Option<Programme>, GuideError> {
+        Ok(None)
+    }
+    fn remove(&self, id: PlaylistId) -> Result<(), GuideError> {
+        lock(&self.removed).push(id);
+        Ok(())
+    }
+}
+
+/// In-memory [`ChangeLog`]: the shared data without tables behind it.
+#[derive(Debug, Default)]
+pub struct MemChangeLog {
+    device: DeviceId,
+    inner: Mutex<MemChanges>,
+}
+
+#[derive(Debug, Default)]
+struct MemChanges {
+    state: State,
+    /// Each change in the order it was taken, as (number, (list, kind, key)).
+    order: Vec<(u64, (crate::sync::item::ListUid, Kind, String))>,
+    last: u64,
+    peers: HashMap<DeviceId, Peer>,
+    /// Contents by hash, for the lists made from a file.
+    files: HashMap<String, std::path::PathBuf>,
+    wanted: Vec<SharedFile>,
+    stored: Vec<(crate::sync::item::ListUid, Vec<u8>)>,
+}
+
+impl MemChangeLog {
+    pub fn new(device: DeviceId) -> Self {
+        Self {
+            device,
+            inner: Mutex::default(),
+        }
+    }
+
+    fn take(inner: &mut MemChanges, items: Vec<Item>) -> Changed {
+        let changed = merge(&mut inner.state, items, &Horizons::new());
+        let mut out = Changed::default();
+        for item in changed {
+            out.members |= item.kind == Kind::Member;
+            let id = (item.list, item.kind, item.key);
+            inner.order.retain(|(_, o)| *o != id);
+            inner.last += 1;
+            inner.order.push((inner.last, id));
+        }
+        out
+    }
+}
+
+impl MemChangeLog {
+    /// A file this device can send.
+    pub fn add_file(&self, hash: &str, path: std::path::PathBuf) {
+        lock(&self.inner).files.insert(hash.to_owned(), path);
+    }
+    /// A content this device lacks.
+    pub fn want_file(&self, file: SharedFile) {
+        lock(&self.inner).wanted.push(file);
+    }
+    pub fn stored_files(&self) -> Vec<(crate::sync::item::ListUid, Vec<u8>)> {
+        lock(&self.inner).stored.clone()
+    }
+}
+
+impl ChangeLog for MemChangeLog {
+    fn device(&self) -> Result<DeviceId, StoreError> {
+        Ok(self.device)
+    }
+
+    fn state(&self) -> Result<State, StoreError> {
+        Ok(lock(&self.inner).state.clone())
+    }
+
+    fn changes_since(&self, after: u64, limit: usize) -> Result<(Vec<Item>, u64), StoreError> {
+        let inner = lock(&self.inner);
+        let mut until = after;
+        let mut out = Vec::new();
+        for (n, (list, kind, key)) in inner.order.iter().filter(|(n, _)| *n > after).take(limit) {
+            until = *n;
+            out.extend(inner.state.get(*list, kind, key).cloned());
+        }
+        out.sort_by_key(|i| i.kind.clone());
+        Ok((out, until))
+    }
+
+    fn last_seq(&self) -> Result<u64, StoreError> {
+        Ok(lock(&self.inner).last)
+    }
+
+    fn apply(&self, items: Vec<Item>) -> Result<Changed, StoreError> {
+        Ok(Self::take(&mut lock(&self.inner), items))
+    }
+
+    fn replace(&self, state: State) -> Result<Changed, StoreError> {
+        let mut inner = lock(&self.inner);
+        *inner = MemChanges {
+            peers: std::mem::take(&mut inner.peers),
+            // Numbers are never reused.
+            last: inner.last,
+            files: std::mem::take(&mut inner.files),
+            wanted: std::mem::take(&mut inner.wanted),
+            stored: std::mem::take(&mut inner.stored),
+            ..MemChanges::default()
+        };
+        Ok(Self::take(&mut inner, state.into_items()))
+    }
+
+    fn missing_files(&self) -> Result<Vec<SharedFile>, StoreError> {
+        Ok(lock(&self.inner).wanted.clone())
+    }
+
+    fn file_path(&self, hash: &str) -> Result<Option<std::path::PathBuf>, StoreError> {
+        Ok(lock(&self.inner).files.get(hash).cloned())
+    }
+
+    fn store_file(
+        &self,
+        list: crate::sync::item::ListUid,
+        content: &[u8],
+    ) -> Result<Changed, StoreError> {
+        let mut inner = lock(&self.inner);
+        inner.wanted.retain(|f| f.list != list);
+        inner.stored.push((list, content.to_vec()));
+        Ok(Changed::default())
+    }
+
+    fn peers(&self) -> Result<Vec<Peer>, StoreError> {
+        let mut peers: Vec<Peer> = lock(&self.inner).peers.values().cloned().collect();
+        peers.sort_by_key(|p| p.device);
+        Ok(peers)
+    }
+
+    fn save_peer(&self, peer: &Peer) -> Result<(), StoreError> {
+        lock(&self.inner).peers.insert(peer.device, peer.clone());
+        Ok(())
+    }
+
+    fn remove_peer(&self, device: DeviceId) -> Result<(), StoreError> {
+        lock(&self.inner).peers.remove(&device);
+        Ok(())
     }
 }

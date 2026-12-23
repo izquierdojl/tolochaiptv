@@ -16,36 +16,54 @@ use tolocha_core::favorites::Favorites;
 use tolocha_core::history::History;
 use tolocha_core::library::{AddError, Added, Library, LoadProgress};
 use tolocha_core::model::{LoadError, PlaylistId, Settings, Timestamp};
-use tolocha_core::ports::{CancelToken, Clock, LogoCache, Store, StoredPlaylist};
+use tolocha_core::ports::{
+    CancelToken, Clock, Fetcher, GuideStore, Links, LogoCache, Store, StoredPlaylist,
+    UpdateInstaller,
+};
 use tolocha_core::refresh::RefreshScheduler;
 use tolocha_core::search::SearchIndex;
 use tolocha_core::snapshot::PlaylistSnapshot;
+use tolocha_store::backup::{Backups, Opened};
+use tolocha_store::changes::SqliteChanges;
+use tolocha_sync::Sharing;
+use tolocha_ui::controllers::about::About;
+use tolocha_ui::controllers::backup::BackupView;
 use tolocha_ui::controllers::browse::{Browse, BrowseEffect, Column, TopBarItem};
 use tolocha_ui::controllers::confirm::{Confirm, ConfirmKind};
 use tolocha_ui::controllers::context_menu::{ContextMenu, MenuEffect};
+use tolocha_ui::controllers::grid::{Grid, GridEffect};
+use tolocha_ui::controllers::guide::Schedule;
 use tolocha_ui::controllers::long_press::{HOLD, LongPress};
 use tolocha_ui::controllers::notifications::{Notice, Notifications, after_load};
-use tolocha_ui::controllers::playlist_form::{Field, FormEffect, PlaylistForm, SourceKind};
+use tolocha_ui::controllers::playlist_form::{
+    Field, FormEffect, GuideKind, PlaylistForm, SourceKind,
+};
 use tolocha_ui::controllers::playlists::PlaylistsView;
 use tolocha_ui::controllers::search::{SearchEffect, SearchFocus, SearchView};
 use tolocha_ui::controllers::settings::SettingsView;
-use tolocha_ui::file_picker::FilePicker;
+use tolocha_ui::controllers::sharing::{SharingView, Then};
+use tolocha_ui::file_picker::{FilePicker, PickedBackup};
 use tolocha_ui::form_factor::{self, FormFactor};
-use tolocha_ui::input::{Action, InputContext, Key, KeyPress, map_key};
+use tolocha_ui::input::{Action, Direction, InputContext, Key, KeyPress, map_key};
 use tolocha_ui::models::ResultsModel;
 use tolocha_ui::present::{self, BrowseModels};
 use tolocha_ui::{
-    AppState, AppWindow, BrowseBridge, FormBridge, FormField, MenuBridge, PlaylistsBridge,
-    PointerBridge, Screen, SearchBridge, SettingsBridge, Theme, WelcomeBridge,
+    AppState, AppWindow, BrowseBridge, FormBridge, FormField, GridBridge, GuideBridge,
+    GuideChoiceKind, MenuBridge, PlaylistsBridge, PointerBridge, Screen, SearchBridge,
+    SettingsBridge, Theme, WelcomeBridge,
 };
 
 use crate::logos::{LogoHeaders, LogoLoader};
 use crate::search_worker::{SearchRequest, SearchWorker};
 
+mod about;
+mod backup;
+mod guide;
 mod manage;
 mod personal;
 mod player;
 mod progress;
+pub(crate) mod sharing;
 use crate::workers::Workers;
 pub use player::Engine;
 
@@ -76,9 +94,22 @@ pub struct Services {
     pub store: Arc<dyn Store>,
     pub library: Arc<Library>,
     pub picker: Arc<dyn FilePicker>,
+    pub backups: Backups,
+    pub sharing: Sharing,
+    pub changes: SqliteChanges,
     pub workers: Workers,
     pub search: Arc<SearchWorker>,
     pub logo_cache: Arc<dyn LogoCache>,
+    /// Asks for the latest release.
+    pub releases: Arc<dyn Fetcher>,
+    /// Downloads the package of a new version.
+    pub packages: Arc<dyn Fetcher>,
+    pub installer: Arc<dyn UpdateInstaller>,
+    pub links: Arc<dyn Links>,
+    /// The cache directory of the app.
+    pub cache: PathBuf,
+    /// The programme guides stored on this device.
+    pub guides: Arc<dyn GuideStore>,
 }
 
 impl std::fmt::Debug for Services {
@@ -96,7 +127,7 @@ pub struct Options {
     pub open_form: bool,
     /// Debug builds only: open the search with this query at start-up.
     pub search: Option<String>,
-    /// Debug builds only: open "playlists" or "settings" at start-up.
+    /// Debug builds only: open "playlists", "settings", "about" or "schedule" at start-up.
     pub screen: Option<String>,
     /// Debug builds only: play the channel with this number at start-up.
     pub play: Option<u32>,
@@ -125,6 +156,9 @@ enum View {
     Search(SearchView),
     Playlists(PlaylistsView),
     Settings(SettingsView),
+    About,
+    Backup(BackupView),
+    Sharing(SharingView),
     Player(Box<player::PlayerState>),
 }
 
@@ -172,6 +206,16 @@ struct Ui {
     sync_timer: slint::Timer,
     mem_timer: slint::Timer,
     progress: progress::ProgressCache,
+    /// Kept while the app runs: a download goes on when the page is left.
+    about: About,
+    /// The file chosen to import, and what it holds once opened.
+    picked_backup: Option<Arc<PickedBackup>>,
+    opened_backup: Option<Opened>,
+    /// The second button of the first screen has the focus.
+    welcome_focus: usize,
+    sharing_state: sharing::SharingState,
+    update_cancel: CancelToken,
+    guides: guide::Guides,
 }
 
 thread_local! {
@@ -246,14 +290,33 @@ pub fn run(
             let _ = app.upgrade_in_event_loop(|_| with_ui(Ui::background));
         }
     });
+    #[cfg(target_os = "android")]
+    crate::platform::android::set_foreground_sink({
+        let app = app.as_weak();
+        move || {
+            let _ = app.upgrade_in_event_loop(|_| with_ui(Ui::foreground));
+        }
+    });
     let playback = player::Playback::new(&app, engine);
     if let Err(err) = slint::select_bundled_translation(settings.language.code()) {
         log::warn!("translation not selected: {err:?}");
     }
 
     let logos = start_logos(&services);
+    let about = About::new(
+        Arc::clone(&services.installer),
+        about::package_path(&services.cache),
+        settings.update_checked_at,
+    );
     let ui = Rc::new(RefCell::new(Ui {
         app: app.as_weak(),
+        about,
+        picked_backup: None,
+        opened_backup: None,
+        welcome_focus: 0,
+        sharing_state: sharing::SharingState::default(),
+        update_cancel: CancelToken::new(),
+        guides: guide::Guides::new(&services),
         services,
         settings,
         view: View::Loading,
@@ -280,12 +343,31 @@ pub fn run(
 
     connect(&app);
     player::connect(&app);
+    about::connect(&app);
+    backup::connect(&app);
+    sharing::connect(&app);
     tolocha_ui::pointer::connect(&app);
     with_ui(Ui::start);
     with_ui(Ui::check_refreshes);
+    // After the channels are shown.
+    with_ui(Ui::start_updates);
+    with_ui(Ui::start_guide);
+    with_ui(Ui::start_sharing);
     match options.screen.as_deref() {
         Some("playlists") => with_ui(Ui::open_playlists),
         Some("settings") => with_ui(Ui::open_settings),
+        Some("about") => with_ui(Ui::open_about),
+        Some("backup") => with_ui(Ui::open_backup),
+        Some("sharing") => with_ui(Ui::open_sharing),
+        // Once the guide has been read.
+        Some("grid") => slint::Timer::single_shot(std::time::Duration::from_millis(900), || {
+            with_ui(Ui::open_grid);
+        }),
+        Some("schedule") => {
+            slint::Timer::single_shot(std::time::Duration::from_millis(700), || {
+                with_ui(|ui| ui.open_schedule(0));
+            })
+        }
         _ => {}
     }
     if let Some(number) = options.play {
@@ -353,6 +435,7 @@ pub fn run(
     }
     let result = app.run().map_err(|e| e.to_string());
     with_ui(Ui::shutdown_progress);
+    with_ui(Ui::shutdown_sharing);
     UI.with(|cell| cell.borrow_mut().take());
     result
 }
@@ -381,6 +464,10 @@ fn connect(app: &AppWindow) {
 
     app.global::<WelcomeBridge>()
         .on_add_playlist(|| with_ui(Ui::open_form));
+    app.global::<WelcomeBridge>()
+        .on_import_backup(|| with_ui(Ui::import_from_welcome));
+    app.global::<WelcomeBridge>()
+        .on_join_devices(|| with_ui(Ui::join_from_welcome));
 
     let form = app.global::<FormBridge>();
     form.on_url_edited(|text| with_ui(|ui| ui.edit_form(|f| f.set_url(text.as_str()))));
@@ -390,6 +477,21 @@ fn connect(app: &AppWindow) {
     });
     form.on_referrer_edited(|text| {
         with_ui(|ui| ui.edit_form(|f| f.set_referrer(text.as_str())));
+    });
+    form.on_guide_url_edited(|text| {
+        with_ui(|ui| ui.edit_form(|f| f.set_guide_url(text.as_str())));
+    });
+    form.on_set_guide(|choice| {
+        with_ui(|ui| {
+            ui.edit_form(|f| {
+                f.set_guide(match choice {
+                    GuideChoiceKind::Declared => GuideKind::Declared,
+                    GuideChoiceKind::Custom => GuideKind::Custom,
+                    GuideChoiceKind::Off => GuideKind::Off,
+                });
+                f.focus(Field::Guide);
+            });
+        });
     });
     form.on_set_file_mode(|file| {
         with_ui(|ui| {
@@ -499,7 +601,58 @@ fn connect(app: &AppWindow) {
     settings.on_group_toggled(|i| {
         with_ui(|ui| ui.settings_do(|v| v.toggle_group(usize::try_from(i).unwrap_or(0))));
     });
+    settings.on_set_update_check(|on| {
+        with_ui(|ui| ui.settings_do(|v| v.set_update_check(on)));
+    });
+    settings.on_set_guide(|on| with_ui(|ui| ui.settings_do(|v| v.set_guide(on))));
+    settings.on_open_about(|| with_ui(|ui| ui.settings_do(SettingsView::open_about)));
     settings.on_close(|| with_ui(|ui| ui.settings_do(|v| v.apply(Action::Back))));
+
+    let guide = app.global::<GuideBridge>();
+    guide.on_row_clicked(|row| {
+        if let Ok(row) = usize::try_from(row) {
+            with_ui(|ui| ui.guide_do(|s| s.choose(row)));
+        }
+    });
+    guide.on_previous_day(|| with_ui(|ui| ui.guide_do(Schedule::previous_day)));
+    guide.on_next_day(|| with_ui(|ui| ui.guide_do(Schedule::next_day)));
+    guide.on_now(|| with_ui(|ui| ui.guide_key(Action::Now)));
+    guide.on_close(|| with_ui(Ui::close_guide));
+
+    guide.on_detail_closed(|| with_ui(|ui| ui.guide_key(Action::Back)));
+    let grid = app.global::<GridBridge>();
+    // Posted: it can be called while the screen that shows the grid is being set up.
+    grid.on_fitted(|rows| {
+        post(move |ui| ui.grid_fitted(usize::try_from(rows).unwrap_or(1)));
+    });
+    grid.on_cell_clicked(|row, cell| {
+        if let (Ok(row), Ok(cell)) = (usize::try_from(row), usize::try_from(cell)) {
+            with_ui(|ui| ui.grid_do(|g| g.choose(row, cell)));
+        }
+    });
+    grid.on_cell_data(|row, cell| {
+        if let (Ok(row), Ok(cell)) = (usize::try_from(row), usize::try_from(cell)) {
+            with_ui(|ui| ui.grid_do(|g| g.choose_data(row, cell)));
+        }
+    });
+    grid.on_scrolled(|rows, half_hours| {
+        with_ui(|ui| {
+            ui.grid_do(|g| {
+                let rows = g.scroll_rows(rows);
+                match g.scroll_hours(half_hours) {
+                    GridEffect::None => rows,
+                    effect => effect,
+                }
+            });
+        });
+    });
+    grid.on_previous_folder(|| with_ui(|ui| ui.grid_do(Grid::previous_folder)));
+    grid.on_next_folder(|| with_ui(|ui| ui.grid_do(Grid::next_folder)));
+    grid.on_now(|| with_ui(|ui| ui.grid_key(Action::Now)));
+    grid.on_close(|| with_ui(Ui::close_grid));
+    grid.on_detail_closed(|| with_ui(|ui| ui.grid_key(Action::Back)));
+    app.global::<BrowseBridge>()
+        .on_guide(|| with_ui(Ui::open_grid));
 
     let search = app.global::<SearchBridge>();
     search.on_query_edited(|text| {
@@ -553,6 +706,8 @@ fn field_from(field: FormField) -> Field {
         FormField::Name => Field::Name,
         FormField::UserAgent => Field::UserAgent,
         FormField::Referrer => Field::Referrer,
+        FormField::Guide => Field::Guide,
+        FormField::GuideUrl => Field::GuideUrl,
         FormField::Cancel => Field::Cancel,
         FormField::Save => Field::Save,
     }
@@ -571,7 +726,7 @@ impl Ui {
     }
 
     /// Opens the active playlist from its cached snapshot before the first frame (FR-010).
-    fn start(&mut self) {
+    pub(super) fn start(&mut self) {
         let playlists = self.services.store.playlists().unwrap_or_else(|err| {
             log::error!("could not read playlists: {err}");
             Vec::new()
@@ -622,7 +777,26 @@ impl Ui {
 
     fn show_welcome(&mut self) {
         self.view = View::Welcome;
+        self.present_welcome();
         self.set_screen(Screen::Welcome);
+    }
+
+    fn present_welcome(&self) {
+        if let Some(app) = self.window() {
+            app.global::<WelcomeBridge>()
+                .set_focused(i32::try_from(self.welcome_focus).unwrap_or(0));
+        }
+    }
+
+    /// A new device goes straight to the code that another one shows (SC-006).
+    fn join_from_welcome(&mut self) {
+        self.open_sharing();
+        self.sharing_do(|v| v.start(Then::Enter));
+    }
+
+    fn import_from_welcome(&mut self) {
+        self.open_backup();
+        self.backup_do(BackupView::start_import);
     }
 
     fn show_browse(&mut self, id: PlaylistId, name: String, snapshot: Arc<PlaylistSnapshot>) {
@@ -683,6 +857,8 @@ impl Ui {
         }
         self.view = View::Browse;
         self.set_screen(Screen::Browse);
+        self.guide_show();
+        self.guide_check();
     }
 
     /// Logos are requested with the headers of the shown playlist (FR-022b).
@@ -715,6 +891,7 @@ impl Ui {
         let form = PlaylistForm::new(taken);
         if let Some(app) = self.window() {
             present::form(&app, &form, true);
+            app.global::<FormBridge>().set_copy_of("".into());
         }
         self.view = View::Form {
             form: Box::new(form),
@@ -780,6 +957,8 @@ impl Ui {
         match &self.view {
             View::Form { form, .. } => form.text_focused(),
             View::Search(search) => search.text_focused(),
+            View::Backup(view) => view.text_focused(),
+            View::Sharing(view) => view.text_focused(),
             _ => false,
         }
     }
@@ -831,6 +1010,18 @@ impl Ui {
             }
             return true;
         }
+        if self.menu.is_none() && self.guides.panel.is_none() && self.guides.grid.is_some() {
+            if let Some(action) = map_key(press, InputContext::Guide) {
+                self.grid_key(action);
+            }
+            return true;
+        }
+        if self.menu.is_none() && self.guides.panel.is_some() {
+            if let Some(action) = map_key(press, InputContext::Guide) {
+                self.guide_key(action);
+            }
+            return true;
+        }
         if self.menu.is_some() {
             if let Some(action) = map_key(press, InputContext::Browse) {
                 self.menu_do(|m| m.apply(action));
@@ -870,7 +1061,23 @@ impl Ui {
             View::Loading => false,
             View::Welcome => match action {
                 Action::Activate => {
-                    self.open_form();
+                    match self.welcome_focus {
+                        0 => self.open_form(),
+                        1 => self.join_from_welcome(),
+                        _ => self.import_from_welcome(),
+                    }
+                    true
+                }
+                Action::MoveFocus(direction) => {
+                    self.welcome_focus = match direction {
+                        Direction::Left | Direction::Up | Direction::Previous => {
+                            self.welcome_focus.saturating_sub(1)
+                        }
+                        Direction::Right | Direction::Down | Direction::Next => {
+                            (self.welcome_focus + 1).min(2)
+                        }
+                    };
+                    self.present_welcome();
                     true
                 }
                 _ => false,
@@ -890,6 +1097,18 @@ impl Ui {
             }
             View::Settings(_) => {
                 self.settings_do(|v| v.apply(action));
+                true
+            }
+            View::About => {
+                self.about_do(|a| a.apply(action));
+                true
+            }
+            View::Backup(_) => {
+                self.backup_do(|v| v.apply(action));
+                true
+            }
+            View::Sharing(_) => {
+                self.sharing_do(|v| v.apply(action));
                 true
             }
             View::Player(_) => {
@@ -1033,6 +1252,7 @@ impl Ui {
             BrowseEffect::Reordered(keys) => self.reorder_favorites(&keys),
             BrowseEffect::TopBar(TopBarItem::Playlists) => self.open_playlists(),
             BrowseEffect::TopBar(TopBarItem::Settings) => self.open_settings(),
+            BrowseEffect::TopBar(TopBarItem::Guide) => self.open_grid(),
             BrowseEffect::TopBar(TopBarItem::Search) | BrowseEffect::OpenSearch => {
                 self.open_search();
             }
@@ -1176,6 +1396,9 @@ impl Ui {
             self.notifications.current(),
             self.confirm.as_ref().map(|p| (&p.kind, p.confirm)),
         );
+        // What is shared is deleted on every device.
+        app.global::<AppState>()
+            .set_dialog_shared(self.settings.sharing);
         if let Some(deadline) = self.notifications.deadline() {
             let wait = deadline.saturating_duration_since(Instant::now());
             slint::Timer::single_shot(wait, || with_ui(Ui::poll_notices));

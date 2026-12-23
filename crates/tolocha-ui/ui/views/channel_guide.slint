@@ -1,0 +1,142 @@
+// The programmes of a channel, over whatever was on screen (specification 005, US2). State lives
+// in src/controllers/guide.rs.
+import { ListView, ScrollView } from "std-widgets.slint";
+import { Theme } from "../theme.slint";
+import { FocusButton } from "../components/focus_button.slint";
+import { FocusRow } from "../components/focus_row.slint";
+import { ProgrammeCard, GuideProgramme } from "../components/programme_card.slint";
+import { GuideDay, DayNames } from "../components/day_name.slint";
+
+export struct GuideRow {
+    time: string,
+    // Empty: a stretch without information.
+    title: string,
+    current: bool,
+}
+
+export global GuideBridge {
+    in property <bool> schedule-open;
+    in property <string> channel;
+    in property <GuideDay> day;
+    // 0 is Monday.
+    in property <int> weekday;
+    in property <string> date;
+    in property <bool> has-previous;
+    in property <bool> has-next;
+    in property <[GuideRow]> rows;
+    in property <int> focused;
+    in property <bool> detail-open;
+    in property <GuideProgramme> detail;
+    callback row-clicked(index: int);
+    callback previous-day();
+    callback next-day();
+    callback now();
+    callback close();
+    callback detail-closed();
+}
+
+export component ChannelGuideView inherits Rectangle {
+    background: Theme.surface;
+
+    property <int> focused: GuideBridge.focused;
+    changed focused => { list.ensure-row-visible(root.focused, ScrollBehavior.instant); }
+    init => { list.ensure-row-visible(root.focused, ScrollBehavior.instant); }
+
+    TouchArea { }
+
+    VerticalLayout {
+        padding: 2 * Theme.spacing;
+        padding-left: max(2 * Theme.spacing, (parent.width - (Theme.tv ? 1400px : 820px)) / 2);
+        padding-right: self.padding-left;
+        spacing: 1.5 * Theme.spacing;
+
+        HorizontalLayout {
+            vertical-stretch: 0;
+            spacing: 2 * Theme.spacing;
+            FocusButton {
+                text: "‹ " + @tr("Back");
+                clicked => { GuideBridge.close(); }
+            }
+            Text {
+                horizontal-stretch: 1;
+                text: GuideBridge.channel;
+                color: Theme.foreground;
+                font-size: Theme.font-title;
+                font-weight: Theme.weight-strong;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+        }
+        HorizontalLayout {
+            alignment: start;
+            vertical-stretch: 0;
+            spacing: Theme.spacing;
+            FocusButton {
+                text: "‹";
+                enabled: GuideBridge.has-previous;
+                clicked => { GuideBridge.previous-day(); }
+            }
+            Text {
+                min-width: Theme.tv ? 340px : 200px;
+                text: DayNames.name(GuideBridge.day, GuideBridge.weekday) + " " + GuideBridge.date;
+                color: Theme.foreground;
+                font-size: Theme.font-channel;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            FocusButton {
+                text: "›";
+                enabled: GuideBridge.has-next;
+                clicked => { GuideBridge.next-day(); }
+            }
+            FocusButton {
+                text: @tr("Now");
+                clicked => { GuideBridge.now(); }
+            }
+        }
+
+        list := ListView {
+            vertical-stretch: 1;
+            for row[i] in GuideBridge.rows: FocusRow {
+                focused: GuideBridge.focused == i;
+                clicked => { GuideBridge.row-clicked(i); }
+                secondary-clicked => { GuideBridge.row-clicked(i); }
+                accessible-role: AccessibleRole.list-item;
+                accessible-label: row.time + " " + (row.title == "" ? @tr("No information") : row.title);
+                HorizontalLayout {
+                    padding-left: 1.5 * Theme.spacing;
+                    padding-right: 1.5 * Theme.spacing;
+                    spacing: 2 * Theme.spacing;
+                    Text {
+                        width: Theme.tv ? 280px : 170px;
+                        text: row.time;
+                        color: Theme.muted;
+                        font-size: Theme.font-secondary;
+                        vertical-alignment: center;
+                    }
+                    Text {
+                        horizontal-stretch: 1;
+                        text: row.title == "" ? @tr("No information") : row.title;
+                        color: row.title == "" ? Theme.muted : Theme.foreground;
+                        font-size: Theme.font-channel;
+                        font-weight: row.current ? Theme.weight-strong : Theme.weight-regular;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                    // Said in words, not only with a color (FR-017).
+                    if row.current: Text {
+                        text: "▶ " + @tr("On now");
+                        color: Theme.playing;
+                        font-size: Theme.font-secondary;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+        }
+    }
+
+    if GuideBridge.detail-open: ProgrammeCard {
+        detail: GuideBridge.detail;
+        close => { GuideBridge.detail-closed(); }
+    }
+}

@@ -14,6 +14,8 @@ pub enum Notice {
     SkippedEntries(u32),
     /// The playlist could not be loaded and the cached version is shown (toast).
     RefreshFailed,
+    /// A newer version was published (toast, once per version; specification 005).
+    UpdateAvailable,
     /// Credentials went to the owner-only file: shown once, as a dialog that needs an answer.
     InsecureSecretStorage,
 }

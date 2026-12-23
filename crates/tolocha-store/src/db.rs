@@ -8,12 +8,20 @@ use std::thread;
 use rusqlite::Connection;
 
 /// Latest schema version known to this build.
-pub const SCHEMA_VERSION: i64 = 3;
+pub const SCHEMA_VERSION: i64 = 5;
+
+/// The database as 0.4.0 left it, copied before the first change (specification 005).
+pub const BACKUP_NAME: &str = "tolocha.sqlite.before-0.5.0";
+const BACKUP_DAYS: u64 = 30;
+/// The first migration of 0.5.0.
+const FIRST_OF_0_5: i64 = 4;
 
 const MIGRATIONS: &[(i64, &str)] = &[
     (1, include_str!("migrations/0001_init.sql")),
     (2, include_str!("migrations/0002_track_choices.sql")),
     (3, include_str!("migrations/0003_video_progress.sql")),
+    (4, include_str!("migrations/0004_guide.sql")),
+    (5, include_str!("migrations/0005_sync.sql")),
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -119,17 +127,38 @@ fn open_connection(path: &Path) -> Result<Connection, DbError> {
          PRAGMA temp_store = MEMORY;
          PRAGMA foreign_keys = ON;",
     )?;
-    migrate(&mut conn)?;
+    migrate(&mut conn, path)?;
+    drop_old_backup(path);
     Ok(conn)
 }
 
-fn migrate(conn: &mut Connection) -> Result<(), DbError> {
+/// Removes the copy once it is old enough.
+fn drop_old_backup(path: &Path) {
+    let backup = path.with_file_name(BACKUP_NAME);
+    let age = std::fs::metadata(&backup)
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|at| at.elapsed().ok());
+    if age.is_some_and(|age| age.as_secs() > BACKUP_DAYS * 24 * 60 * 60)
+        && let Err(err) = std::fs::remove_file(&backup)
+    {
+        log::warn!("old database copy not removed: {}", err.kind());
+    }
+}
+
+fn migrate(conn: &mut Connection, path: &Path) -> Result<(), DbError> {
     conn.execute_batch("CREATE TABLE IF NOT EXISTS schema_version (version INTEGER NOT NULL)")?;
     let current: i64 = conn.query_row(
         "SELECT COALESCE(MAX(version), 0) FROM schema_version",
         [],
         |r| r.get(0),
     )?;
+    if (1..FIRST_OF_0_5).contains(&current) {
+        // A consistent copy, whatever is still in the write-ahead log.
+        let backup = path.with_file_name(BACKUP_NAME);
+        let _ = std::fs::remove_file(&backup);
+        conn.execute("VACUUM INTO ?1", [backup.to_string_lossy()])?;
+    }
     for (version, sql) in MIGRATIONS.iter().filter(|(v, _)| *v > current) {
         let tx = conn.transaction()?;
         tx.execute_batch(sql)?;

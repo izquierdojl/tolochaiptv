@@ -9,6 +9,8 @@ use tolocha_ui::controllers::player::ScreenMode;
 #[cfg(target_os = "android")]
 pub(crate) mod android;
 #[cfg(any(target_os = "linux", target_os = "windows"))]
+pub mod desktop_update;
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub mod file_picker_desktop;
 #[cfg(target_os = "linux")]
 mod linux;
@@ -55,6 +57,31 @@ pub fn file_picker() -> Arc<dyn tolocha_ui::file_picker::FilePicker> {
     return Arc::new(file_picker_desktop::DesktopFilePicker);
     #[cfg(target_os = "android")]
     return Arc::new(android::AndroidFilePicker);
+}
+
+/// What can be done with a new version.
+pub fn update_installer() -> Arc<dyn tolocha_core::ports::UpdateInstaller> {
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    return Arc::new(desktop_update::DesktopInstaller);
+    #[cfg(target_os = "android")]
+    return Arc::new(android::AndroidInstaller);
+}
+
+/// Opens addresses in the browser of the system.
+pub fn links() -> Arc<dyn tolocha_core::ports::Links> {
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    return Arc::new(desktop_update::Browser);
+    #[cfg(target_os = "android")]
+    return Arc::new(android::AndroidLinks);
+}
+
+/// Android drops announcements of other devices unless asked not to; elsewhere there is
+/// nothing to do.
+pub(crate) fn set_multicast(on: bool) {
+    #[cfg(target_os = "android")]
+    android::set_multicast(on);
+    #[cfg(not(target_os = "android"))]
+    let _ = on;
 }
 
 /// The refresh rate of the display in Hz, where the platform can tell it (Android). Elsewhere

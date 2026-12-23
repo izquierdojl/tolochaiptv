@@ -184,7 +184,13 @@ mod navigation {
         assert_eq!(form.kind(), SourceKind::File);
         form.apply(mv(Direction::Down));
         assert_eq!(form.apply(Action::Activate), FormEffect::PickFile);
-        for expected in [Field::Name, Field::UserAgent, Field::Referrer, Field::Save] {
+        for expected in [
+            Field::Name,
+            Field::UserAgent,
+            Field::Referrer,
+            Field::Guide,
+            Field::Save,
+        ] {
             form.apply(mv(Direction::Down));
             assert_eq!(form.focused(), expected);
         }

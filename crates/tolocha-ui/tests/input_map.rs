@@ -5,7 +5,7 @@ use tolocha_ui::input::{
     Action as A, Direction as D, InputContext as C, Key as K, KeyPress, map_key,
 };
 
-const ALL: [C; 10] = [
+const ALL: [C; 11] = [
     C::End,
     C::Video,
     C::Bar,
@@ -16,6 +16,7 @@ const ALL: [C; 10] = [
     C::TrackMenu,
     C::TextInput,
     C::Moving,
+    C::Guide,
 ];
 
 /// The contexts of the player with something playing: not the end of a video.
@@ -261,6 +262,8 @@ fn every_action_has_a_key() {
         K::Char('m'),
         K::Char('c'),
         K::Char('a'),
+        K::Char('g'),
+        K::Home,
     ];
     let mut reached = std::collections::HashSet::new();
     for ctx in ALL {
@@ -290,6 +293,8 @@ fn every_action_has_a_key() {
         A::SeekBack,
         A::SeekForward,
         A::TogglePause,
+        A::Guide,
+        A::Now,
         A::ToggleMute,
         A::ToggleInfo,
         A::ToggleSideList,

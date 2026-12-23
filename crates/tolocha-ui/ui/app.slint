@@ -1,11 +1,19 @@
 import { Theme, FormFactor } from "theme.slint";
 import { WelcomeView, WelcomeBridge } from "views/welcome.slint";
-import { PlaylistFormView, FormBridge, FormErrorKind, FormField } from "views/playlist_form.slint";
+import { SharingView, SharingBridge, SharingPageKind, SharingFocusKind, SharingMessage, SharingDevice } from "views/sharing.slint";
+import { BackupView, BackupBridge, BackupPageKind, BackupFocusKind, BackupMessage } from "views/backup.slint";
+import { ChannelGuideView, GuideBridge, GuideRow } from "views/channel_guide.slint";
+import { GuideGridView, GridBridge, GridRow } from "views/guide_grid.slint";
+import { GridCell } from "components/programme_cell.slint";
+import { GuideProgramme } from "components/programme_card.slint";
+import { GuideDay } from "components/day_name.slint";
+import { PlaylistFormView, FormBridge, FormErrorKind, FormField, GuideChoiceKind } from "views/playlist_form.slint";
 import { BrowseView, BrowseBridge, GroupItem, BrowseColumn, GroupKind } from "views/browse.slint";
 import { ContextMenu, MenuBridge, MenuItemKind } from "components/context_menu.slint";
 import { SearchView, SearchBridge, SearchFocusKind } from "views/search.slint";
-import { PlaylistsView, PlaylistsBridge, PlaylistItem, PlaylistStatus, RefreshKind, AgoUnit } from "views/playlists.slint";
-import { SettingsView, SettingsBridge, SettingsGroup } from "views/settings.slint";
+import { PlaylistsView, PlaylistsBridge, PlaylistItem, PlaylistStatus, RefreshKind, AgoUnit, GuideStatusKind } from "views/playlists.slint";
+import { SettingsView, SettingsBridge, SettingsGroup, SettingsFocusKind } from "views/settings.slint";
+import { AboutView, AboutBridge, AboutStatus, AboutFailure, AboutInstall, AboutButtonKind, AboutComponent } from "views/about.slint";
 import { PlayerView, PlayerBridge, PlayerStatus, FailKind, PanelButton, NoticeKind } from "views/player.slint";
 import { TrackEntry, TrackMenuKind, TrackMessage } from "components/track_types.slint";
 import { EndOption } from "components/end_panel.slint";
@@ -15,13 +23,13 @@ import { Toast } from "components/toast.slint";
 import { ConfirmDialog } from "components/confirm_dialog.slint";
 
 import { PointerBridge } from "components/pointer.slint";
-export { PointerBridge, Theme, FormFactor, WelcomeBridge, FormBridge, FormErrorKind, FormField, BrowseBridge, GroupItem, BrowseColumn, GroupKind, ChannelItem, SearchBridge, SearchFocusKind, MenuBridge, MenuItemKind, PlaylistsBridge, PlaylistItem, PlaylistStatus, RefreshKind, AgoUnit, SettingsBridge, SettingsGroup, PlayerBridge, PlayerStatus, FailKind, PanelButton, NoticeKind, EndOption, TrackEntry, TrackMenuKind, TrackMessage, InfoField, InfoRow }
+export { PointerBridge, Theme, FormFactor, WelcomeBridge, FormBridge, FormErrorKind, FormField, GuideChoiceKind, BrowseBridge, GroupItem, BrowseColumn, GroupKind, ChannelItem, SearchBridge, SearchFocusKind, MenuBridge, MenuItemKind, PlaylistsBridge, PlaylistItem, PlaylistStatus, RefreshKind, AgoUnit, GuideStatusKind, SettingsBridge, SettingsGroup, SettingsFocusKind, PlayerBridge, PlayerStatus, FailKind, PanelButton, NoticeKind, EndOption, TrackEntry, TrackMenuKind, TrackMessage, InfoField, InfoRow, AboutBridge, AboutStatus, AboutFailure, AboutInstall, AboutButtonKind, AboutComponent, GuideBridge, GuideRow, GuideProgramme, GuideDay, GridBridge, GridRow, GridCell, BackupBridge, BackupPageKind, BackupFocusKind, BackupMessage, SharingBridge, SharingPageKind, SharingFocusKind, SharingMessage, SharingDevice }
 
-export enum Screen { loading, welcome, form, browse, search, playlists, settings, player }
+export enum Screen { loading, welcome, form, browse, search, playlists, settings, about, backup, sharing, player }
 
-export enum ToastKind { none, skipped-entries, refresh-failed }
+export enum ToastKind { none, skipped-entries, refresh-failed, update-available }
 
-export enum DialogKind { none, insecure-secret-storage, clear-history, delete-playlist }
+export enum DialogKind { none, insecure-secret-storage, clear-history, delete-playlist, guide-offer }
 
 export global AppState {
     in property <Screen> screen: Screen.loading;
@@ -32,6 +40,8 @@ export global AppState {
     in property <bool> dialog-confirm-focused;
     // Name shown in the delete-playlist dialog.
     in property <string> dialog-subject;
+    // What is being deleted is shared: it goes from every device of the group.
+    in property <bool> dialog-shared;
     // Diagnostic frames per second; negative hides the counter.
     in property <int> fps: -1;
     callback dialog-confirmed();
@@ -40,6 +50,10 @@ export global AppState {
 
 export component AppWindow inherits Window {
     title: @tr("TolochaIPTV");
+    // Without it Windows shows no icon in the title bar (FR-053).
+    icon: @image-url("../../../assets/branding/emblem.svg");
+    // Read by tests/window_icon.rs.
+    out property <int> icon-width: self.icon.width;
     // Black behind the video; the player view is transparent (src/video.rs).
     background: AppState.screen == Screen.player ? Theme.video-backdrop : Theme.surface;
     default-font-size: Theme.font-channel;
@@ -55,6 +69,8 @@ export component AppWindow inherits Window {
     callback resized(width: length);
 
     changed width => { root.resized(self.width); }
+    // Views cannot read the keyboard of the window.
+    changed virtual-keyboard-size => { FormBridge.keyboard-height = self.virtual-keyboard-size.height; }
     init => { root.resized(self.width); }
 
     // Takes the keyboard focus away from text fields.
@@ -126,12 +142,17 @@ export component AppWindow inherits Window {
                 if AppState.screen == Screen.search: SearchView { }
                 if AppState.screen == Screen.playlists: PlaylistsView { }
                 if AppState.screen == Screen.settings: SettingsView { }
+                if AppState.screen == Screen.about: AboutView { }
+                if AppState.screen == Screen.backup: BackupView { }
+                if AppState.screen == Screen.sharing: SharingView { }
                 if AppState.screen == Screen.player: PlayerView { }
 
                 if AppState.toast != ToastKind.none: Toast {
                     shown: true;
                     text: AppState.toast == ToastKind.skipped-entries
                         ? @tr("{n} invalid entry was ignored" | "{n} invalid entries were ignored" % AppState.toast-count)
+                        : AppState.toast == ToastKind.update-available
+                        ? @tr("A new version of TolochaIPTV is available. See Settings, About.")
                         : @tr("The playlist could not be updated; showing the saved copy.");
                     width: min(self.preferred-width, parent.width - 4 * Theme.spacing);
                     x: (parent.width - self.width) / 2;
@@ -150,11 +171,15 @@ export component AppWindow inherits Window {
                     }
                 }
 
+                if GridBridge.open: GuideGridView { }
+                if GuideBridge.schedule-open: ChannelGuideView { }
+
                 if MenuBridge.open: ContextMenu { }
 
                 if AppState.dialog == DialogKind.clear-history: ConfirmDialog {
                     title: @tr("Clear history?");
-                    message: @tr("The list of recently watched channels of this playlist will be emptied, and where its films and episodes were left will be forgotten.");
+                    message: @tr("The list of recently watched channels of this playlist will be emptied, and where its films and episodes were left will be forgotten.")
+                        + (AppState.dialog-shared ? " " + @tr("This affects all your devices.") : "");
                     confirm-text: @tr("Clear");
                     cancel-text: @tr("Cancel");
                     focused-button: AppState.dialog-confirm-focused ? 0 : 1;
@@ -164,9 +189,20 @@ export component AppWindow inherits Window {
 
                 if AppState.dialog == DialogKind.delete-playlist: ConfirmDialog {
                     title: @tr("Delete “{}”?", AppState.dialog-subject);
-                    message: @tr("Its favorites, history and saved copy will be deleted too. The source is not touched.");
+                    message: @tr("Its favorites, history and saved copy will be deleted too. The source is not touched.")
+                        + (AppState.dialog-shared ? " " + @tr("This affects all your devices.") : "");
                     confirm-text: @tr("Delete");
                     cancel-text: @tr("Cancel");
+                    focused-button: AppState.dialog-confirm-focused ? 0 : 1;
+                    confirmed => { AppState.dialog-confirmed(); }
+                    cancelled => { AppState.dialog-cancelled(); }
+                }
+
+                if AppState.dialog == DialogKind.guide-offer: ConfirmDialog {
+                    title: @tr("Turn on the programme guide?");
+                    message: @tr("“{}” comes with a programme guide. If you turn it on, it is downloaded now and once a day.", AppState.dialog-subject);
+                    confirm-text: @tr("Turn on guide");
+                    cancel-text: @tr("Not now");
                     focused-button: AppState.dialog-confirm-focused ? 0 : 1;
                     confirmed => { AppState.dialog-confirmed(); }
                     cancelled => { AppState.dialog-cancelled(); }

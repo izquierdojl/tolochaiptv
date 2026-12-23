@@ -16,7 +16,7 @@ export enum FailKind { timeout, network, http, decode, unsupported, internal, ca
 // The buttons of the panel (contracts/input-actions.md, "Panel").
 export enum NoticeKind { none, behind, limit, unavailable, resumed, position, continues, cannot-resume }
 
-export enum PanelButton { back, previous, seek-back, pause, seek-forward, restart, next, channels, audio, subtitles, mute, favorite, keypad, info, fullscreen }
+export enum PanelButton { back, previous, seek-back, pause, seek-forward, restart, next, channels, audio, subtitles, mute, favorite, keypad, info, fullscreen, schedule, guide }
 
 export global PlayerBridge {
     in property <string> channel-name;
@@ -24,6 +24,10 @@ export global PlayerBridge {
     // 0 when the channel has no number.
     in property <int> number;
     in property <bool> favorite;
+    // The guide: empty without it.
+    in property <string> programme-now;
+    in property <int> programme-percent;
+    in property <string> programme-next;
     in property <PlayerStatus> status;
     in property <int> attempt;
     in property <FailKind> fail;
@@ -117,6 +121,8 @@ component PanelRow inherits Rectangle {
         if button == PanelButton.previous { return @tr("Previous channel"); }
         if button == PanelButton.next { return @tr("Next channel"); }
         if button == PanelButton.channels { return @tr("Channels"); }
+        if button == PanelButton.schedule { return @tr("Programme list"); }
+        if button == PanelButton.guide { return @tr("Guide"); }
         if button == PanelButton.info { return @tr("Information"); }
         if button == PanelButton.audio { return @tr("Audio"); }
         if button == PanelButton.subtitles { return @tr("Subtitles"); }
@@ -264,6 +270,27 @@ export component PlayerView inherits Rectangle {
                 Text {
                     text: (PlayerBridge.group-name == "" ? @tr("Ungrouped") : PlayerBridge.group-name) + " · " + root.status-text();
                     color: PlayerBridge.status == PlayerStatus.failed ? Theme.danger-text : Theme.muted;
+                    font-size: Theme.font-secondary;
+                    overflow: elide;
+                }
+                if PlayerBridge.programme-now != "": Text {
+                    text: PlayerBridge.programme-now;
+                    color: Theme.foreground;
+                    font-size: Theme.font-secondary;
+                    overflow: elide;
+                }
+                if PlayerBridge.programme-now != "": Rectangle {
+                    height: Theme.spacing / 2;
+                    background: Theme.line-strong;
+                    Rectangle {
+                        x: 0;
+                        width: parent.width * PlayerBridge.programme-percent / 100;
+                        background: Theme.brand;
+                    }
+                }
+                if PlayerBridge.programme-next != "": Text {
+                    text: @tr("Next: {}", PlayerBridge.programme-next);
+                    color: Theme.muted;
                     font-size: Theme.font-secondary;
                     overflow: elide;
                 }

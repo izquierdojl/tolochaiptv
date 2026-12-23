@@ -2,6 +2,15 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- A new version of the app, asked for by the user (specification 005). -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- Before Android 13, keeps other apps from sending us the answers of the installer. -->
+    <permission
+        android:name="${applicationId}.INSTALL_STATUS_PERMISSION"
+        android:protectionLevel="signature" />
+    <uses-permission android:name="${applicationId}.INSTALL_STATUS_PERMISSION" />
+    <!-- Finding the other devices of the user while sharing (specification 005). -->
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
 
     <!-- Phones, tablets and televisions. -->
     <uses-feature android:name="android.software.leanback" android:required="false" />
@@ -18,6 +27,7 @@
 
         <activity
             android:name=".TolochaActivity"
+            android:screenOrientation="sensorLandscape"
             android:exported="true"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density"
             android:windowSoftInputMode="adjustResize">

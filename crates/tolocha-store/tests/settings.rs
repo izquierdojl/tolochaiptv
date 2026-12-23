@@ -1,7 +1,7 @@
 //! T027 — settings defaults and persistence (data-model.md Settings).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use tolocha_core::model::{Language, PlaylistId, Settings, StartupChannel};
+use tolocha_core::model::{Language, PlaylistId, Settings, StartupChannel, Timestamp};
 use tolocha_core::ports::Store;
 use tolocha_store::store::SqliteStore;
 
@@ -30,6 +30,11 @@ fn settings_round_trip_and_survive_reopen() {
         startup_channel: StartupChannel::LastWatched,
         active_playlist: Some(PlaylistId(7)),
         insecure_secret_warning_shown: true,
+        update_check: true,
+        update_checked_at: Some(Timestamp::from_millis(1_234)),
+        update_notified_version: Some("0.5.0".parse().unwrap()),
+        device_name: Some("Salón".into()),
+        sharing: true,
     };
     SqliteStore::open(&dir, Some("es"))
         .unwrap()
@@ -43,4 +48,16 @@ fn settings_round_trip_and_survive_reopen() {
             .unwrap(),
         saved
     );
+}
+
+/// Specification 005, FR-038: nothing is asked for until the user turns it on.
+#[test]
+fn update_checks_are_off_by_default() {
+    let settings = SqliteStore::open(&common::temp_dir(), None)
+        .unwrap()
+        .settings()
+        .unwrap();
+    assert!(!settings.update_check);
+    assert_eq!(settings.update_checked_at, None);
+    assert_eq!(settings.update_notified_version, None);
 }

@@ -9,6 +9,8 @@ export enum FormErrorKind {
     missing-url,
     invalid-url,
     missing-file,
+    missing-guide-url,
+    invalid-guide-url,
     name-too-long,
     duplicate-name,
     unreachable,
@@ -26,7 +28,9 @@ export enum FormErrorKind {
 }
 
 // Focus targets, top to bottom.
-export enum FormField { kind, source, name, user-agent, referrer, save, cancel }
+export enum FormField { kind, source, name, user-agent, referrer, guide, guide-url, save, cancel }
+
+export enum GuideChoiceKind { declared, custom, off }
 
 export global FormBridge {
     // Editing an existing playlist (FR-006) rather than adding one.
@@ -36,11 +40,17 @@ export global FormBridge {
     in-out property <string> name;
     in-out property <string> user-agent;
     in-out property <string> referrer;
+    in property <GuideChoiceKind> guide;
+    in-out property <string> guide-url;
     in property <string> picked-name;
+    // Editing a list received from another device: its name.
+    in property <string> copy-of;
     in property <string> name-placeholder;
     in property <FormField> focused: FormField.kind;
     in property <bool> loading;
     in property <int> loaded-kib;
+    // What the on-screen keyboard covers at the bottom of the window.
+    in-out property <length> keyboard-height;
     in property <FormErrorKind> error: FormErrorKind.none;
     in property <int> http-status;
 
@@ -48,6 +58,8 @@ export global FormBridge {
     callback name-edited(text: string);
     callback user-agent-edited(text: string);
     callback referrer-edited(text: string);
+    callback guide-url-edited(text: string);
+    callback set-guide(guide: GuideChoiceKind);
     callback set-file-mode(file: bool);
     callback field-clicked(field: FormField);
     callback pick-file();
@@ -62,8 +74,40 @@ export component PlaylistFormView inherits Rectangle {
     background: Theme.surface;
 
     property <FormField> focused: FormBridge.focused;
-    changed focused => { root.apply-focus(); }
-    init => { root.apply-focus(); }
+    changed focused => {
+        root.apply-focus();
+        root.reveal-focused();
+    }
+    init => {
+        root.apply-focus();
+        root.reveal-focused();
+    }
+
+    // The form scrolls when it is taller than the space left: a phone held sideways, where the
+    // keyboard takes most of the height. Slint scrolls to a text field that takes the focus, or has
+    // it when the keyboard opens; this is for the buttons, which it does not know about. Doing both
+    // for a field would move it past the screen.
+    function reveal(y: length, height: length) {
+        if y + flick.content-y < Theme.spacing {
+            flick.content-y = min(0px, Theme.spacing - y);
+        } else if y + height + flick.content-y > flick.height - Theme.spacing {
+            flick.content-y = max(flick.height - flick.content-height, flick.height - Theme.spacing - y - height);
+        }
+    }
+
+    function reveal-focused() {
+        if root.focused == FormField.kind {
+            // With the title above it, if there is room for both.
+            flick.content-y = 0px;
+            root.reveal(kind-row.y, kind-row.height);
+        } else if root.focused == FormField.source && FormBridge.file-mode {
+            root.reveal(source-slot.y, source-slot.height);
+        } else if root.focused == FormField.guide {
+            root.reveal(guide-row.y, guide-row.height);
+        } else if root.focused == FormField.save || root.focused == FormField.cancel {
+            root.reveal(actions.y, actions.height);
+        }
+    }
 
     function apply-focus() {
         if root.focused == FormField.source && !FormBridge.file-mode {
@@ -74,6 +118,8 @@ export component PlaylistFormView inherits Rectangle {
             ua-field.grab-focus();
         } else if root.focused == FormField.referrer {
             referrer-field.grab-focus();
+        } else if root.focused == FormField.guide-url && FormBridge.guide == GuideChoiceKind.custom {
+            guide-url-field.grab-focus();
         } else {
             FormBridge.release-focus();
         }
@@ -88,6 +134,8 @@ export component PlaylistFormView inherits Rectangle {
         if kind == FormErrorKind.missing-url { return @tr("Enter the address of the playlist."); }
         if kind == FormErrorKind.invalid-url { return @tr("The address must start with http:// or https://."); }
         if kind == FormErrorKind.missing-file { return @tr("Choose a playlist file."); }
+        if kind == FormErrorKind.missing-guide-url { return @tr("Enter the address of the guide."); }
+        if kind == FormErrorKind.invalid-guide-url { return @tr("The address of the guide must start with http:// or https://."); }
         if kind == FormErrorKind.name-too-long { return @tr("The name can have at most 80 characters."); }
         if kind == FormErrorKind.duplicate-name { return @tr("There is already a playlist with that name."); }
         if kind == FormErrorKind.unreachable { return @tr("The playlist could not be reached. Check the address and your connection."); }
@@ -105,125 +153,191 @@ export component PlaylistFormView inherits Rectangle {
         return "";
     }
 
-    VerticalLayout {
-        alignment: start;
-        padding: 3 * Theme.spacing;
-        padding-left: max(3 * Theme.spacing, (parent.width - (Theme.tv ? 1200px : 720px)) / 2);
-        padding-right: self.padding-left;
-        spacing: 2 * Theme.spacing;
+    flick := Flickable {
+        y: 0;
+        height: max(0px, root.height - FormBridge.keyboard-height);
+        content-height: max(self.height, content.preferred-height);
+        // The keyboard opens after the field takes the focus, and an error moves the buttons.
+        changed height => { root.reveal-focused(); }
+        changed content-height => { root.reveal-focused(); }
 
-        Text {
-            text: FormBridge.editing ? @tr("Edit playlist") : @tr("Add playlist");
-            color: Theme.foreground;
-            font-size: Theme.font-title;
-            font-weight: Theme.weight-strong;
-        }
-
-        HorizontalLayout {
-            spacing: Theme.spacing;
+        content := VerticalLayout {
+            y: 0;
+            width: flick.width;
+            height: flick.content-height;
             alignment: start;
-            FocusButton {
-                text: @tr("Address (URL)");
-                primary: !FormBridge.file-mode;
-                focused: root.focused == FormField.kind && !FormBridge.file-mode;
-                clicked => { FormBridge.set-file-mode(false); }
-            }
-            FocusButton {
-                text: @tr("File");
-                primary: FormBridge.file-mode;
-                focused: root.focused == FormField.kind && FormBridge.file-mode;
-                clicked => { FormBridge.set-file-mode(true); }
-            }
-        }
+            padding: 3 * Theme.spacing;
+            padding-left: max(3 * Theme.spacing, (root.width - (Theme.tv ? 1200px : 720px)) / 2);
+            padding-right: self.padding-left;
+            spacing: 2 * Theme.spacing;
 
-        // Both rows share one slot so the field below does not move when switching.
-        Rectangle {
-            height: url-field.preferred-height;
-            url-field := TextField {
-                y: 0;
-                width: parent.width;
-                visible: !FormBridge.file-mode;
-                label: @tr("Playlist address");
-                placeholder: "https://…/lista.m3u";
-                text <=> FormBridge.url;
-                enabled: !FormBridge.loading && !FormBridge.file-mode;
-                edited(text) => { FormBridge.url-edited(text); }
-                focused => { FormBridge.field-clicked(FormField.source); }
+            Text {
+                text: FormBridge.editing ? @tr("Edit playlist") : @tr("Add playlist");
+                color: Theme.foreground;
+                font-size: Theme.font-title;
+                font-weight: Theme.weight-strong;
             }
-            if FormBridge.file-mode: VerticalLayout {
-                y: 0;
-                width: parent.width;
-                height: parent.height;
+
+            kind-row := HorizontalLayout {
+                spacing: Theme.spacing;
+                alignment: start;
+                FocusButton {
+                    text: @tr("Address (URL)");
+                    primary: !FormBridge.file-mode;
+                    focused: root.focused == FormField.kind && !FormBridge.file-mode;
+                    clicked => { FormBridge.set-file-mode(false); }
+                }
+                FocusButton {
+                    text: @tr("File");
+                    primary: FormBridge.file-mode;
+                    focused: root.focused == FormField.kind && FormBridge.file-mode;
+                    clicked => { FormBridge.set-file-mode(true); }
+                }
+            }
+
+            // Both rows share one slot so the field below does not move when switching.
+            source-slot := Rectangle {
+                height: url-field.preferred-height;
+                url-field := TextField {
+                    y: 0;
+                    width: parent.width;
+                    visible: !FormBridge.file-mode;
+                    label: @tr("Playlist address");
+                    placeholder: "https://…/lista.m3u";
+                    text <=> FormBridge.url;
+                    enabled: !FormBridge.loading && !FormBridge.file-mode;
+                    edited(text) => { FormBridge.url-edited(text); }
+                    focused => { FormBridge.field-clicked(FormField.source); }
+                }
+                if FormBridge.file-mode: VerticalLayout {
+                    y: 0;
+                    width: parent.width;
+                    height: parent.height;
+                    spacing: Theme.spacing-unit;
+                    Text {
+                        text: @tr("Playlist file");
+                        color: Theme.muted;
+                        font-size: Theme.font-secondary;
+                    }
+                    HorizontalLayout {
+                        spacing: 2 * Theme.spacing;
+                        FocusButton {
+                            text: @tr("Choose file…");
+                            focused: root.focused == FormField.source;
+                            enabled: !FormBridge.loading;
+                            clicked => { FormBridge.pick-file(); }
+                        }
+                        Text {
+                            horizontal-stretch: 1;
+                            text: FormBridge.picked-name == "" ? @tr("No file chosen") : FormBridge.picked-name;
+                            color: FormBridge.picked-name == "" ? Theme.muted : Theme.foreground;
+                            font-size: Theme.font-secondary;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                    }
+                }
+            }
+
+            if FormBridge.copy-of != "": Text {
+                text: @tr("Copy from {}. If you choose another file, this device becomes the one the others copy it from.", FormBridge.copy-of);
+                color: Theme.muted;
+                font-size: Theme.font-secondary;
+                wrap: word-wrap;
+            }
+
+            name-field := TextField {
+                label: @tr("Name (optional)");
+                placeholder: FormBridge.name-placeholder;
+                text <=> FormBridge.name;
+                enabled: !FormBridge.loading;
+                edited(text) => { FormBridge.name-edited(text); }
+                focused => { FormBridge.field-clicked(FormField.name); }
+            }
+            ua-field := TextField {
+                label: @tr("User-Agent (optional)");
+                text <=> FormBridge.user-agent;
+                enabled: !FormBridge.loading;
+                edited(text) => { FormBridge.user-agent-edited(text); }
+                focused => { FormBridge.field-clicked(FormField.user-agent); }
+            }
+            referrer-field := TextField {
+                label: @tr("Referer (optional)");
+                text <=> FormBridge.referrer;
+                enabled: !FormBridge.loading;
+                edited(text) => { FormBridge.referrer-edited(text); }
+                focused => { FormBridge.field-clicked(FormField.referrer); }
+            }
+
+            guide-row := VerticalLayout {
                 spacing: Theme.spacing-unit;
                 Text {
-                    text: @tr("Playlist file");
+                    text: @tr("Programme guide");
                     color: Theme.muted;
                     font-size: Theme.font-secondary;
                 }
                 HorizontalLayout {
-                    spacing: 2 * Theme.spacing;
+                    spacing: Theme.spacing;
+                    alignment: start;
                     FocusButton {
-                        text: @tr("Choose file…");
-                        focused: root.focused == FormField.source;
-                        enabled: !FormBridge.loading;
-                        clicked => { FormBridge.pick-file(); }
+                        text: @tr("Use the playlist's guide");
+                        primary: FormBridge.guide == GuideChoiceKind.declared;
+                        focused: root.focused == FormField.guide && FormBridge.guide == GuideChoiceKind.declared;
+                        clicked => { FormBridge.set-guide(GuideChoiceKind.declared); }
                     }
-                    Text {
-                        horizontal-stretch: 1;
-                        text: FormBridge.picked-name == "" ? @tr("No file chosen") : FormBridge.picked-name;
-                        color: FormBridge.picked-name == "" ? Theme.muted : Theme.foreground;
-                        font-size: Theme.font-secondary;
-                        vertical-alignment: center;
-                        overflow: elide;
+                    FocusButton {
+                        text: @tr("Another address");
+                        primary: FormBridge.guide == GuideChoiceKind.custom;
+                        focused: root.focused == FormField.guide && FormBridge.guide == GuideChoiceKind.custom;
+                        clicked => { FormBridge.set-guide(GuideChoiceKind.custom); }
+                    }
+                    FocusButton {
+                        text: @tr("No guide");
+                        primary: FormBridge.guide == GuideChoiceKind.off;
+                        focused: root.focused == FormField.guide && FormBridge.guide == GuideChoiceKind.off;
+                        clicked => { FormBridge.set-guide(GuideChoiceKind.off); }
                     }
                 }
             }
-        }
-
-        name-field := TextField {
-            label: @tr("Name (optional)");
-            placeholder: FormBridge.name-placeholder;
-            text <=> FormBridge.name;
-            enabled: !FormBridge.loading;
-            edited(text) => { FormBridge.name-edited(text); }
-            focused => { FormBridge.field-clicked(FormField.name); }
-        }
-        ua-field := TextField {
-            label: @tr("User-Agent (optional)");
-            text <=> FormBridge.user-agent;
-            enabled: !FormBridge.loading;
-            edited(text) => { FormBridge.user-agent-edited(text); }
-            focused => { FormBridge.field-clicked(FormField.user-agent); }
-        }
-        referrer-field := TextField {
-            label: @tr("Referer (optional)");
-            text <=> FormBridge.referrer;
-            enabled: !FormBridge.loading;
-            edited(text) => { FormBridge.referrer-edited(text); }
-            focused => { FormBridge.field-clicked(FormField.referrer); }
-        }
-
-        if FormBridge.error != FormErrorKind.none: Text {
-            text: root.error-text(FormBridge.error);
-            color: Theme.danger-text;
-            font-size: Theme.font-secondary;
-            wrap: word-wrap;
-        }
-
-        HorizontalLayout {
-            alignment: end;
-            spacing: Theme.spacing;
-            FocusButton {
-                text: @tr("Cancel");
-                focused: root.focused == FormField.cancel;
-                clicked => { FormBridge.cancel(); }
+            // Kept in the tree so that it can take the focus; no room unless it is used.
+            guide-url-slot := Rectangle {
+                height: FormBridge.guide == GuideChoiceKind.custom ? guide-url-field.preferred-height : 0px;
+                clip: true;
+                guide-url-field := TextField {
+                    y: 0;
+                    width: parent.width;
+                    visible: FormBridge.guide == GuideChoiceKind.custom;
+                    label: @tr("Guide address");
+                    placeholder: "https://…/guia.xml.gz";
+                    text <=> FormBridge.guide-url;
+                    enabled: !FormBridge.loading && FormBridge.guide == GuideChoiceKind.custom;
+                    edited(text) => { FormBridge.guide-url-edited(text); }
+                    focused => { FormBridge.field-clicked(FormField.guide-url); }
+                }
             }
-            FocusButton {
-                text: @tr("Save");
-                primary: true;
-                enabled: !FormBridge.loading;
-                focused: root.focused == FormField.save;
-                clicked => { FormBridge.save(); }
+
+            if FormBridge.error != FormErrorKind.none: Text {
+                text: root.error-text(FormBridge.error);
+                color: Theme.danger-text;
+                font-size: Theme.font-secondary;
+                wrap: word-wrap;
+            }
+
+            actions := HorizontalLayout {
+                alignment: end;
+                spacing: Theme.spacing;
+                FocusButton {
+                    text: @tr("Cancel");
+                    focused: root.focused == FormField.cancel;
+                    clicked => { FormBridge.cancel(); }
+                }
+                FocusButton {
+                    text: @tr("Save");
+                    primary: true;
+                    enabled: !FormBridge.loading;
+                    focused: root.focused == FormField.save;
+                    clicked => { FormBridge.save(); }
+                }
             }
         }
     }

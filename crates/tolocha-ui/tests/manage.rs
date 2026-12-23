@@ -16,6 +16,8 @@ use tolocha_ui::input::{Action, Direction};
 
 fn row(id: i64, active: bool) -> PlaylistRow {
     PlaylistRow {
+        copy_of: String::new(),
+        guide: Default::default(),
         id: PlaylistId(id),
         name: format!("L{id}"),
         active,
@@ -158,6 +160,15 @@ fn settings_change_values_and_groups() {
         SettingsEffect::Startup(StartupChannel::LastWatched)
     );
     s.apply(mv(Direction::Down));
+    assert_eq!(s.apply(Action::Activate), SettingsEffect::UpdateCheck(true));
+    assert_eq!(s.set_update_check(true), SettingsEffect::Changed);
+    s.apply(mv(Direction::Down));
+    assert_eq!(s.apply(Action::Activate), SettingsEffect::OpenSharing);
+    s.apply(mv(Direction::Down));
+    assert_eq!(s.apply(Action::Activate), SettingsEffect::OpenBackup);
+    s.apply(mv(Direction::Down));
+    assert_eq!(s.apply(Action::Activate), SettingsEffect::OpenAbout);
+    s.apply(mv(Direction::Down));
     assert_eq!(
         s.apply(Action::Activate),
         SettingsEffect::GroupHidden {
@@ -222,6 +233,7 @@ fn stored(id: i64, name: &str, url: &str) -> StoredPlaylist {
         last_attempt: None,
         last_used_at: Timestamp(0),
         content_hash: None,
+        guide: Default::default(),
     }
 }
 

@@ -4,6 +4,7 @@
 
 mod app;
 mod diagnostics;
+mod guide_worker;
 mod logging;
 mod logos;
 mod platform;
@@ -214,8 +215,12 @@ fn start(dirs: &platform::Dirs, args: Args) -> Result<(), String> {
             tolocha_store::logos::DEFAULT_LIMIT_BYTES,
         )
         .map_err(|e| format!("logo cache: {e}"))?;
-    let store: Arc<dyn Store> = Arc::new(store);
     let secrets = tolocha_store::secrets::open_secret_store(&dirs.data, platform::keyring_store());
+    let changes = tolocha_store::changes::SqliteChanges::new(store.clone(), Arc::clone(&secrets));
+    let orphans = changes.clone();
+    let backups = tolocha_store::backup::Backups::new(store.clone(), changes.clone());
+    let secrets_for_sharing = Arc::clone(&secrets);
+    let store: Arc<dyn Store> = Arc::new(store);
     let library = Library::new(
         Arc::clone(&store),
         secrets,
@@ -238,14 +243,39 @@ fn start(dirs: &platform::Dirs, args: Args) -> Result<(), String> {
     let settings = store
         .settings()
         .map_err(|e| format!("could not read settings: {e}"))?;
+    // Idle until the user turns sharing on.
+    let name = settings
+        .device_name
+        .clone()
+        .unwrap_or_else(app::sharing::default_name);
+    let sharing = tolocha_sync::Sharing::new(
+        Arc::new(changes.clone()),
+        secrets_for_sharing,
+        tolocha_sync::Config::new(&name, std::env::consts::OS, env!("CARGO_PKG_VERSION")),
+        Arc::new(app::sharing::on_event),
+    );
     let services = app::Services {
         store,
         library: Arc::new(library),
         picker: platform::file_picker(),
+        backups,
+        sharing,
+        changes,
         workers: workers::Workers::new(2),
         search: std::sync::Arc::new(search_worker::SearchWorker::new()),
         logo_cache: Arc::new(logo_cache),
+        releases: Arc::new(tolocha_net::UreqFetcher::for_releases()),
+        packages: Arc::new(tolocha_net::UreqFetcher::for_packages()),
+        installer: platform::update_installer(),
+        links: platform::links(),
+        cache: dirs.cache.clone(),
+        guides: Arc::new(tolocha_store::guide::SqliteGuides::new(&dirs.data)),
     };
+    services.workers.run(move || {
+        if let Err(err) = orphans.clean_orphan_secrets() {
+            log::warn!("could not clean up secrets: {err}");
+        }
+    });
     app::run(
         services,
         settings,

@@ -13,18 +13,26 @@ publish = false
 bench = false
 
 [dependencies]
+flate2.workspace = true
 blake3.workspace = true
 keyring-core.workspace = true
 log.workspace = true
 postcard.workspace = true
 rusqlite.workspace = true
+serde.workspace = true
 serde_json.workspace = true
+argon2.workspace = true
+chacha20poly1305.workspace = true
+getrandom.workspace = true
+unicode-normalization.workspace = true
 thiserror.workspace = true
 tolocha-core.workspace = true
 
 [dev-dependencies]
 criterion.workspace = true
 tolocha-core = { workspace = true, features = ["testing"] }
+flate2.workspace = true
+rusqlite.workspace = true
 
 [[bench]]
 name = "snapshot"

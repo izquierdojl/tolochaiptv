@@ -51,3 +51,43 @@ fn navigation_keys_are_captured_and_text_reaches_the_field() {
     assert_eq!(seen.len(), 6, "{seen:?}");
     assert_eq!(app.global::<FormBridge>().get_url(), "abf m");
 }
+
+#[test]
+fn settings_rows_are_identified_by_name() {
+    use tolocha_core::model::{Language, StartupChannel};
+    use tolocha_ui::controllers::settings::{GroupToggle, SettingsView};
+    use tolocha_ui::input::{Action, Direction};
+    use tolocha_ui::{SettingsBridge, SettingsFocusKind};
+
+    i_slint_backend_testing::init_no_event_loop();
+    let app = AppWindow::new().unwrap();
+    let groups = vec![GroupToggle {
+        norm: "a".into(),
+        name: "A".into(),
+        hidden: false,
+    }];
+    let mut view = SettingsView::new(Language::Es, StartupChannel::None, groups);
+    let mut focused = Vec::new();
+    loop {
+        tolocha_ui::present::settings(&app, &view, "");
+        let bridge = app.global::<SettingsBridge>();
+        focused.push((bridge.get_focused(), bridge.get_focused_group()));
+        if view.apply(Action::MoveFocus(Direction::Down))
+            == tolocha_ui::controllers::settings::SettingsEffect::None
+        {
+            break;
+        }
+    }
+    assert_eq!(
+        focused,
+        [
+            (SettingsFocusKind::Language, 0),
+            (SettingsFocusKind::Startup, 0),
+            (SettingsFocusKind::UpdateCheck, 0),
+            (SettingsFocusKind::Sharing, 0),
+            (SettingsFocusKind::Backup, 0),
+            (SettingsFocusKind::About, 0),
+            (SettingsFocusKind::Group, 0),
+        ]
+    );
+}

@@ -1,0 +1,74 @@
+// Everything the guide says of one programme, over the list or the grid (specification 005).
+import { Theme } from "../theme.slint";
+import { FocusButton } from "focus_button.slint";
+
+export struct GuideProgramme {
+    title: string,
+    subtitle: string,
+    time: string,
+    minutes: int,
+    category: string,
+    season: int,
+    episode: int,
+    description: string,
+}
+
+export component ProgrammeCard inherits Rectangle {
+    in property <GuideProgramme> detail;
+    callback close();
+
+    background: Theme.overlay;
+    TouchArea { }
+    Rectangle {
+        width: min(parent.width - 4 * Theme.spacing, Theme.tv ? 1200px : 640px);
+        height: min(parent.height - 4 * Theme.spacing, detail-layout.preferred-height);
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        background: Theme.surface-raised;
+        border-radius: Theme.radius-dialog;
+        border-width: 1px;
+        border-color: Theme.line-strong;
+        clip: true;
+        detail-layout := VerticalLayout {
+            padding: 3 * Theme.spacing;
+            spacing: 1.5 * Theme.spacing;
+            Text {
+                text: root.detail.title;
+                color: Theme.foreground;
+                font-size: Theme.font-title;
+                font-weight: Theme.weight-strong;
+                wrap: word-wrap;
+            }
+            if root.detail.subtitle != "": Text {
+                text: root.detail.subtitle;
+                color: Theme.foreground;
+                font-size: Theme.font-channel;
+                wrap: word-wrap;
+            }
+            Text {
+                text: root.detail.time + " · " + @tr("{} min", root.detail.minutes)
+                    + (root.detail.season > 0 ? " · " + @tr("Season {}", root.detail.season) : "")
+                    + (root.detail.episode > 0 ? " · " + @tr("Episode {}", root.detail.episode) : "")
+                    + (root.detail.category != "" ? " · " + root.detail.category : "");
+                color: Theme.muted;
+                font-size: Theme.font-secondary;
+                wrap: word-wrap;
+            }
+            if root.detail.description != "": Text {
+                text: root.detail.description;
+                color: Theme.foreground;
+                font-size: Theme.font-channel;
+                wrap: word-wrap;
+            }
+            HorizontalLayout {
+                alignment: end;
+                FocusButton {
+                    text: @tr("Close");
+                    focused: true;
+                    // The same as "Back": closes the data, not what is under it.
+                    clicked => { root.close(); }
+                }
+            }
+        }
+    }
+}

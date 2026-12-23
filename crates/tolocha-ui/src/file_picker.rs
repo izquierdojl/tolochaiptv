@@ -7,6 +7,7 @@
 use std::path::PathBuf;
 
 use tolocha_core::model::PlaylistSource;
+use tolocha_core::ports::BackupSink;
 
 /// A file the user picked.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -51,4 +52,34 @@ impl PickedFile {
 /// is called from a worker thread.
 pub trait FilePicker: Send + Sync {
     fn pick_playlist(&self) -> Option<PickedFile>;
+
+    /// A backup to import.
+    fn pick_backup(&self) -> Result<Option<PickedBackup>, NoPicker> {
+        Err(NoPicker)
+    }
+
+    /// Where to save a backup, proposing `name`.
+    fn save_backup(&self, _name: &str) -> Result<Option<Box<dyn BackupSink>>, NoPicker> {
+        Err(NoPicker)
+    }
+}
+
+/// The system has nothing to choose files with: some televisions.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NoPicker;
+
+/// A backup file that can be read.
+#[derive(Debug)]
+pub struct PickedBackup {
+    pub path: PathBuf,
+    /// A private copy, removed when it is no longer needed.
+    pub temporary: bool,
+}
+
+impl Drop for PickedBackup {
+    fn drop(&mut self) {
+        if self.temporary {
+            let _ = std::fs::remove_file(&self.path);
+        }
+    }
 }

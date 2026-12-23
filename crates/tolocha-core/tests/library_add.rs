@@ -10,7 +10,7 @@ use tolocha_core::model::{
     CertificateProblem, LoadError, LoadOutcome, PlaylistSource, RefreshPolicy, Timestamp,
 };
 use tolocha_core::ports::{
-    CancelToken, FetchError, SecretBackend, SecretError, SecretStore, Store, StoredSource,
+    CancelToken, FetchError, SecretBackend, SecretError, SecretId, SecretStore, Store, StoredSource,
 };
 use tolocha_core::redact::SecretUrl;
 use tolocha_core::testing::{FakeClock, FakeFetcher, FakeResponse, MemSecretStore, MemStore};
@@ -92,7 +92,7 @@ fn add_by_url_persists_playlist_and_snapshot() {
         e.store.load_snapshot(added.id).unwrap().as_ref(),
         Some(&*added.snapshot)
     );
-    assert_eq!(e.secrets.get(added.id).unwrap(), None);
+    assert_eq!(e.secrets.get(SecretId::Playlist(added.id)).unwrap(), None);
 }
 
 #[test]
@@ -332,7 +332,14 @@ fn credentials_go_to_the_secret_store_only() {
         other => panic!("unexpected {other:?}"),
     }
     assert!(!format!("{row:?}").contains("s3cr3t"));
-    assert_eq!(e.secrets.get(added.id).unwrap().unwrap().expose(), raw);
+    assert_eq!(
+        e.secrets
+            .get(SecretId::Playlist(added.id))
+            .unwrap()
+            .unwrap()
+            .expose(),
+        raw
+    );
     // Reloading resolves the URL from the secret store.
     e.lib
         .load(added.id, &CancelToken::new(), &mut |_| {})
@@ -340,7 +347,7 @@ fn credentials_go_to_the_secret_store_only() {
     assert_eq!(e.fetcher.requests().last().unwrap().url.expose(), raw);
     // Removing deletes the secret too.
     e.lib.remove(added.id).unwrap();
-    assert_eq!(e.secrets.get(added.id).unwrap(), None);
+    assert_eq!(e.secrets.get(SecretId::Playlist(added.id)).unwrap(), None);
 }
 
 #[test]

@@ -3,29 +3,38 @@
 use std::rc::Rc;
 
 use slint::{ComponentHandle, ModelRc, VecModel};
+use tolocha_core::guide::GuideError;
 use tolocha_core::model::CertificateProblem;
 
 use tolocha_core::tracks::{Track, TrackKind};
 
 use crate::PlayerBridge;
+use crate::controllers::backup::{BackupError, BackupFocus, BackupPage, BackupView, Outcome};
 use crate::controllers::browse::{Browse, Column, GroupRef};
 use crate::controllers::confirm::{Confirm, ConfirmKind};
 use crate::controllers::context_menu::{ContextMenu, MenuItem};
+use crate::controllers::grid::{Grid, SPAN};
+use crate::controllers::guide::{DayName, Schedule};
 use crate::controllers::notifications::Notice;
 use crate::controllers::player::{
     ErrorButton, InfoField, Layer, MenuEntry, MenuMessage, Player, PlayerNotice, Status,
 };
-use crate::controllers::playlist_form::{Field, FormError, FormState, PlaylistForm, SourceKind};
-use crate::controllers::playlists::{PlaylistsFocus, PlaylistsView, RowStatus};
+use crate::controllers::playlist_form::{
+    Field, FormError, FormState, GuideKind, PlaylistForm, SourceKind,
+};
+use crate::controllers::playlists::{GuideStatus, PlaylistsFocus, PlaylistsView, RowStatus};
 use crate::controllers::search::{SearchFocus, SearchView};
 use crate::controllers::settings::SettingsView;
+use crate::controllers::sharing::{SharingFocus, SharingPage, SharingProblem, SharingView};
+use crate::guide_view;
 use crate::models::{ChannelsModel, GroupsModel, ResultsModel};
 use crate::{
     AgoUnit, AppState, AppWindow, BrowseBridge, BrowseColumn, DialogKind, FormBridge,
     FormErrorKind, FormField, GroupKind, MenuBridge, MenuItemKind, PlaylistItem, PlaylistStatus,
-    PlaylistsBridge, RefreshKind, SearchBridge, SearchFocusKind, SettingsBridge, SettingsGroup,
-    ToastKind,
+    PlaylistsBridge, RefreshKind, SearchBridge, SearchFocusKind, SettingsBridge, SettingsFocusKind,
+    SettingsGroup, ToastKind,
 };
+use tolocha_core::guide::Programme;
 
 /// Updates the form view. `with_text` also overwrites the text fields (when the form opens);
 /// otherwise they keep what the user is typing.
@@ -37,7 +46,13 @@ pub fn form(app: &AppWindow, form: &PlaylistForm, with_text: bool) {
         bridge.set_name(form.name().into());
         bridge.set_user_agent(form.user_agent().into());
         bridge.set_referrer(form.referrer().into());
+        bridge.set_guide_url(form.guide_url().into());
     }
+    bridge.set_guide(match form.guide() {
+        GuideKind::Declared => crate::GuideChoiceKind::Declared,
+        GuideKind::Custom => crate::GuideChoiceKind::Custom,
+        GuideKind::Off => crate::GuideChoiceKind::Off,
+    });
     bridge.set_file_mode(form.kind() == SourceKind::File);
     bridge.set_picked_name(
         form.picked()
@@ -61,6 +76,8 @@ pub fn form(app: &AppWindow, form: &PlaylistForm, with_text: bool) {
         Field::Name => FormField::Name,
         Field::UserAgent => FormField::UserAgent,
         Field::Referrer => FormField::Referrer,
+        Field::Guide => FormField::Guide,
+        Field::GuideUrl => FormField::GuideUrl,
         Field::Cancel => FormField::Cancel,
         Field::Save => FormField::Save,
     });
@@ -74,6 +91,8 @@ fn form_error(error: Option<FormError>) -> (FormErrorKind, u16) {
         FormError::MissingUrl => FormErrorKind::MissingUrl,
         FormError::InvalidUrl => FormErrorKind::InvalidUrl,
         FormError::MissingFile => FormErrorKind::MissingFile,
+        FormError::MissingGuideUrl => FormErrorKind::MissingGuideUrl,
+        FormError::InvalidGuideUrl => FormErrorKind::InvalidGuideUrl,
         FormError::NameTooLong => FormErrorKind::NameTooLong,
         FormError::DuplicateName => FormErrorKind::DuplicateName,
         FormError::Unreachable => FormErrorKind::Unreachable,
@@ -137,6 +156,7 @@ pub fn browse(app: &AppWindow, browse: &Browse, playlist_name: &str) {
         Column::Groups => BrowseColumn::Groups,
         Column::Channels => BrowseColumn::Channels,
     });
+    bridge.set_show_guide(browse.has_guide());
     bridge.set_top_item(i32::try_from(browse.top_bar_index()).unwrap_or(0));
     bridge.set_compact(browse.compact());
     bridge.set_showing_channels(browse.showing_channels());
@@ -168,6 +188,7 @@ pub fn notice(app: &AppWindow, notice: Option<Notice>, confirm: Option<(&Confirm
             DialogKind::None,
         ),
         Some(Notice::RefreshFailed) => (ToastKind::RefreshFailed, 0, DialogKind::None),
+        Some(Notice::UpdateAvailable) => (ToastKind::UpdateAvailable, 0, DialogKind::None),
         Some(Notice::InsecureSecretStorage) => {
             (ToastKind::None, 0, DialogKind::InsecureSecretStorage)
         }
@@ -178,6 +199,10 @@ pub fn notice(app: &AppWindow, notice: Option<Notice>, confirm: Option<(&Confirm
         Some((kind, confirm)) => {
             state.set_dialog(match kind {
                 ConfirmKind::ClearHistory => DialogKind::ClearHistory,
+                ConfirmKind::GuideOffer(name) => {
+                    state.set_dialog_subject(name.as_str().into());
+                    DialogKind::GuideOffer
+                }
                 ConfirmKind::DeletePlaylist(name) => {
                     state.set_dialog_subject(name.as_str().into());
                     DialogKind::DeletePlaylist
@@ -207,6 +232,7 @@ pub fn menu(app: &AppWindow, menu: Option<&ContextMenu>) {
             MenuItem::MarkWatched => MenuItemKind::MarkWatched,
             MenuItem::MarkUnwatched => MenuItemKind::MarkUnwatched,
             MenuItem::ClearHistory => MenuItemKind::ClearHistory,
+            MenuItem::Schedule => MenuItemKind::Schedule,
         })
         .collect();
     bridge.set_items(ModelRc::new(VecModel::from(items)));
@@ -243,6 +269,29 @@ pub fn search(app: &AppWindow, view: &SearchView) {
 }
 
 /// Shows the playlist switcher and manager.
+fn guide_kind(status: GuideStatus) -> crate::GuideStatusKind {
+    use crate::GuideStatusKind as K;
+    match status {
+        GuideStatus::None => K::None,
+        GuideStatus::Pending => K::Pending,
+        GuideStatus::Loading => K::Loading,
+        GuideStatus::Ok => K::Ok,
+        GuideStatus::UpdateToFind => K::UpdateToFind,
+        GuideStatus::Failed(error) => match error {
+            GuideError::Unreachable => K::Unreachable,
+            GuideError::Timeout => K::Timeout,
+            GuideError::HttpStatus(_) => K::HttpStatus,
+            GuideError::Certificate(_) => K::Certificate,
+            GuideError::NotAGuide => K::NotAGuide,
+            GuideError::UnsupportedFormat => K::UnsupportedFormat,
+            GuideError::TooLarge => K::TooLarge,
+            GuideError::NoMatch => K::NoMatch,
+            GuideError::NoSpace => K::NoSpace,
+            GuideError::Io | GuideError::Cancelled => K::Failed,
+        },
+    }
+}
+
 pub fn playlists(app: &AppWindow, view: &PlaylistsView) {
     let bridge = app.global::<PlaylistsBridge>();
     let rows: Vec<PlaylistItem> = view
@@ -257,6 +306,7 @@ pub fn playlists(app: &AppWindow, view: &PlaylistsView) {
             };
             PlaylistItem {
                 name: r.name.as_str().into(),
+                copy_of: r.copy_of.as_str().into(),
                 active: r.active,
                 status: match r.status {
                     RowStatus::Ok => PlaylistStatus::Ok,
@@ -270,6 +320,11 @@ pub fn playlists(app: &AppWindow, view: &PlaylistsView) {
                 },
                 ago: i32::try_from(ago).unwrap_or(i32::MAX),
                 ago_unit: unit,
+                guide: guide_kind(r.guide),
+                guide_http_status: match r.guide {
+                    GuideStatus::Failed(GuideError::HttpStatus(code)) => i32::from(code),
+                    _ => 0,
+                },
             }
         })
         .collect();
@@ -296,6 +351,9 @@ pub fn settings(app: &AppWindow, view: &SettingsView, playlist_name: &str) {
     bridge.set_english(view.language() == Language::En);
     bridge.set_start_last_watched(view.startup() == StartupChannel::LastWatched);
     bridge.set_playlist_name(playlist_name.into());
+    bridge.set_update_check(view.update_check());
+    bridge.set_has_guide_row(view.guide().is_some());
+    bridge.set_guide_on(view.guide() == Some(true));
     let groups: Vec<SettingsGroup> = view
         .groups()
         .iter()
@@ -305,11 +363,18 @@ pub fn settings(app: &AppWindow, view: &SettingsView, playlist_name: &str) {
         })
         .collect();
     bridge.set_groups(ModelRc::new(VecModel::from(groups)));
-    bridge.set_focused(match view.focused() {
-        SettingsItem::Language => 0,
-        SettingsItem::Startup => 1,
-        SettingsItem::Group(i) => i32::try_from(i + 2).unwrap_or(0),
-    });
+    let (focused, group) = match view.focused() {
+        SettingsItem::Language => (SettingsFocusKind::Language, 0),
+        SettingsItem::Startup => (SettingsFocusKind::Startup, 0),
+        SettingsItem::UpdateCheck => (SettingsFocusKind::UpdateCheck, 0),
+        SettingsItem::Guide => (SettingsFocusKind::Guide, 0),
+        SettingsItem::About => (SettingsFocusKind::About, 0),
+        SettingsItem::Sharing => (SettingsFocusKind::Sharing, 0),
+        SettingsItem::Backup => (SettingsFocusKind::Backup, 0),
+        SettingsItem::Group(i) => (SettingsFocusKind::Group, i),
+    };
+    bridge.set_focused(focused);
+    bridge.set_focused_group(i32::try_from(group).unwrap_or(0));
 }
 
 /// What the player overlay says about the channel being played.
@@ -320,6 +385,17 @@ pub struct NowPlaying {
     /// data-model.md Channel.number.
     pub number: Option<u32>,
     pub favorite: bool,
+    pub programme: PanelProgramme,
+}
+
+/// What the guide says of the channel on screen, already written for reading (FR-010).
+#[derive(Debug, Clone, Default)]
+pub struct PanelProgramme {
+    /// "21:00 – 22:00  Title"; empty without a programme.
+    pub now: String,
+    pub percent: u8,
+    /// "22:00  Title".
+    pub next: String,
 }
 
 /// A time of a video: `4:05`, or `1:02:03` from one hour on.
@@ -367,6 +443,9 @@ pub fn player(app: &AppWindow, player: &Player, now: &NowPlaying) {
     bridge.set_group_name(now.group.as_str().into());
     bridge.set_number(now.number.and_then(|n| i32::try_from(n).ok()).unwrap_or(0));
     bridge.set_favorite(now.favorite);
+    bridge.set_programme_now(now.programme.now.as_str().into());
+    bridge.set_programme_percent(i32::from(now.programme.percent));
+    bridge.set_programme_next(now.programme.next.as_str().into());
     let (status, attempt, fail, code) = match player.status() {
         Status::Loading => (PlayerStatus::Loading, 0, FailKind::Internal, 0),
         Status::Playing => (PlayerStatus::Playing, 0, FailKind::Internal, 0),
@@ -601,6 +680,394 @@ fn panel_row(
         B::Fullscreen => crate::PanelButton::Fullscreen,
         B::Favorite => crate::PanelButton::Favorite,
         B::Keypad => crate::PanelButton::Keypad,
+        B::Schedule => crate::PanelButton::Schedule,
+        B::Guide => crate::PanelButton::Guide,
     });
     slint::ModelRc::new(slint::VecModel::from(buttons.collect::<Vec<_>>()))
+}
+
+/// Shows the "About" page. `checked_at` is the date of the last check as the user reads it.
+pub fn about(app: &AppWindow, about: &crate::controllers::about::About, checked_at: &str) {
+    use crate::controllers::about::{AboutButton, AboutState, Install, InstallProblem};
+    use crate::{AboutBridge, AboutButtonKind, AboutFailure, AboutInstall, AboutStatus};
+    use tolocha_core::release::CheckError;
+
+    let bridge = app.global::<AboutBridge>();
+    let mut failure = AboutFailure::Offline;
+    let mut install = AboutInstall::Ready;
+    let (mut version, mut date, mut size, mut notes, mut done) = (
+        String::new(),
+        String::new(),
+        String::new(),
+        String::new(),
+        0.0_f32,
+    );
+    let status = match about.state() {
+        AboutState::Idle => AboutStatus::Idle,
+        AboutState::Checking => AboutStatus::Checking,
+        AboutState::UpToDate => AboutStatus::UpToDate,
+        AboutState::Failed(err) => {
+            failure = match err {
+                CheckError::Offline => AboutFailure::Offline,
+                CheckError::Timeout => AboutFailure::Timeout,
+                CheckError::Refused => AboutFailure::Refused,
+                CheckError::BadAnswer => AboutFailure::BadAnswer,
+            };
+            AboutStatus::Failed
+        }
+        AboutState::Newer {
+            release,
+            install: step,
+        } => {
+            version = release.version.to_string();
+            date = release.published_at.chars().take(10).collect();
+            notes = release.notes.clone();
+            let total = release.apk.as_ref().map_or(0, |a| a.size);
+            if total > 0 {
+                size = format!("{} MB", total.div_ceil(1_000_000));
+            }
+            install = match step {
+                Install::Ready => AboutInstall::Ready,
+                Install::NeedsPermission => AboutInstall::NeedsPermission,
+                Install::Downloading { done: bytes } => {
+                    done = (*bytes as f64 / total.max(1) as f64) as f32;
+                    AboutInstall::Downloading
+                }
+                Install::Verifying => AboutInstall::Verifying,
+                Install::Opened => AboutInstall::Opened,
+                Install::Problem(problem) => match problem {
+                    InstallProblem::NoSpace => AboutInstall::NoSpace,
+                    InstallProblem::Download => AboutInstall::Download,
+                    InstallProblem::Invalid => AboutInstall::Invalid,
+                    InstallProblem::OtherSignature => AboutInstall::OtherSignature,
+                    InstallProblem::Rejected => AboutInstall::Rejected,
+                },
+            };
+            AboutStatus::Newer
+        }
+    };
+    bridge.set_status(status);
+    bridge.set_failure(failure);
+    bridge.set_install(install);
+    bridge.set_installs(about.installs());
+    bridge.set_release_version(version.into());
+    bridge.set_release_date(date.into());
+    bridge.set_release_size(size.into());
+    bridge.set_notes(notes.into());
+    bridge.set_done(done);
+    bridge.set_checked_at(checked_at.into());
+    bridge.set_licenses_open(about.licenses_open());
+    bridge.set_address(about.address_to_show().unwrap_or_default().into());
+    bridge.set_focused(match about.focused() {
+        AboutButton::Check => AboutButtonKind::Check,
+        AboutButton::Update => AboutButtonKind::Update,
+        AboutButton::Cancel => AboutButtonKind::Cancel,
+        AboutButton::Project => AboutButtonKind::Project,
+        AboutButton::Licenses => AboutButtonKind::Licenses,
+    });
+    bridge.set_scroll(i32::try_from(about.scroll()).unwrap_or(i32::MAX));
+}
+
+/// What does not change while the app runs: the version, the system and the components.
+pub fn about_fixed(app: &AppWindow, system: &str) {
+    use crate::controllers::about::{COMPONENTS, PROJECT_PAGE};
+    use crate::{AboutBridge, AboutComponent};
+
+    let bridge = app.global::<AboutBridge>();
+    bridge.set_version(tolocha_core::release::Version::current().to_string().into());
+    bridge.set_system(system.into());
+    bridge.set_project(PROJECT_PAGE.into());
+    let components: Vec<AboutComponent> = COMPONENTS
+        .iter()
+        .map(|(name, licence)| AboutComponent {
+            name: (*name).into(),
+            licence: (*licence).into(),
+        })
+        .collect();
+    bridge.set_components(ModelRc::new(VecModel::from(components)));
+}
+
+/// Shows the programmes of a channel, or closes that view with `None`.
+pub fn schedule(app: &AppWindow, schedule: Option<&Schedule>, language: &str) {
+    use crate::{GuideBridge, GuideRow};
+
+    let bridge = app.global::<GuideBridge>();
+    let Some(schedule) = schedule else {
+        bridge.set_schedule_open(false);
+        return;
+    };
+    let clock = |at| guide_view::local_clock(at, language);
+    let rows: Vec<GuideRow> = schedule
+        .items()
+        .iter()
+        .map(|item| GuideRow {
+            time: format!("{} – {}", clock(item.start), clock(item.stop)).into(),
+            title: item.title.as_deref().unwrap_or_default().into(),
+            current: item.current,
+        })
+        .collect();
+    let (weekday, date) = guide_view::local_date(schedule.day(), language);
+    bridge.set_channel(schedule.channel().into());
+    bridge.set_day(guide_day(schedule.day_name()));
+    bridge.set_weekday(i32::from(weekday));
+    bridge.set_date(date.into());
+    bridge.set_has_previous(schedule.has_previous_day());
+    bridge.set_has_next(schedule.has_next_day());
+    bridge.set_rows(ModelRc::new(VecModel::from(rows)));
+    if let Some(programme) = schedule.detail() {
+        bridge.set_detail(programme_card(programme, language));
+    }
+    bridge.set_detail_open(schedule.detail().is_some());
+    bridge.set_focused(i32::try_from(schedule.focused()).unwrap_or(0));
+    bridge.set_schedule_open(true);
+}
+
+fn guide_day(name: DayName) -> crate::GuideDay {
+    use crate::GuideDay;
+    match name {
+        DayName::Yesterday => GuideDay::Yesterday,
+        DayName::Today => GuideDay::Today,
+        DayName::Tomorrow => GuideDay::Tomorrow,
+        DayName::Other => GuideDay::Other,
+    }
+}
+
+fn programme_card(p: &Programme, language: &str) -> crate::GuideProgramme {
+    let clock = |at| guide_view::local_clock(at, language);
+    let number = |n: Option<u32>| n.and_then(|n| i32::try_from(n).ok()).unwrap_or(0);
+    let stop = p.stop.unwrap_or(p.start);
+    crate::GuideProgramme {
+        title: p.title.as_str().into(),
+        subtitle: p.subtitle.as_deref().unwrap_or_default().into(),
+        time: format!("{} – {}", clock(p.start), clock(stop)).into(),
+        minutes: i32::try_from((stop - p.start) / 60).unwrap_or(0),
+        category: p.category.as_deref().unwrap_or_default().into(),
+        season: number(p.season),
+        episode: number(p.episode),
+        description: p.description.as_deref().unwrap_or_default().into(),
+    }
+}
+
+/// Shows the programme grid, or closes it with `None`. `folder` is its group.
+pub fn grid(
+    app: &AppWindow,
+    grid: Option<(&Grid, GroupRef, Option<&Programme>)>,
+    snapshot: &tolocha_core::snapshot::PlaylistSnapshot,
+    language: &str,
+) {
+    use crate::{GridBridge, GridCell, GridRow};
+
+    let bridge = app.global::<GridBridge>();
+    let Some((grid, folder, detail)) = grid else {
+        bridge.set_open(false);
+        return;
+    };
+    let clock = |at| guide_view::local_clock(at, language);
+    let (kind, name) = match folder {
+        GroupRef::Favorites => (GroupKind::Favorites, ""),
+        GroupRef::Recent => (GroupKind::Recent, ""),
+        GroupRef::Playlist(g) => (
+            GroupKind::Playlist,
+            snapshot
+                .groups
+                .get(g)
+                .map_or("", |g| if g.is_ungrouped() { "" } else { &g.name }),
+        ),
+    };
+    bridge.set_folder_kind(kind);
+    bridge.set_folder(name.into());
+    bridge.set_has_previous(grid.has_previous_folder());
+    bridge.set_has_next(grid.has_next_folder());
+    bridge.set_header_focused(grid.header_focused());
+
+    let start = grid.start();
+    let (weekday, date) = guide_view::local_date(start, language);
+    let today = guide_view::local_date(grid.now(), language).1;
+    let day = if date == today {
+        DayName::Today
+    } else if date == guide_view::local_date(grid.now() + 86_400, language).1 {
+        DayName::Tomorrow
+    } else if date == guide_view::local_date(grid.now() - 86_400, language).1 {
+        DayName::Yesterday
+    } else {
+        DayName::Other
+    };
+    bridge.set_day(guide_day(day));
+    bridge.set_weekday(i32::from(weekday));
+    bridge.set_date(date.into());
+
+    let focused = grid.focused_cell();
+    bridge.set_focused_time(
+        focused
+            .as_ref()
+            .map_or_else(String::new, |c| {
+                format!("{} – {}", clock(c.start), clock(c.stop))
+            })
+            .into(),
+    );
+    bridge.set_focused_title(focused.and_then(|c| c.title).unwrap_or_default().into());
+    let hours: Vec<slint::SharedString> = (0..SPAN / 1800)
+        .map(|i| clock(start + i * 1800).into())
+        .collect();
+    bridge.set_hours(ModelRc::new(VecModel::from(hours)));
+    bridge.set_now_x((grid.now() - start) as f32 / SPAN as f32);
+
+    let rows: Vec<GridRow> = grid
+        .visible()
+        .into_iter()
+        .map(|row| {
+            let cells: Vec<GridCell> = row
+                .cells
+                .into_iter()
+                .map(|c| GridCell {
+                    x: c.x,
+                    width: c.width,
+                    title: c.title.unwrap_or_default().into(),
+                    on_air: c.on_air,
+                    focused: c.focused,
+                })
+                .collect();
+            GridRow {
+                number: i32::try_from(row.number).unwrap_or(0),
+                name: row.name.into(),
+                cells: ModelRc::new(VecModel::from(cells)),
+            }
+        })
+        .collect();
+    bridge.set_rows(ModelRc::new(VecModel::from(rows)));
+    if let Some(programme) = detail {
+        bridge.set_detail(programme_card(programme, language));
+    }
+    bridge.set_detail_open(detail.is_some());
+    bridge.set_open(true);
+}
+
+/// Shows the "Backup" page.
+pub fn backup(app: &AppWindow, view: &BackupView) {
+    use crate::{BackupBridge, BackupFocusKind as F, BackupMessage as M, BackupPageKind as P};
+
+    let bridge = app.global::<BackupBridge>();
+    bridge.set_page(match view.page() {
+        BackupPage::Home => P::Home,
+        BackupPage::Export => P::Export,
+        BackupPage::Password => P::Password,
+        BackupPage::Summary => P::Summary,
+        BackupPage::Confirm => P::Confirm,
+    });
+    bridge.set_focused(match view.focused() {
+        BackupFocus::Export => F::Export,
+        BackupFocus::Import => F::Import,
+        BackupFocus::Password => F::Password,
+        BackupFocus::Again => F::Again,
+        BackupFocus::Show => F::Show,
+        BackupFocus::Accept => F::Accept,
+        BackupFocus::Combine => F::Combine,
+        BackupFocus::Replace => F::Replace,
+        BackupFocus::Cancel => F::Cancel,
+        BackupFocus::Back => F::Back,
+    });
+    bridge.set_message(match (view.error(), view.outcome()) {
+        (Some(error), _) => match error {
+            BackupError::WeakPassword => M::WeakPassword,
+            BackupError::Mismatch => M::Mismatch,
+            BackupError::NotABackup => M::NotABackup,
+            BackupError::NewerFormat => M::NewerFormat,
+            BackupError::WrongPassword => M::WrongPassword,
+            BackupError::TooLarge => M::TooLarge,
+            BackupError::NoPicker => M::NoPicker,
+            BackupError::Failed => M::Failed,
+        },
+        (None, Some(Outcome::Saved { .. })) => M::Saved,
+        (None, Some(Outcome::Imported)) => M::Imported,
+        (None, None) => M::None,
+    });
+    bridge.set_grouped(view.grouped());
+    bridge.set_working(view.working());
+    bridge.set_show_password(view.shows_password());
+    bridge.set_password(view.password().into());
+    bridge.set_again(view.again().into());
+    let mut without = match view.outcome() {
+        Some(Outcome::Saved { without_content }) => without_content.join(", "),
+        _ => String::new(),
+    };
+    if let Some(summary) = view.summary() {
+        bridge.set_device_name(summary.device_name.as_str().into());
+        bridge.set_date(summary.date.as_str().into());
+        let lists: Vec<slint::SharedString> =
+            summary.lists.iter().map(|l| l.as_str().into()).collect();
+        bridge.set_lists(ModelRc::new(VecModel::from(lists)));
+        without = summary.without_content.join(", ");
+    }
+    bridge.set_without_content(without.into());
+}
+
+/// Shows the "Sharing" page.
+pub fn sharing(app: &AppWindow, view: &SharingView) {
+    use crate::{
+        SharingBridge, SharingDevice, SharingFocusKind as F, SharingMessage as M,
+        SharingPageKind as P,
+    };
+
+    let bridge = app.global::<SharingBridge>();
+    bridge.set_page(match view.page() {
+        SharingPage::Off => P::Off,
+        SharingPage::Consent(_) => P::Consent,
+        SharingPage::ShowCode => P::ShowCode,
+        SharingPage::Search => P::Search,
+        SharingPage::EnterCode => P::EnterCode,
+        SharingPage::Joining => P::Joining,
+        SharingPage::Group => P::Group,
+        SharingPage::Rename => P::Rename,
+        SharingPage::ConfirmRemove(_) => P::ConfirmRemove,
+        SharingPage::ConfirmLeave => P::ConfirmLeave,
+    });
+    let (focused, index) = match view.focused() {
+        SharingFocus::Show => (F::Show, 0),
+        SharingFocus::Enter => (F::Enter, 0),
+        SharingFocus::Back => (F::Back, 0),
+        SharingFocus::Accept => (F::Accept, 0),
+        SharingFocus::Cancel => (F::Cancel, 0),
+        SharingFocus::Found(i) => (F::Found, i),
+        SharingFocus::Key(i) => (F::Key, i),
+        SharingFocus::Remove(i) => (F::Remove, i),
+        SharingFocus::Add => (F::Add, 0),
+        SharingFocus::SyncNow => (F::SyncNow, 0),
+        SharingFocus::Rename => (F::Rename, 0),
+        SharingFocus::Leave => (F::Leave, 0),
+        SharingFocus::Name => (F::Name, 0),
+        SharingFocus::Save => (F::Save, 0),
+    };
+    bridge.set_focused(focused);
+    bridge.set_focused_index(i32::try_from(index).unwrap_or(0));
+    let group = view.group();
+    bridge.set_message(match group.problem {
+        None => M::None,
+        Some(SharingProblem::Incompatible) => M::Incompatible,
+        Some(SharingProblem::Removed) => M::Removed,
+        Some(SharingProblem::Network) => M::Network,
+        Some(SharingProblem::WrongCode) => M::WrongCode,
+        Some(SharingProblem::CodeExpired) => M::CodeExpired,
+        Some(SharingProblem::Failed) => M::Failed,
+    });
+    let devices: Vec<SharingDevice> = group
+        .devices
+        .iter()
+        .map(|d| SharingDevice {
+            name: d.name.as_str().into(),
+            connected: d.connected,
+            last_contact: d.last_contact.as_str().into(),
+        })
+        .collect();
+    bridge.set_devices(ModelRc::new(VecModel::from(devices)));
+    let found: Vec<slint::SharedString> = view.found().iter().map(|n| n.as_str().into()).collect();
+    bridge.set_found(ModelRc::new(VecModel::from(found)));
+    bridge.set_pending(group.pending);
+    bridge.set_own_name(view.name().into());
+    bridge.set_code(view.code().into());
+    bridge.set_typed(view.typed().into());
+    bridge.set_new_name(view.new_name().into());
+    if let SharingPage::ConfirmRemove(i) = view.page() {
+        let name = group.devices.get(*i).map_or("", |d| d.name.as_str());
+        bridge.set_subject(name.into());
+    }
 }
