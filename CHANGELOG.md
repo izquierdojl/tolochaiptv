@@ -7,6 +7,34 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-25
+
+### Added
+
+- Botón «Desde el principio» al continuar un vídeo a medias, mientras tarda en cargar y si no se abre.
+- Botón «⋮» en las filas de canales, con el menú que permite quitar la marca de visto o a medias. Ese
+  menú funciona ahora también en la búsqueda.
+- Durante la reproducción, «Información» muestra el programa en emisión, con su descripción, y el botón
+  «Inf. técnica» para los datos de la señal. Sin guía, muestra estos directamente.
+- La búsqueda de dispositivos indica qué comprobar si no encuentra ninguno.
+
+### Changed
+
+- En la guía, pulsar el programa en emisión abre su información, con «Ver canal», en lugar de reproducirlo
+  directamente. Los textos largos se desplazan.
+- Los saltos de más de un minuto van al fotograma clave más cercano, sin descargar lo intermedio.
+
+### Fixed
+
+- Una película o un episodio a medias no llegaba a abrirse si su servidor tardaba más de 10 segundos.
+  Ahora dispone de un minuto, también al saltar y al reconectar. Los canales en directo no cambian.
+- Un salto lento podía acabar descargando todo el vídeo hasta el punto elegido.
+- Al cerrar la aplicación podía perderse el último cambio para los demás dispositivos, y al abrirla,
+  un vídeo podía continuar en una posición antigua.
+- Con la guía abierta sobre la lista, Intro u OK podía actuar sobre el canal de la lista que quedaba debajo.
+- Cerrar la aplicación durante la reproducción podía terminar con un error («violación de segmento»).
+- Pulsar la estrella de una fila con el ratón o el dedo reproducía el canal en lugar de marcarlo.
+
 ## [0.5.0] - 2026-12-23
 
 ### Added
