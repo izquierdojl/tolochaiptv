@@ -322,6 +322,37 @@ bloques B y D, paso 6). Depende de US4.
 
 ---
 
+## Phase 12: Correcciones tras probar la 0.5.0 (US9 y US10)
+
+**Goal**: un vídeo a medias se abre siempre, sus marcas se quitan con facilidad y los dispositivos no se descuadran.
+
+### Pruebas primero
+
+- [X] T103 [P] [US9] Pruebas del plazo de apertura: 60 s en vídeo, 10 s en directo, reconexión y salto lento sin gastar reintentos, y «Desde el principio» durante la espera, en `crates/tolocha-core/tests/playback.rs` (FR-052 a FR-055)
+- [X] T104 [P] [US9] Servidor de prueba que tarda en servir una posición avanzada y se detiene si se lee seguido, y pruebas del motor con él, en `crates/tolocha-player/tests/mpv_engine.rs` (SC-016)
+- [X] T105 [P] [US9] Pruebas de los botones «Desde el principio» en la espera, en el aviso y en el error, y de quitar la marca, en `crates/tolocha-ui/tests/player.rs` y `crates/tolocha-ui/tests/action_parity.rs` (FR-053, FR-055 a FR-057)
+- [X] T106 [P] [US10] Pruebas del cierre con confirmación, del arranque y de una posición antigua que no pisa a la nueva en `crates/tolocha-sync/tests/session.rs` y `crates/tolocha-app/tests/sharing.rs` (FR-058 a FR-061, SC-017)
+
+### Implementación
+
+- [X] T107 [US9] Plazo según el tipo de entrada en `crates/tolocha-core/src/playback.rs`; antes de abrir, un vídeo se reconoce por su progreso o su dirección (FR-052, FR-054) (depende de T103)
+- [X] T108 [US9] Ajustar `network-timeout` y los saltos en `crates/tolocha-player/src/mpv/engine.rs` para los vídeos (FR-063), y registrar cuánto tardan la apertura y la primera imagen (depende de T104, T107)
+- [X] T109 [US9] «Desde el principio» en la espera, en el aviso y en el error, en `crates/tolocha-ui/src/controllers/player.rs`, `crates/tolocha-ui/ui/views/player.slint` y `crates/tolocha-app/src/app/player.rs` (depende de T105, T107)
+- [X] T110 [US9] Quitar la marca con una acción a la vista en las listas, con el botón «⋮» de `crates/tolocha-ui/ui/components/channel_row.slint` y el menú en la búsqueda (`crates/tolocha-ui/src/controllers/search.rs`) (FR-057) (depende de T105)
+- [X] T111 [US10] `Sharing::flush(plazo)`, que espera la confirmación, y saber si ya se está al día, en `crates/tolocha-sync/src/sharing.rs` (depende de T106)
+- [X] T112 [US10] Usarlo al cerrar, en segundo plano y antes de abrir un vídeo, en lugar de la espera fija de 400 ms, en `crates/tolocha-app/src/app/sharing.rs` y `crates/tolocha-app/src/app/player.rs` (FR-059 a FR-061) (depende de T111)
+- [X] T113 [P] [US10] Aviso del cortafuegos en la búsqueda en `crates/tolocha-ui/src/controllers/sharing.rs` y `crates/tolocha-ui/ui/views/sharing.slint` (FR-062)
+- [X] T114 [P] Corregir el puerto en `README.md` y `docs/uso.md` (abrirlo en los dos equipos, con las órdenes de `ufw`), describir las opciones nuevas y anotar en `CHANGELOG.md`
+- [X] T115 Revisar el código, pasar la batería completa y anotar SC-016 y SC-017 en `specs/005-epg-sync-about/validation.md`
+- [X] T116 **(usuario)** Repetir con las películas que fallaban y con dos equipos
+- [X] T117 [US2] [US3] Ficha única de programa con sus acciones en `crates/tolocha-ui/src/controllers/card.rs` y `crates/tolocha-ui/ui/components/programme_card.slint`, abierta al activar en la parrilla y en la programación (FR-012, FR-015), con pruebas en `crates/tolocha-ui/tests/card.rs`
+- [X] T118 [US1] «Información» durante la reproducción: ficha del programa e «Inf. técnica» en `crates/tolocha-ui/src/controllers/player.rs` y `crates/tolocha-app/src/app/guide.rs` (FR-064)
+- [X] T119 Que mpv no pueda avisar a un objeto ya liberado al cerrar durante la reproducción, en `crates/tolocha-player/src/mpv/surface.rs`
+
+**Checkpoint**: se publica como 0.5.1 cuando el usuario lo decida.
+
+---
+
 ## Dependencies & Execution Order
 
 ### Phase Dependencies

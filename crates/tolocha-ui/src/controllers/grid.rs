@@ -68,6 +68,8 @@ pub enum GridEffect {
     Detail {
         number: u32,
         start: i64,
+        /// Its channel of the playlist, if it is on now.
+        watch: Option<u32>,
     },
     Close,
 }
@@ -405,26 +407,38 @@ impl Grid {
 
     /// The data of the focused programme.
     fn detail(&self) -> GridEffect {
-        let number = self
-            .channels()
-            .get(self.row)
-            .and_then(|&i| (self.info)(i).guide);
-        match (number, self.focused_span()) {
+        let Some(&index) = self.channels().get(self.row) else {
+            return GridEffect::None;
+        };
+        match ((self.info)(index).guide, self.focused_span()) {
             (Some(number), Some(span)) if span.title.is_some() => GridEffect::Detail {
                 number,
                 start: span.start,
+                watch: (span.start <= self.now && self.now < span.stop).then_some(index),
             },
             _ => GridEffect::None,
         }
     }
 
-    /// "OK": what is on now is watched; anything else shows its data.
+    /// "OK": the data of the programme, from where a channel can be watched if it is on now. With
+    /// nothing to say of the present, the channel is watched at once.
     fn activate(&self) -> GridEffect {
         let Some(&index) = self.channels().get(self.row) else {
             return GridEffect::None;
         };
+        // Still being read: it is not known yet whether there is something to say.
+        if (self.info)(index)
+            .guide
+            .is_some_and(|n| !self.data.contains_key(&n))
+        {
+            return GridEffect::None;
+        }
         match self.focused_span() {
-            Some(span) if span.start <= self.now && self.now < span.stop => GridEffect::Play(index),
+            Some(span)
+                if span.title.is_none() && span.start <= self.now && self.now < span.stop =>
+            {
+                GridEffect::Play(index)
+            }
             _ => self.detail(),
         }
     }
@@ -530,7 +544,7 @@ impl Grid {
             Action::ChannelPrev => self.go_to_row(self.row.saturating_sub(self.rows)),
             Action::ChannelNext => self.go_to_row(self.row + self.rows),
             Action::Activate => self.activate(),
-            Action::ContextMenu => self.detail(),
+            Action::ContextMenu | Action::ToggleInfo => self.detail(),
             _ => GridEffect::None,
         }
     }

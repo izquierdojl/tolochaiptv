@@ -1,7 +1,7 @@
 //! The facade the application uses: it owns the threads that listen, announce, connect and
-//! join. None of its methods waits for the network.
+//! join. Only the methods that say so wait for the network.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, AtomicU16, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -30,6 +30,11 @@ const FOR_JOINING: u8 = b'J';
 const MAX_PENDING: usize = 8;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 const TICK: Duration = Duration::from_millis(100);
+const POLL: Duration = Duration::from_millis(20);
+/// A session that has brought nothing after this long has nothing to bring.
+const SILENCE: Duration = Duration::from_secs(1);
+/// For the sessions to end once told to.
+const GOODBYE: Duration = Duration::from_millis(400);
 
 #[derive(Debug, Clone)]
 pub struct Config {
@@ -124,6 +129,8 @@ pub(crate) struct Handle {
     pub kick: Arc<AtomicBool>,
     /// Lists whose file the user wants read again by this device.
     pub refresh: Arc<Mutex<Vec<ListUid>>>,
+    settled: Arc<AtomicBool>,
+    since: Instant,
 }
 
 #[derive(Default)]
@@ -136,6 +143,8 @@ struct Retry {
 pub(crate) struct Shared {
     pub sessions: HashMap<DeviceId, Handle>,
     retries: HashMap<DeviceId, Retry>,
+    /// Devices that did not answer since sharing started: nobody waits for them.
+    missed: HashSet<DeviceId>,
     code: Option<Code>,
     /// Devices showing a code, with when they were last heard.
     waiting: BTreeMap<SocketAddr, (String, Instant)>,
@@ -318,13 +327,90 @@ impl Sharing {
         Ok(())
     }
 
-    /// Sends what is pending and tries again to reach whoever is missing.
-    pub fn sync_now(&self) {
-        let mut state = lock(&self.inner.state);
-        for handle in state.sessions.values() {
+    /// Sends what is pending to the devices in contact, now.
+    pub fn push(&self) {
+        for handle in lock(&self.inner.state).sessions.values() {
             handle.kick.store(true, Ordering::SeqCst);
         }
-        state.retries.clear();
+    }
+
+    /// Sends what is pending and tries again to reach whoever is missing.
+    pub fn sync_now(&self) {
+        self.push();
+        lock(&self.inner.state).retries.clear();
+    }
+
+    /// Sends what is pending and waits until the devices in contact confirm it, at most `limit`.
+    /// `true` if they all did, or there is none. It blocks: not for the interface thread.
+    pub fn flush(&self, limit: Duration) -> bool {
+        let until = Instant::now() + limit;
+        self.push();
+        while !self.confirmed() {
+            if Instant::now() >= until {
+                return false;
+            }
+            thread::sleep(POLL);
+        }
+        true
+    }
+
+    fn confirmed(&self) -> bool {
+        let connected: Vec<DeviceId> = lock(&self.inner.state).sessions.keys().copied().collect();
+        if connected.is_empty() {
+            return true;
+        }
+        let changes = &self.inner.changes;
+        let (Ok(last), Ok(peers)) = (changes.last_seq(), changes.peers()) else {
+            return false;
+        };
+        connected.iter().all(|device| {
+            peers
+                .iter()
+                .any(|p| p.device == *device && p.sent_seq >= last)
+        })
+    }
+
+    /// Waits until what the other devices had has arrived, at most `limit`, without waiting for
+    /// those that do not answer. It blocks: not for the interface thread.
+    pub fn catch_up(&self, limit: Duration) -> bool {
+        let until = Instant::now() + limit;
+        while !self.caught_up() {
+            if Instant::now() >= until {
+                return false;
+            }
+            thread::sleep(POLL);
+        }
+        true
+    }
+
+    fn caught_up(&self) -> bool {
+        let Ok(peers) = self.inner.changes.peers() else {
+            return true;
+        };
+        let state = lock(&self.inner.state);
+        peers.iter().filter(|p| p.last_address.is_some()).all(|p| {
+            match state.sessions.get(&p.device) {
+                // One of an earlier version never says that it has nothing to send.
+                Some(session) => {
+                    session.settled.load(Ordering::SeqCst) || session.since.elapsed() >= SILENCE
+                }
+                None => state.missed.contains(&p.device),
+            }
+        })
+    }
+
+    /// Closes everything, after sending what is pending and waiting for its confirmation at most
+    /// `limit`. It blocks.
+    pub fn close(&self, limit: Duration) {
+        if !self.flush(limit) {
+            log::info!("sharing: closing with changes not confirmed yet");
+        }
+        self.stop();
+        // A moment for the sessions to say goodbye.
+        let until = Instant::now() + GOODBYE;
+        while !lock(&self.inner.state).sessions.is_empty() && Instant::now() < until {
+            thread::sleep(POLL);
+        }
     }
 
     /// Asks the device that has the file of a list to read it again.
@@ -410,6 +496,7 @@ impl Inner {
         }
         state.code = None;
         state.retries.clear();
+        state.missed.clear();
         state.address = None;
     }
 
@@ -723,6 +810,7 @@ impl Inner {
         let id = self.session_ids.fetch_add(1, Ordering::SeqCst);
         let kick = Arc::new(AtomicBool::new(true));
         let refresh = Arc::new(Mutex::new(Vec::new()));
+        let settled = Arc::new(AtomicBool::new(false));
         {
             let mut shared = lock(&self.state);
             let initiator = if ours { own } else { device };
@@ -742,6 +830,8 @@ impl Inner {
                     address,
                     kick: Arc::clone(&kick),
                     refresh: Arc::clone(&refresh),
+                    settled: Arc::clone(&settled),
+                    since: Instant::now(),
                 },
             );
             shared.retries.remove(&device);
@@ -754,6 +844,7 @@ impl Inner {
             generation,
             kick,
             refresh,
+            settled,
         };
         let result = session::run(self, tx, rx, &link);
         {
@@ -811,6 +902,7 @@ impl Inner {
                 thread::spawn(move || {
                     if let Err(err) = inner.connect(address) {
                         log::debug!("sharing: {} not reached: {err}", short(device));
+                        lock(&inner.state).missed.insert(device);
                     }
                 });
             }

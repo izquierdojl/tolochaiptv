@@ -98,6 +98,14 @@ pub enum PlayerNotice {
     },
 }
 
+/// What is offered over a video that goes on halfway, while it waits or once it does
+/// (specification 005, FR-053 and FR-056).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OfferButton {
+    StartOver,
+    Back,
+}
+
 /// What has the focus over the video (data-model.md "Capas del reproductor"): a single value, so
 /// there is never more than one focused element.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -114,6 +122,8 @@ pub enum Layer {
     SideList,
     /// The position bar of a video.
     Bar,
+    /// The buttons of [`Player::offer`], on this one.
+    Offer(usize),
     /// The options shown when a video ends, on this one.
     End {
         index: usize,
@@ -233,6 +243,8 @@ pub const KEYPAD_OK: usize = 11;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ErrorButton {
     Retry,
+    /// The video from its beginning, instead of where it was left.
+    StartOver,
     Next,
 }
 
@@ -244,6 +256,8 @@ pub enum PlayerEffect {
     /// Play this channel (snapshot index); the overlay was shown.
     Play(u32),
     Retry,
+    /// The video from its beginning, wherever it is or is being opened.
+    StartOver,
     /// The overlay was shown or touched: (re)start its hide timer.
     OverlayShown,
     /// A digit was typed: (re)start the commit timer.
@@ -280,6 +294,8 @@ pub enum PlayerEffect {
     CloseSideList,
     /// The programmes of the channel on screen.
     OpenSchedule(u32),
+    /// The data of what is on now in it, or [`Player::show_technical`] if there is nothing.
+    ShowProgramme,
     OpenGrid,
     /// The side list has the focus: this action is for it.
     Side(Action),
@@ -322,6 +338,10 @@ pub struct Player {
     after: Option<After>,
     /// Videos started in a row by the countdown, with nobody touching anything.
     chained: u8,
+    /// The video goes on from a point that can be left behind.
+    resumable: bool,
+    /// It is taking long to open.
+    slow: bool,
 }
 
 impl Player {
@@ -350,6 +370,8 @@ impl Player {
             video: None,
             after: None,
             chained: 0,
+            resumable: false,
+            slow: false,
         };
         player.set_zap(zap, channel);
         player
@@ -444,7 +466,9 @@ impl Player {
             Layer::Bar => InputContext::Bar,
             Layer::End { .. } => InputContext::End,
             Layer::None if !self.error_shown() => InputContext::Playback,
-            Layer::None | Layer::Panel { .. } | Layer::Keypad(_) => InputContext::Panel,
+            Layer::None | Layer::Panel { .. } | Layer::Keypad(_) | Layer::Offer(_) => {
+                InputContext::Panel
+            }
             Layer::SideList => InputContext::SideList,
             Layer::TrackMenu { .. } => InputContext::TrackMenu,
         }
@@ -471,6 +495,8 @@ impl Player {
             };
         }
         self.status = status;
+        self.slow = false;
+        self.fix_offer();
         if status != Status::Playing {
             self.paused = false;
         }
@@ -484,6 +510,129 @@ impl Player {
             self.layer = Layer::None;
         }
         PlayerEffect::Changed
+    }
+
+    /// The video goes on from a point that can be left behind, as the session says.
+    pub fn set_resumable(&mut self, resumable: bool) {
+        self.resumable = resumable;
+        if self.error_focus == ErrorButton::StartOver
+            && !self.error_buttons().contains(&self.error_focus)
+        {
+            self.error_focus = ErrorButton::Retry;
+        }
+        self.fix_offer();
+    }
+
+    /// It has been opening for a while: say so, with a way out.
+    pub fn set_slow(&mut self) -> PlayerEffect {
+        if self.status != Status::Loading || self.slow {
+            return PlayerEffect::None;
+        }
+        self.slow = true;
+        PlayerEffect::Changed
+    }
+
+    pub fn slow(&self) -> bool {
+        self.slow
+    }
+
+    /// The buttons of the error panel that the arrows reach.
+    pub fn error_buttons(&self) -> Vec<ErrorButton> {
+        let Status::Failed(reason) = self.status else {
+            return Vec::new();
+        };
+        // Retrying where it cannot continue starts over already.
+        let over = self.resumable && self.can_retry() && reason != FailReason::CannotContinue;
+        [
+            self.can_retry().then_some(ErrorButton::Retry),
+            over.then_some(ErrorButton::StartOver),
+            Some(ErrorButton::Next),
+        ]
+        .into_iter()
+        .flatten()
+        .collect()
+    }
+
+    /// What is offered now over the video, in the order shown.
+    pub fn offer(&self) -> Vec<OfferButton> {
+        if self.after.is_some() {
+            return Vec::new();
+        }
+        match self.status {
+            Status::Loading if self.slow => self
+                .resumable
+                .then_some(OfferButton::StartOver)
+                .into_iter()
+                .chain([OfferButton::Back])
+                .collect(),
+            Status::Playing if self.continuing() => vec![OfferButton::StartOver],
+            _ => Vec::new(),
+        }
+    }
+
+    fn continuing(&self) -> bool {
+        matches!(self.notice, Some(PlayerNotice::ContinuesAt { .. }))
+    }
+
+    pub fn offer_focus(&self) -> Option<usize> {
+        match self.layer {
+            Layer::Offer(index) => Some(index),
+            _ => None,
+        }
+    }
+
+    /// The focus does not stay on a button that is gone.
+    fn fix_offer(&mut self) {
+        if let Layer::Offer(index) = self.layer {
+            self.layer = match self.offer().len() {
+                0 => Layer::None,
+                n => Layer::Offer(index.min(n - 1)),
+            };
+        }
+    }
+
+    /// A button of the offer was clicked or activated.
+    pub fn choose_offer(&mut self, index: usize) -> PlayerEffect {
+        self.chained = 0;
+        match self.offer().get(index) {
+            Some(OfferButton::StartOver) => self.start_over(),
+            Some(OfferButton::Back) => PlayerEffect::Back(self.channel()),
+            None => PlayerEffect::None,
+        }
+    }
+
+    fn start_over(&mut self) -> PlayerEffect {
+        if self.continuing() {
+            self.notice = None;
+        }
+        self.slow = false;
+        if matches!(self.layer, Layer::Offer(_)) {
+            self.layer = Layer::None;
+        }
+        PlayerEffect::StartOver
+    }
+
+    /// Actions while the offer has the focus; `None` lets them act on the player as usual.
+    fn apply_offer(&mut self, index: usize, action: Action) -> Option<PlayerEffect> {
+        let last = self.offer().len().saturating_sub(1);
+        match action {
+            Action::MoveFocus(Direction::Left | Direction::Previous) => {
+                self.layer = Layer::Offer(index.saturating_sub(1));
+            }
+            Action::MoveFocus(Direction::Right | Direction::Next) => {
+                self.layer = Layer::Offer((index + 1).min(last));
+            }
+            Action::MoveFocus(_) => {}
+            Action::Activate if self.digits.is_empty() => return Some(self.choose_offer(index)),
+            Action::Back if self.digits.is_empty() => {
+                self.layer = Layer::None;
+                if self.continuing() {
+                    self.notice = None;
+                }
+            }
+            _ => return None,
+        }
+        Some(PlayerEffect::Changed)
     }
 
     /// The entry after this one in the list zapping moves through, without going around.
@@ -635,6 +784,11 @@ impl Player {
         {
             return effect;
         }
+        if let Layer::Offer(index) = self.layer
+            && let Some(effect) = self.apply_offer(index, action)
+        {
+            return effect;
+        }
         if let Layer::Panel { row, column } = self.layer
             && let Some(effect) = self.apply_panel(row, column, action)
         {
@@ -674,17 +828,35 @@ impl Player {
             Action::MoveFocus(
                 Direction::Left | Direction::Right | Direction::Next | Direction::Previous,
             ) if self.error_shown() && self.can_retry() => {
-                self.error_focus = match self.error_focus {
-                    ErrorButton::Retry => ErrorButton::Next,
-                    ErrorButton::Next => ErrorButton::Retry,
-                };
+                let buttons = self.error_buttons();
+                let at = buttons
+                    .iter()
+                    .position(|b| *b == self.error_focus)
+                    .unwrap_or(0);
+                let back = matches!(
+                    action,
+                    Action::MoveFocus(Direction::Left | Direction::Previous)
+                );
+                let step = if back { buttons.len() - 1 } else { 1 };
+                self.error_focus = buttons[(at + step) % buttons.len()];
                 PlayerEffect::Changed
             }
             Action::Activate if self.error_shown() => match self.error_focus {
                 ErrorButton::Retry => PlayerEffect::Retry,
+                ErrorButton::StartOver => self.start_over(),
                 ErrorButton::Next => self.step(1),
             },
             Action::Activate if !self.digits.is_empty() => self.commit_digits(),
+            Action::Restart if self.resumable => self.start_over(),
+            // The first press only moves there: nobody loses the point by opening the panel.
+            Action::ShowOverlay
+                if self.layer == Layer::None
+                    && self.digits.is_empty()
+                    && !self.offer().is_empty() =>
+            {
+                self.layer = Layer::Offer(0);
+                PlayerEffect::Changed
+            }
             Action::ShowOverlay | Action::Activate if !self.error_shown() => self.focus_panel(),
             Action::DigitInput(digit) => self.type_digit(digit),
             Action::ToggleFavorite => PlayerEffect::ToggleFavorite(self.channel()),
@@ -823,7 +995,24 @@ impl Player {
         self.info_visible
     }
 
+    /// "Information": the programme on now, and from it the data of the stream. Without a guide,
+    /// straight to these (specification 005, FR-064).
     fn toggle_info(&mut self) -> PlayerEffect {
+        if self.schedule_button && !self.info_visible {
+            return PlayerEffect::ShowProgramme;
+        }
+        self.toggle_technical()
+    }
+
+    /// The data of the stream, if they are not shown yet.
+    pub fn show_technical(&mut self) -> PlayerEffect {
+        if self.info_visible {
+            return PlayerEffect::None;
+        }
+        self.toggle_technical()
+    }
+
+    fn toggle_technical(&mut self) -> PlayerEffect {
         self.info_visible = !self.info_visible;
         self.stats = None;
         self.system = SystemStats::default();
@@ -1104,6 +1293,7 @@ impl Player {
     fn say(&mut self, notice: PlayerNotice) {
         self.notice = Some(notice);
         self.new_notice = true;
+        self.fix_offer();
     }
 
     pub fn notice(&self) -> Option<PlayerNotice> {
@@ -1116,6 +1306,10 @@ impl Player {
     }
 
     pub fn dismiss_notice(&mut self) -> PlayerEffect {
+        // Its button has the focus: it waits for the answer.
+        if self.offer_focus().is_some() && self.continuing() {
+            return PlayerEffect::None;
+        }
         match self.notice.take() {
             Some(_) => PlayerEffect::Changed,
             None => PlayerEffect::None,
@@ -1300,6 +1494,12 @@ impl Player {
 
     fn started(&mut self) -> PlayerEffect {
         self.status = Status::Loading;
+        self.slow = false;
+        self.resumable = false;
+        if self.continuing() {
+            self.notice = None;
+        }
+        self.fix_offer();
         self.paused = false;
         self.after = None;
         if matches!(self.layer, Layer::End { .. }) {

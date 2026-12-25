@@ -7,8 +7,8 @@ use tolocha_core::tracks::{Track, TrackKind};
 use tolocha_core::video::Direction as Jump;
 use tolocha_ui::controllers::player::{
     COUNTDOWN_SECONDS, EndOption, ErrorButton, InfoField, Layer, MenuEntry, MenuMessage,
-    PanelButton, Player, PlayerEffect, PlayerNotice, ScreenMode, Status, SystemMemory, SystemStats,
-    VideoState,
+    OfferButton, PanelButton, Player, PlayerEffect, PlayerNotice, ScreenMode, Status, SystemMemory,
+    SystemStats, VideoState,
 };
 use tolocha_ui::input::{Action, Direction, InputContext};
 
@@ -683,6 +683,22 @@ fn info_is_independent_of_the_layers_and_of_back() {
 }
 
 #[test]
+fn with_a_guide_information_is_the_programme_and_then_the_stream() {
+    let mut p = playing();
+    p.set_schedule_button(true);
+    assert_eq!(p.apply(Action::ToggleInfo), PlayerEffect::ShowProgramme);
+    assert!(!p.info_visible());
+    assert_eq!(
+        press(&mut p, PanelButton::Info),
+        PlayerEffect::ShowProgramme
+    );
+    // From the data of the programme, or without any.
+    assert_eq!(p.show_technical(), PlayerEffect::SetStats(true));
+    assert_eq!(p.show_technical(), PlayerEffect::None);
+    assert_eq!(p.apply(Action::ToggleInfo), PlayerEffect::SetStats(false));
+}
+
+#[test]
 fn every_datum_has_a_row_and_missing_ones_stay_empty() {
     let mut p = playing();
     p.apply(Action::ToggleInfo);
@@ -1160,4 +1176,87 @@ fn a_video_ending_under_the_list_waits() {
     assert_eq!(p.input_context(), InputContext::SideList);
     p.close_side_list();
     assert_eq!(p.input_context(), InputContext::End);
+}
+
+// Specification 005, user story 9: a video left halfway that takes long to open.
+
+fn opening(resumable: bool) -> Player {
+    let mut p = Player::new(vec![1, 2], 1);
+    p.set_resumable(resumable);
+    p
+}
+
+#[test]
+fn a_slow_opening_offers_a_way_out() {
+    let mut p = opening(true);
+    assert!(p.offer().is_empty(), "not from the first moment");
+    assert_eq!(p.set_slow(), PlayerEffect::Changed);
+    assert_eq!(p.offer(), [OfferButton::StartOver, OfferButton::Back]);
+
+    // With the D-pad alone.
+    assert_eq!(p.input_context(), InputContext::Playback);
+    p.apply(Action::ShowOverlay);
+    assert_eq!(p.offer_focus(), Some(0));
+    p.apply(Action::MoveFocus(Direction::Right));
+    assert_eq!(p.offer_focus(), Some(1));
+    assert_eq!(p.apply(Action::Activate), PlayerEffect::Back(1));
+    p.apply(Action::MoveFocus(Direction::Left));
+    assert_eq!(p.apply(Action::Activate), PlayerEffect::StartOver);
+    assert_eq!(p.layer(), Layer::None);
+
+    // With nothing saved there is no other place to start from.
+    let mut p = opening(false);
+    p.set_slow();
+    assert_eq!(p.offer(), [OfferButton::Back]);
+    assert_eq!(p.apply(Action::Restart), PlayerEffect::None);
+}
+
+#[test]
+fn the_offer_goes_away_with_what_it_was_about() {
+    let mut p = opening(true);
+    p.set_slow();
+    p.apply(Action::ShowOverlay);
+    p.set_status(Status::Playing);
+    assert!(p.offer().is_empty());
+    assert_eq!(p.layer(), Layer::None);
+    assert_eq!(p.set_slow(), PlayerEffect::None, "it plays already");
+}
+
+#[test]
+fn going_on_halfway_offers_the_start() {
+    let mut p = opening(true);
+    p.resumed_from(245_000);
+    p.set_status(Status::Playing);
+    p.set_video(Some(state(false)));
+    assert_eq!(p.offer(), [OfferButton::StartOver]);
+    // One press only reaches the button; the notice waits for the answer.
+    assert_eq!(p.apply(Action::ShowOverlay), PlayerEffect::Changed);
+    assert_eq!(p.dismiss_notice(), PlayerEffect::None);
+    assert_eq!(p.apply(Action::Activate), PlayerEffect::StartOver);
+    assert!(p.offer().is_empty());
+
+    // Declined, and with the pointer.
+    p.resumed_from(245_000);
+    p.apply(Action::ShowOverlay);
+    assert_eq!(p.apply(Action::Back), PlayerEffect::Changed);
+    assert!(p.offer().is_empty());
+    p.resumed_from(245_000);
+    assert_eq!(p.choose_offer(0), PlayerEffect::StartOver);
+}
+
+#[test]
+fn a_video_that_did_not_open_can_start_over() {
+    let mut p = opening(true);
+    p.set_status(Status::Failed(FailReason::Timeout));
+    assert_eq!(p.error_focus(), Some(ErrorButton::Retry));
+    p.apply(Action::MoveFocus(Direction::Right));
+    assert_eq!(p.error_focus(), Some(ErrorButton::StartOver));
+    assert_eq!(p.apply(Action::Activate), PlayerEffect::StartOver);
+    p.apply(Action::MoveFocus(Direction::Right));
+    assert_eq!(p.error_focus(), Some(ErrorButton::Next));
+
+    // Where it cannot continue, retrying starts over already.
+    let mut p = opening(true);
+    p.set_status(Status::Failed(FailReason::CannotContinue));
+    assert_eq!(p.error_buttons(), [ErrorButton::Retry, ErrorButton::Next]);
 }

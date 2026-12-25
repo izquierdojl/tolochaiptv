@@ -4,6 +4,8 @@
 
 mod common;
 
+use std::time::{Duration, Instant};
+
 use common::{device, eventually, join, raw, temp_file};
 use tolocha_core::ports::{ChangeLog, SharedFile};
 use tolocha_core::sync::item::{Kind, ListUid};
@@ -229,4 +231,69 @@ fn one_that_left_is_not_looked_for() {
     });
     b.sharing.leave().unwrap();
     eventually("forgotten", || a.changes.peers().unwrap().is_empty());
+}
+
+// User story 10: closing and starting without losing the last change.
+
+const LIMIT: Duration = Duration::from_secs(2);
+
+fn connected(a: &common::Device) -> bool {
+    let devices = a.sharing.status().unwrap().devices;
+    devices.iter().any(|d| d.connected)
+}
+
+#[test]
+fn the_last_change_is_there_when_it_closes() {
+    let (a, b) = (device(1), device(2));
+    join(&a, &b);
+    for n in 0..20 {
+        eventually("they are talking", || connected(&a) && connected(&b));
+        let key = format!("tvg:{n}");
+        a.favorite(9, &key);
+        a.sharing.close(LIMIT);
+        assert!(b.has(9, Kind::Favorite, &key), "{key} was lost");
+        a.sharing.start();
+    }
+}
+
+#[test]
+fn with_nobody_in_contact_it_closes_at_once() {
+    let (a, b) = (device(1), device(2));
+    join(&a, &b);
+    b.sharing.close(LIMIT);
+    eventually("it is alone", || !connected(&a));
+    a.favorite(9, "tvg:1");
+    let start = Instant::now();
+    a.sharing.close(LIMIT);
+    assert!(start.elapsed() < Duration::from_millis(300));
+}
+
+#[test]
+fn starting_waits_for_what_the_others_have() {
+    let (a, b) = (device(1), device(2));
+    join(&a, &b);
+    eventually("they are talking", || connected(&a) && connected(&b));
+    b.sharing.close(LIMIT);
+    a.favorite(9, "tvg:new");
+    b.sharing.start();
+    assert!(b.sharing.catch_up(LIMIT * 5));
+    assert!(b.has(9, Kind::Favorite, "tvg:new"));
+
+    // And with nothing new, it is known soon.
+    b.sharing.close(LIMIT);
+    b.sharing.start();
+    assert!(b.sharing.catch_up(LIMIT * 5));
+}
+
+#[test]
+fn starting_does_not_wait_for_a_device_that_is_off() {
+    let (a, b) = (device(1), device(2));
+    join(&a, &b);
+    eventually("they are talking", || connected(&a) && connected(&b));
+    a.sharing.close(LIMIT);
+    b.sharing.close(LIMIT);
+    b.sharing.start();
+    let start = Instant::now();
+    assert!(b.sharing.catch_up(LIMIT * 5));
+    assert!(start.elapsed() < Duration::from_secs(2));
 }

@@ -463,10 +463,6 @@ msgid "No channel {}"
 msgstr "No channel {}"
 
 msgctxt "PlayerView"
-msgid "No picture arrived within 10 seconds."
-msgstr "No picture arrived within 10 seconds."
-
-msgctxt "PlayerView"
 msgid "Playing"
 msgstr "Playing"
 
@@ -765,10 +761,6 @@ msgstr "Watch from the start"
 msgctxt "PanelRow"
 msgid "From the start"
 msgstr "From the start"
-
-msgctxt "PlayerView"
-msgid "Continues at {} · Home: from the start"
-msgstr "Continues at {} · Home: from the start"
 
 msgctxt "PlayerView"
 msgid "This server does not allow continuing: it starts from the beginning"
@@ -1569,3 +1561,51 @@ msgstr "Your devices…"
 msgctxt "WelcomeView"
 msgid "Join my devices…"
 msgstr "Join my devices…"
+
+msgctxt "OfferRow"
+msgid "From the start"
+msgstr "From the start"
+
+msgctxt "OfferRow"
+msgid "Back"
+msgstr "Back"
+
+msgctxt "PlayerView"
+msgid "From the start"
+msgstr "From the start"
+
+msgctxt "PlayerView"
+msgid "Still loading: the server is slow…"
+msgstr "Still loading: the server is slow…"
+
+msgctxt "PlayerView"
+msgid "No picture arrived in time."
+msgstr "No picture arrived in time."
+
+msgctxt "PlayerView"
+msgid "Continues at {}"
+msgstr "Continues at {}"
+
+msgctxt "ChannelRow"
+msgid "Options of {}"
+msgstr "Options of {}"
+
+msgctxt "SharingView"
+msgid "No device found yet. Check that both are on the same network, and that the firewall of both allows port 47853, UDP and TCP."
+msgstr "No device found yet. Check that both are on the same network, and that the firewall of both allows port 47853, UDP and TCP."
+
+msgctxt "ChannelRow"
+msgid "Hold OK: options"
+msgstr "Hold OK: options"
+
+msgctxt "ProgrammeCard"
+msgid "Watch channel"
+msgstr "Watch channel"
+
+msgctxt "ProgrammeCard"
+msgid "Technical info"
+msgstr "Technical info"
+
+msgctxt "ProgrammeCard"
+msgid "The guide gives no description."
+msgstr "The guide gives no description."

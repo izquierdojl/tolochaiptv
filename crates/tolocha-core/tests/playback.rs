@@ -596,7 +596,7 @@ fn a_reconnection_that_shows_no_picture_counts_too() {
     s.on_event(ended(200_000));
     clock.advance(Duration::from_secs(1));
     assert_eq!(plays(&s.tick()), 1);
-    clock.advance(Duration::from_secs(10));
+    clock.advance(Duration::from_secs(60));
     s.tick();
     assert_eq!(attempt(&s), 2);
 }
@@ -954,4 +954,112 @@ fn a_jump_of_the_user_resets_the_attempts() {
     let (commands, _) = s.on_event(ended(300_000));
     assert!(commands.is_empty());
     assert_eq!(attempt(&s), 1);
+}
+
+// Specification 005, user story 9: a video may take long to open where it was left.
+
+const FILM: &str = "#EXTM3U
+#EXTINF:-1,Film
+http://e/movie/1.mp4
+";
+
+/// Opens a film left at `position_ms`, on a server that has not answered yet.
+fn slow_film(position_ms: i64) -> (Session, Arc<FakeClock>) {
+    let film = &tolocha_core::m3u::parse(FILM.as_bytes()).unwrap().channels[0];
+    let (mut s, clock) = session();
+    let commands = s.play_entry(
+        film,
+        &Headers::default(),
+        TrackChoice::default(),
+        Some(Progress {
+            key: film.key.clone(),
+            ..saved(position_ms)
+        }),
+    );
+    assert!(matches!(commands.as_slice(), [Command::Play(r)] if r.video));
+    (s, clock)
+}
+
+fn timed_out(s: &Session) -> bool {
+    matches!(
+        s.state(),
+        PlaybackState::Failed {
+            reason: FailReason::Timeout,
+            ..
+        }
+    )
+}
+
+#[test]
+fn a_video_has_a_minute_to_open() {
+    let (mut s, clock) = slow_film(200_000);
+    clock.advance(Duration::from_millis(59_999));
+    assert!(s.tick().is_empty());
+    clock.advance(Duration::from_millis(1));
+    assert_eq!(s.tick(), [Command::Stop]);
+    assert!(timed_out(&s));
+    assert!(s.take_progress().is_empty(), "what was saved stays");
+
+    // Again, at the same point and with the same time.
+    let commands = s.retry();
+    assert!(matches!(commands.as_slice(), [Command::Play(r)] if r.start_ms == Some(200_000)));
+    clock.advance(Duration::from_secs(30));
+    assert!(s.tick().is_empty());
+}
+
+#[test]
+fn what_turns_out_to_be_a_video_gets_the_minute_too() {
+    let (mut s, clock) = session();
+    s.play(&channels()[0], &Headers::default());
+    clock.advance(Duration::from_secs(9));
+    s.on_event(video(true));
+    clock.advance(Duration::from_secs(30));
+    assert!(s.tick().is_empty());
+}
+
+#[test]
+fn a_video_reconnects_with_a_minute_too() {
+    let (mut s, clock) = watching_video(true);
+    s.on_event(EngineEvent::StreamLost);
+    clock.advance(Duration::from_secs(1));
+    assert_eq!(plays(&s.tick()), 1);
+    clock.advance(Duration::from_secs(30));
+    assert!(s.tick().is_empty());
+    assert_eq!(attempt(&s), 1);
+}
+
+#[test]
+fn starting_over_does_not_wait_for_the_old_point() {
+    let (mut s, clock) = slow_film(200_000);
+    assert!(s.can_start_over());
+    clock.advance(Duration::from_secs(20));
+    let commands = s.start_over();
+    assert!(matches!(commands.as_slice(), [Command::Play(r)] if r.start_ms.is_none()));
+    assert!(!s.can_start_over());
+    let (commands, fact) = s.on_event(video(true));
+    assert!(
+        commands.is_empty() && fact.is_none(),
+        "{commands:?} {fact:?}"
+    );
+    s.on_event(first_frame());
+    assert!(
+        s.take_progress().is_empty(),
+        "kept until there is a new one"
+    );
+
+    // Also once it failed, and while it plays.
+    let (mut s, clock) = slow_film(200_000);
+    clock.advance(Duration::from_secs(60));
+    s.tick();
+    assert!(s.can_start_over());
+    assert!(matches!(s.start_over().as_slice(), [Command::Play(r)] if r.start_ms.is_none()));
+    let (mut s, _, _) = resuming(200_000, true);
+    assert_eq!(s.start_over(), [Command::SeekTo(0)]);
+}
+
+#[test]
+fn a_live_channel_has_nothing_to_start_over() {
+    let (mut s, _) = watching();
+    assert!(!s.can_start_over());
+    assert!(s.start_over().is_empty());
 }

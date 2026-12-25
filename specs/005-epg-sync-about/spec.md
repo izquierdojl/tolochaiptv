@@ -19,6 +19,7 @@ Son cuatro bloques independientes, que se prueban por separado y se publican jun
 | B. Datos compartidos | 4 y 5 | FR-018 a FR-033 |
 | C. Acerca de y versiones | 6 y 7 | FR-034 a FR-042 |
 | D. Copia de seguridad | 8 | FR-044 a FR-051 |
+| E. Correcciones tras probar la 0.5.0 | 9 y 10 | FR-052 a FR-064 |
 
 FR-043 (documentación) es común a todos.
 
@@ -47,6 +48,25 @@ comparten datos entre sí y «vídeo» es una película o un episodio, como en 0
   vez al día y sea cual sea la política de la lista.
 - Q (ampliación del usuario): exportar e importar la configuración, para copia de seguridad o transferencia entre
   equipos. → A: Bloque D: historia 8 y FR-044 a FR-051.
+
+### Session 2026-12-24
+
+Resultado de las primeras pruebas del usuario con la 0.5.0 publicada:
+
+- Una película o un episodio a medias no llega a arrancar, porque la espera de 10 segundos la corta; lo mismo al
+  empezarla y saltar hacia delante. → Historia 9, FR-052 a FR-055.
+- Hace falta una opción para arrancar desde el inicio. → Historia 9, FR-056. Existe en el menú contextual (004, FR-017),
+  pero no está a la vista ni aparece cuando el vídeo no se abre.
+- Hay que sincronizar al iniciar y al salir para evitar descuadres. → Historia 10, FR-059 a FR-061.
+- Hay que poder quitar desde la lista la marca de visto o a medias. → Historia 9, FR-057 y FR-058. Existe en el menú
+  contextual (004, FR-022), pero no está a la vista.
+- Dos equipos con cortafuegos no se encontraban. → FR-062.
+- Q: ¿Se puede reproducir rápido desde el minuto 80, sin cargar lo anterior, como hace Hypnotix? → A: Sí; es lo que
+  exige FR-063. Esperar más (FR-052) solo cubre lo que el servidor tarda de verdad.
+- Q: ¿Continuar sin preguntar, con el botón unos segundos, o preguntar siempre? → A: Lo primero.
+- Q: ¿Marcar o desmarcar una carpeta entera? → A: No hace falta.
+- El usuario confirma que las correcciones funcionan y pide ver la información del programa al pulsarlo en la guía y con
+  «Información» durante la reproducción, con un botón «Inf. técnica». → FR-015 (antes, pulsar reproducía) y FR-064.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -116,8 +136,8 @@ carpeta y reproducir un canal, con cada forma de entrada.
    veo la parrilla de esa carpeta situada en la hora actual, con una marca en este momento.
 2. **Given** la parrilla, **When** me muevo con las flechas, **Then** paso de un programa a otro y de un canal
    a otro sin perder la hora, y siempre leo completos el título y el horario del programa enfocado.
-3. **Given** un programa en emisión, **When** lo activo, **Then** se reproduce su canal; **Given** uno pasado o
-   futuro, **Then** se abre su ficha.
+3. **Given** cualquier programa, **When** lo activo, **Then** se abre su ficha; **Given** uno en emisión, **Then** la ficha
+   ofrece ver su canal, y con volver a activar se reproduce.
 4. **Given** la parrilla abierta durante la reproducción, **When** vuelvo atrás, **Then** regreso al vídeo, que
    ha seguido reproduciéndose.
 
@@ -240,7 +260,65 @@ datos de ambos con los del original.
 4. **Given** una contraseña incorrecta o un archivo dañado, **When** intento importar, **Then** se me explica y mis
    datos quedan como estaban.
 
+### User Story 9 - Abrir siempre una película, esté por donde esté (Priority: P1)
+
+Quien tiene una película a medias la abre y la ve, aunque su servidor tarde en llegar a ese punto. Si prefiere
+empezarla otra vez, o quitarle la marca, lo encuentra a la vista.
+
+**Why this priority**: sin esto, una película a medias en un servidor lento no se puede volver a ver.
+
+**Independent Test**: con un servidor de prueba que tarda 25 segundos en servir una posición avanzada, abrir un vídeo a
+medias y, en otro empezado desde el principio, saltar hacia delante.
+
+**Acceptance Scenarios**:
+
+1. **Given** un vídeo a medias cuyo servidor tarda 25 segundos en llegar a la posición, **When** lo abro, **Then** se
+   indica que sigue cargando y acaba continuando en su punto, sin error.
+2. **Given** ese mismo vídeo cargando, **When** elijo «Desde el principio», **Then** se deja de esperar y empieza desde el
+   comienzo.
+3. **Given** un vídeo empezado desde el principio, **When** salto a un punto lejano que tarda 25 segundos, **Then** la
+   reproducción sigue allí, sin error ni vuelta atrás.
+4. **Given** un vídeo que no responde, **When** se agota la espera, **Then** puedo elegir «Reintentar», «Desde el
+   principio» o «Volver», y la posición guardada se conserva.
+5. **Given** un vídeo visto o a medias en una lista, **When** le quito la marca, **Then** desaparece la indicación y la
+   próxima vez empieza desde el principio, también en los demás dispositivos.
+6. **Given** un canal en directo que no responde, **When** pasan 10 segundos, **Then** falla como hasta ahora.
+
+---
+
+### User Story 10 - Encontrar lo mismo en todos los dispositivos (Priority: P1)
+
+Quien deja una película en un equipo, lo cierra y abre otro encuentra la última posición, no una anterior.
+
+**Why this priority**: una posición antigua que sustituye a la nueva hace perder el punto en todos los dispositivos.
+
+**Independent Test**: con dos dispositivos encendidos, dejar un vídeo en uno, cerrar la aplicación al momento y abrir el
+mismo vídeo en el otro nada más arrancar.
+
+**Acceptance Scenarios**:
+
+1. **Given** dos dispositivos en contacto, **When** cierro la aplicación en uno justo después de salir de un vídeo,
+   **Then** el otro tiene la posición.
+2. **Given** un dispositivo que acaba de arrancar con otro encendido, **When** abro enseguida un vídeo a medias,
+   **Then** continúa en la posición más reciente de los dos.
+3. **Given** que no hay otro dispositivo en contacto, **When** arranco, abro un vídeo o cierro, **Then** la aplicación
+   no se retrasa más de lo indicado en FR-059 y FR-060.
+4. **Given** dos equipos que no se encuentran, **When** la búsqueda no da resultado, **Then** se indica el puerto que hay
+   que permitir en el cortafuegos.
+
+---
+
 ### Edge Cases
+
+**Vídeos lentos y sincronización**
+
+- **Servidor que admite una sola conexión**: la anterior se cierra antes de pedir otra posición.
+- **Servidor que no permite saltar**: rige 004 (FR-019): se avisa y no se espera el plazo largo.
+- **Volver, o elegir otro vídeo, durante la espera**: se cancela al instante.
+- **Posición más reciente que llega con el vídeo ya en marcha**: la reproducción no salta (FR-033).
+- **Vídeo abierto con una posición antigua y visto menos de 30 segundos**: no sustituye a la más reciente
+  (004, FR-016).
+- **Desmarcar un vídeo en un dispositivo sin contacto**: se aplica en los demás al recuperarlo (FR-030).
 
 **Guía**
 
@@ -351,7 +429,8 @@ datos de ambos con los del original.
   desplazamiento por todo el periodo guardado. Los grupos ocultos no aparecen.
 - **FR-014**: La parrilla DEBE abrirse con `G`, con la tecla Guía del mando y con un botón visible, tanto en la
   navegación como durante la reproducción, sin detener el vídeo.
-- **FR-015**: Activar un programa en emisión DEBE reproducir su canal; activar cualquier otro, abrir su ficha.
+- **FR-015**: Activar un programa DEBE abrir su ficha; si está en emisión, esta DEBE ofrecer ver su canal, con el foco en esa
+  opción. Si no hay información del momento presente, se reproduce el canal.
 - **FR-016**: Las horas DEBEN mostrarse en la zona horaria del dispositivo y con el formato del idioma elegido.
 - **FR-017**: El programa actual y el momento presente NO PUEDEN indicarse solo con el color.
 
@@ -448,6 +527,36 @@ datos de ambos con los del original.
 - **FR-043**: La guía de uso, la tabla de teclas y el apartado de privacidad DEBEN recoger las funciones nuevas
   y las conexiones que realizan.
 
+**E. Correcciones tras probar la 0.5.0**
+
+- **FR-064**: Durante la reproducción, «Información» DEBE mostrar la ficha del programa que se está viendo, con acceso a la
+  información técnica (003, FR-020). Sin programa que mostrar, DEBE mostrar directamente la técnica.
+- **FR-063**: Para continuar o saltar a un punto de un vídeo, el sistema DEBE pedir los datos desde ese punto y NO PUEDE
+  descargar todo lo anterior, siempre que el servidor y el formato lo permitan. En saltos de más de un minuto PUEDE
+  empezar en el fotograma clave anterior.
+- **FR-052**: Al abrir un vídeo o reconectar con él, el sistema DEBE esperar hasta 60 segundos a la primera imagen. Los
+  canales en directo mantienen los 10 segundos de 001 (FR-019), que este requisito modifica solo para los vídeos.
+- **FR-053**: Si la espera pasa de 5 segundos, el sistema DEBE indicar que sigue cargando y ofrecer «Desde el principio»
+  (si hay una posición guardada) y «Volver».
+- **FR-054**: Un salto dentro de un vídeo DEBE disponer del mismo plazo que FR-052, sin que la espera cuente como corte ni
+  gaste los reintentos de 004 (FR-019).
+- **FR-055**: Si se agota el plazo, el sistema DEBE conservar la posición guardada y ofrecer «Reintentar», «Desde el
+  principio» y «Volver».
+- **FR-056**: Al continuar un vídeo a medias, el sistema DEBE ofrecer «Desde el principio» con un botón visible y
+  enfocable durante el aviso de continuación, además de lo previsto en 004 (FR-017).
+- **FR-057**: Los usuarios DEBEN poder quitar la marca de un vídeo visto o a medias desde todas las listas de 004
+  (FR-021), y la acción DEBE poder descubrirse sin conocer el menú contextual, también con el mando y en pantalla
+  táctil.
+- **FR-058**: Quitar la marca DEBE borrar el progreso en todos los dispositivos del grupo.
+- **FR-059**: Al arrancar con compartir activado, el sistema DEBE ponerse al día con los dispositivos en contacto sin
+  retrasar la interfaz. Si se abre un vídeo antes de terminar, DEBE esperar como mucho 2 segundos a su posición
+  más reciente.
+- **FR-060**: Al cerrar la aplicación o pasar a segundo plano, el sistema DEBE enviar los cambios pendientes y esperar
+  su confirmación como mucho 2 segundos, con la ventana ya cerrada en PC. Sin dispositivos en contacto no espera.
+- **FR-061**: El sistema DEBE sincronizar también al salir de un vídeo, al pausarlo y antes de abrir otro.
+- **FR-062**: Si la búsqueda de dispositivos no encuentra ninguno en 10 segundos, el sistema DEBE sugerir qué comprobar e
+  indicar el puerto 47853, UDP y TCP, en los dos equipos. La documentación DEBE decir lo mismo.
+
 ### Key Entities
 
 - **Guía**: programación asociada a una lista; dirección, última actualización correcta y resultado del
@@ -495,6 +604,11 @@ datos de ambos con los del original.
   en la caja Android TV de referencia, sin bloquear la interfaz.
 - **SC-015**: En 20 importaciones interrumpidas o con archivos dañados no se pierde ni altera ningún dato, y en el
   archivo exportado no se encuentra ninguna dirección ni credencial legible.
+
+- **SC-016**: Con un servidor que tarda 25 segundos en servir cada posición, 20 de 20 aperturas de vídeos a medias y 20 de
+  20 saltos hacia delante acaban reproduciendo en el punto pedido.
+- **SC-017**: En 20 cierres inmediatos tras salir de un vídeo, con otro dispositivo en contacto, este tiene la última
+  posición las 20 veces.
 
 ## Assumptions
 

@@ -25,6 +25,8 @@ export global SharingBridge {
     in property <[SharingDevice]> devices;
     in property <[string]> found;
     in property <bool> pending;
+    // The search goes on without finding anyone.
+    in property <bool> nobody-found;
     in property <string> own-name;
     in property <string> code;
     in property <string> typed;
@@ -139,6 +141,12 @@ export component SharingView inherits Rectangle {
                     ? @tr("Looking for a device that shows a code. Both have to be on the same network.")
                     : @tr("Choose the device that shows the code.");
                 color: Theme.muted;
+                font-size: Theme.font-secondary;
+                wrap: word-wrap;
+            }
+            if SharingBridge.nobody-found: Text {
+                text: @tr("No device found yet. Check that both are on the same network, and that the firewall of both allows port 47853, UDP and TCP.");
+                color: Theme.foreground;
                 font-size: Theme.font-secondary;
                 wrap: word-wrap;
             }

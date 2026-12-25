@@ -465,10 +465,6 @@ msgid "No channel {}"
 msgstr "No existe el canal {}"
 
 msgctxt "PlayerView"
-msgid "No picture arrived within 10 seconds."
-msgstr "No llegó imagen en 10 segundos."
-
-msgctxt "PlayerView"
 msgid "Playing"
 msgstr "Reproduciendo"
 
@@ -767,10 +763,6 @@ msgstr "Ver desde el principio"
 msgctxt "PanelRow"
 msgid "From the start"
 msgstr "Desde el principio"
-
-msgctxt "PlayerView"
-msgid "Continues at {} · Home: from the start"
-msgstr "Continúa en {} · Inicio: desde el principio"
 
 msgctxt "PlayerView"
 msgid "This server does not allow continuing: it starts from the beginning"
@@ -1571,3 +1563,51 @@ msgstr "Tus equipos…"
 msgctxt "WelcomeView"
 msgid "Join my devices…"
 msgstr "Unir a mis equipos…"
+
+msgctxt "OfferRow"
+msgid "From the start"
+msgstr "Desde el principio"
+
+msgctxt "OfferRow"
+msgid "Back"
+msgstr "Volver"
+
+msgctxt "PlayerView"
+msgid "From the start"
+msgstr "Desde el principio"
+
+msgctxt "PlayerView"
+msgid "Still loading: the server is slow…"
+msgstr "Sigue cargando: el servidor es lento…"
+
+msgctxt "PlayerView"
+msgid "No picture arrived in time."
+msgstr "No llegó ninguna imagen a tiempo."
+
+msgctxt "PlayerView"
+msgid "Continues at {}"
+msgstr "Continúa en {}"
+
+msgctxt "ChannelRow"
+msgid "Options of {}"
+msgstr "Opciones de {}"
+
+msgctxt "SharingView"
+msgid "No device found yet. Check that both are on the same network, and that the firewall of both allows port 47853, UDP and TCP."
+msgstr "Aún no se encuentra ningún dispositivo. Comprueba que ambos están en la misma red y que el cortafuegos de los dos permite el puerto 47853, UDP y TCP."
+
+msgctxt "ChannelRow"
+msgid "Hold OK: options"
+msgstr "OK mantenido: opciones"
+
+msgctxt "ProgrammeCard"
+msgid "Watch channel"
+msgstr "Ver canal"
+
+msgctxt "ProgrammeCard"
+msgid "Technical info"
+msgstr "Inf. técnica"
+
+msgctxt "ProgrammeCard"
+msgid "The guide gives no description."
+msgstr "La guía no incluye descripción."

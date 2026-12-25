@@ -42,6 +42,7 @@ JSON: 1 MB.
 |---|---|
 | `hello` | Protocolo, versión de la aplicación, nombre, plataforma, identificador del dispositivo y puerto en el que escucha |
 | `confirm` | Solo al unir: identificador del grupo y clave de anuncio |
+| `up_to_date` | No queda nada por enviar; una vez por sesión. Anterior a la 0.5.1 se ignora |
 | `ping` | Latido |
 | `items` | Hasta 500 elementos con marca y valor; `until` en el último de la ronda. Las listas van primero |
 | `ack` | `seq` recibido |

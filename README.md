@@ -59,7 +59,7 @@ completo está en [docs/uso.md](docs/uso.md).
 | Moverse | Flechas, Tab | Clic o toque | Cruceta |
 | Abrir o reproducir | Enter | Clic o toque | OK |
 | Volver | Esc, Retroceso | Botón «Volver», botón lateral | Atrás |
-| Menú del canal | Menú, Mayús+F10 | Clic derecho, pulsación larga | Menú, OK mantenido |
+| Menú del canal | Menú, Mayús+F10 | Botón «⋮», clic derecho, pulsación larga | Menú, OK mantenido |
 | Buscar | `/`, Ctrl+F | Botón «Buscar» | Buscar, o el botón de la barra |
 | Favorito | B | Estrella del canal | Menú del canal |
 | Listas / Ajustes | L / S | Botones de la barra | Botones de la barra |
@@ -91,7 +91,8 @@ completo está en [docs/uso.md](docs/uso.md).
 - Compartir entre dispositivos está desactivado de entrada: sin activarlo no se abre ningún puerto ni
   se busca nada. Activado, los dispositivos que unas con un código se hablan **solo por tu red local**,
   cifrados, con las direcciones de las listas (credenciales incluidas) y lo que has visto. Usa el
-  puerto 47853 (UDP y TCP): si tienes cortafuegos, basta con permitirlo en uno de cada dos equipos.
+  puerto 47853 (UDP y TCP): si tienes cortafuegos, permítelo en todos los equipos
+  ([cómo hacerlo](docs/uso.md#compartir-entre-dispositivos)).
   El cifrado usa las bibliotecas `snow` y `spake2`, que no han pasado una auditoría formal.
 - La copia de seguridad va cifrada con la contraseña que elijas; sin ella no se puede recuperar.
 - Las credenciales no se escriben en los registros.

@@ -114,6 +114,8 @@ pub struct SharingView {
     typed: String,
     found: Vec<String>,
     chosen: usize,
+    /// The search has gone on for a while without finding anyone.
+    nobody: bool,
 }
 
 impl SharingView {
@@ -133,6 +135,7 @@ impl SharingView {
             typed: String::new(),
             found: Vec::new(),
             chosen: 0,
+            nobody: false,
         };
         view.focused = view.rows()[0];
         view
@@ -206,6 +209,7 @@ impl SharingView {
 
     fn go(&mut self, page: SharingPage) -> SharingEffect {
         self.page = page;
+        self.nobody = false;
         self.focused = match self.page {
             SharingPage::EnterCode => SharingFocus::Key(0),
             SharingPage::Group => SharingFocus::Add,
@@ -349,6 +353,16 @@ impl SharingView {
         if self.page == SharingPage::Search && !self.rows().contains(&self.focused) {
             self.focused = self.rows()[0];
         }
+    }
+
+    /// The search has taken long: with nobody found, say what to check (FR-062).
+    pub fn search_takes_long(&mut self) {
+        self.nobody = self.page == SharingPage::Search;
+    }
+
+    /// Nobody was found: the firewall of either device may be why.
+    pub fn nobody_found(&self) -> bool {
+        self.nobody && self.page == SharingPage::Search && self.found.is_empty()
     }
 
     pub fn choose(&mut self, found: usize) -> SharingEffect {

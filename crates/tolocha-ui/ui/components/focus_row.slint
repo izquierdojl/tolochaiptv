@@ -27,8 +27,6 @@ export component FocusRow inherits Rectangle {
     drop-shadow-color: #0008;
     animate background { duration: Theme.focus-transition; }
 
-    @children
-
     Timer {
         interval: 600ms;
         running: root.long-press && touch.pressed && !root.dragging && !root.held;
@@ -65,4 +63,7 @@ export component FocusRow inherits Rectangle {
             }
         }
     }
+
+    // Above the touch area of the row, so that the buttons inside it get their clicks.
+    @children
 }

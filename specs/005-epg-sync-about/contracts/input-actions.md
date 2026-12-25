@@ -27,10 +27,13 @@ Botones: «Buscar actualizaciones»; con versión nueva, «Actualizar» (Android
 | `↑` / `↓` | Canal anterior o siguiente, en la misma hora | Programa anterior o siguiente |
 | RePág / AvPág, CH± | Página de canales | Página de programas |
 | `Inicio` | Volver a «Ahora» | Volver a «Ahora» |
-| Enter / OK | En emisión: ver el canal. Si no: ficha | Ficha |
-| Menú, clic derecho, pulsación larga | Ficha | Ficha |
+| Enter / OK, clic | Ficha; en emisión, con «Ver canal» enfocado | Ficha |
+| `I`, Menú, clic derecho, pulsación larga | Ficha | Ficha |
 | Rueda; arrastrar | Canales; canales y horas | Programas |
 
+- Ficha: `←` y `→` cambian de botón, `↑` y `↓` desplazan el texto; Esc, Atrás o la tecla que la abrió la cierran.
+- Reproducción: `I` o «Información» abre la ficha del programa en emisión, con «Inf. técnica» y «Cerrar». Sin programa que
+  mostrar, o con los datos técnicos a la vista, los muestra u oculta como en 003.
 - Al pasar de canal se enfoca el programa que contiene la hora de referencia; esa hora solo cambia con `←` y `→`.
 - Encima de la parrilla: carpeta (se cambia desde ahí), día, «Ahora», y título y horario completos del programa enfocado.
 - Lista anterior a la 0.5.0 con guía detectada: aviso con «Activar guía» y «Ahora no», una sola vez.

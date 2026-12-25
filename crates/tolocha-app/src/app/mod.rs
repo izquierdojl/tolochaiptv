@@ -28,7 +28,7 @@ use tolocha_store::changes::SqliteChanges;
 use tolocha_sync::Sharing;
 use tolocha_ui::controllers::about::About;
 use tolocha_ui::controllers::backup::BackupView;
-use tolocha_ui::controllers::browse::{Browse, BrowseEffect, Column, TopBarItem};
+use tolocha_ui::controllers::browse::{Browse, BrowseEffect, Column, GroupRef, Target, TopBarItem};
 use tolocha_ui::controllers::confirm::{Confirm, ConfirmKind};
 use tolocha_ui::controllers::context_menu::{ContextMenu, MenuEffect};
 use tolocha_ui::controllers::grid::{Grid, GridEffect};
@@ -48,7 +48,7 @@ use tolocha_ui::input::{Action, Direction, InputContext, Key, KeyPress, map_key}
 use tolocha_ui::models::ResultsModel;
 use tolocha_ui::present::{self, BrowseModels};
 use tolocha_ui::{
-    AppState, AppWindow, BrowseBridge, FormBridge, FormField, GridBridge, GuideBridge,
+    AppState, AppWindow, BrowseBridge, CardBridge, FormBridge, FormField, GridBridge, GuideBridge,
     GuideChoiceKind, MenuBridge, PlaylistsBridge, PointerBridge, Screen, SearchBridge,
     SettingsBridge, Theme, WelcomeBridge,
 };
@@ -619,7 +619,9 @@ fn connect(app: &AppWindow) {
     guide.on_now(|| with_ui(|ui| ui.guide_key(Action::Now)));
     guide.on_close(|| with_ui(Ui::close_guide));
 
-    guide.on_detail_closed(|| with_ui(|ui| ui.guide_key(Action::Back)));
+    app.global::<CardBridge>().on_clicked(|index| {
+        with_ui(|ui| ui.card_do(|c| c.choose(usize::try_from(index).unwrap_or(0))));
+    });
     let grid = app.global::<GridBridge>();
     // Posted: it can be called while the screen that shows the grid is being set up.
     grid.on_fitted(|rows| {
@@ -650,7 +652,6 @@ fn connect(app: &AppWindow) {
     grid.on_next_folder(|| with_ui(|ui| ui.grid_do(Grid::next_folder)));
     grid.on_now(|| with_ui(|ui| ui.grid_key(Action::Now)));
     grid.on_close(|| with_ui(Ui::close_grid));
-    grid.on_detail_closed(|| with_ui(|ui| ui.grid_key(Action::Back)));
     app.global::<BrowseBridge>()
         .on_guide(|| with_ui(Ui::open_grid));
 
@@ -683,6 +684,9 @@ fn connect(app: &AppWindow) {
     });
     search.on_result_clicked(|i| {
         with_ui(|ui| ui.search_do(|s| s.select_result(usize::try_from(i).unwrap_or(0))));
+    });
+    search.on_result_menu(|i| {
+        with_ui(|ui| ui.search_do(|s| s.context_menu_at(usize::try_from(i).unwrap_or(0))));
     });
     search.on_close(|| with_ui(|ui| ui.search_do(|_| SearchEffect::Close)));
     let weak = app.as_weak();
@@ -967,9 +971,18 @@ impl Ui {
     fn row_has_menu(&self) -> bool {
         self.confirm.is_none()
             && self.menu.is_none()
+            // Over the rows, the guide takes the key.
+            && !self.guide_in_front()
             && self.notifications.current().is_none_or(|n| !n.is_dialog())
-            && (matches!(self.view, View::Browse)
-                || self.player_input_context() == Some(InputContext::SideList))
+            && self.row_focused()
+    }
+
+    fn row_focused(&self) -> bool {
+        if let View::Search(search) = &self.view {
+            return matches!(search.focused(), SearchFocus::Result(_));
+        }
+        (matches!(self.view, View::Browse)
+            || self.player_input_context() == Some(InputContext::SideList))
             && self.browse.as_ref().is_some_and(|s| {
                 !s.browse.moving()
                     && s.browse.column() == Column::Channels
@@ -983,7 +996,7 @@ impl Ui {
             .start(slint::TimerMode::SingleShot, HOLD, || {
                 with_ui(|ui| {
                     if let Some(action) = ui.long_press.timeout() {
-                        ui.browse_select(|b| b.apply(action));
+                        ui.row_do(action);
                     }
                 });
             });
@@ -998,6 +1011,15 @@ impl Ui {
             && let Some(action) = self.long_press.release()
         {
             self.hold_timer.stop();
+            self.row_do(action);
+        }
+    }
+
+    /// An action on the focused row, of the list or of the search.
+    fn row_do(&mut self, action: Action) {
+        if matches!(self.view, View::Search(_)) {
+            self.search_do(|s| s.apply(action));
+        } else {
             self.browse_select(|b| b.apply(action));
         }
     }
@@ -1007,6 +1029,12 @@ impl Ui {
         if self.confirm.is_some() {
             if let Some(action) = map_key(press, InputContext::Browse) {
                 self.confirm_do(action);
+            }
+            return true;
+        }
+        if self.menu.is_none() && self.card_open() {
+            if let Some(action) = map_key(press, InputContext::Guide) {
+                self.card_do(|c| c.apply(action));
             }
             return true;
         }
@@ -1328,6 +1356,23 @@ impl Ui {
                 self.close_search();
                 self.browse_select(|b| b.reveal(channel));
                 self.play(channel);
+            }
+            SearchEffect::ContextMenu { row, channel } => {
+                present::search(&app, view);
+                let found = self
+                    .browse
+                    .as_ref()
+                    .and_then(|s| s.browse.snapshot().channel(channel));
+                if let Some(c) = found {
+                    let target = Target {
+                        key: c.key.clone(),
+                        name: c.name.clone(),
+                        channel: Some(channel),
+                        group: GroupRef::Playlist(c.group as usize),
+                        row,
+                    };
+                    self.open_menu(target);
+                }
             }
             SearchEffect::Close => self.close_search(),
         }

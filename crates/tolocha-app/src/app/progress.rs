@@ -136,12 +136,18 @@ impl Ui {
         if self.progress.playlist != Some(playlist) {
             return;
         }
+        // A video opened now waits for them.
+        self.progress.loaded = false;
         let store = self.services.store.clone();
-        self.services.workers.run(move || {
-            if let Ok(rows) = store.progress(playlist) {
-                post(move |ui| ui.progress_loaded(playlist, rows));
-            }
-        });
+        self.services
+            .workers
+            .run(move || match store.progress(playlist) {
+                Ok(rows) => post(move |ui| ui.progress_loaded(playlist, rows)),
+                Err(err) => {
+                    log::warn!("could not read the video progress: {err}");
+                    post(move |ui| ui.progress_ready(playlist));
+                }
+            });
     }
 
     fn progress_loaded(&mut self, playlist: PlaylistId, rows: Vec<Progress>) {
@@ -153,8 +159,16 @@ impl Ui {
                 .filter_map(|p| mark_of(p).map(|m| (p.key.clone(), m))),
         );
         self.progress.entries = rows.into_iter().map(|p| (p.key.clone(), p)).collect();
-        self.progress.loaded = true;
         self.redraw_rows();
+        self.progress_ready(playlist);
+    }
+
+    /// Opens the video that was waiting for its position.
+    fn progress_ready(&mut self, playlist: PlaylistId) {
+        if self.progress.playlist != Some(playlist) {
+            return;
+        }
+        self.progress.loaded = true;
         if let Some(channel) = self.progress.waiting.take()
             && matches!(&self.view, View::Player(s) if s.player.channel() == channel)
         {

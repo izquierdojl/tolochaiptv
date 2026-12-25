@@ -169,12 +169,26 @@ impl VideoSurface for MpvVideoSurface {
 
     fn deinit(&mut self) {
         self.shared.surface_attached.store(false, Ordering::SeqCst);
-        self.render = None;
+        self.release();
         self.gl = None;
     }
 }
 
+impl Drop for MpvVideoSurface {
+    fn drop(&mut self) {
+        self.release();
+    }
+}
+
 impl MpvVideoSurface {
+    /// libmpv2 frees the callback before the context, and mpv may call it in between from a
+    /// thread of its own. One that captures nothing has nothing to be freed.
+    fn release(&mut self) {
+        if let Some(mut render) = self.render.take() {
+            render.set_update_callback(|| {});
+        }
+    }
+
     fn capture_frame(&mut self) {
         let (Some(capture), Some(gl)) = (&mut self.capture, &self.gl) else {
             return;

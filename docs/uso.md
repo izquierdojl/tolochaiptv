@@ -57,7 +57,7 @@ retroceden, avanzan y cambian de canal. El panel se oculta solo, salvo en pausa.
 | `M` | Silenciar |
 | `C` | Lista de canales sobre el vídeo |
 | `A` / `S` | Pistas de audio / subtítulos |
-| `I`, tecla Información del mando | Información de la transmisión |
+| `I`, tecla Información del mando | Información del programa, o de la señal si no hay guía |
 | `B` | Marcar o quitar el canal como favorito |
 | Esc, Atrás | Cerrar lo que esté abierto; si no hay nada, salir |
 
@@ -94,12 +94,19 @@ reconoce al abrirlos, porque tienen duración, y se manejan así:
 ## Continuar donde lo dejaste
 
 La aplicación guarda la posición de cada película o episodio después de 30 segundos de reproducción. Al
-volver a abrirlo continúa en ese punto y lo dice; para empezar de nuevo, pulsa `Inicio`, el botón
-**Desde el principio** o, en el menú de la entrada, **Ver desde el principio**.
+volver a abrirlo continúa en ese punto y lo dice durante unos segundos, con el botón **Desde el
+principio** (con el mando, OK dos veces). También sirven `Inicio`, el mismo botón del panel o, en el menú
+de la entrada, **Ver desde el principio**.
+
+Algunos servidores tardan en llegar a un punto avanzado, sobre todo con archivos MP4 y AVI, porque hay que
+descargar antes su índice. La aplicación espera hasta un minuto; a los 5 segundos lo indica y ofrece
+**Desde el principio** y **Volver**. En un salto largo, la reproducción sigue en el fotograma clave más
+cercano, que puede estar unos segundos antes del punto elegido.
 
 En las listas, la búsqueda, los favoritos, los recientes y la lista sobre el vídeo, cada vídeo a medias
 muestra el porcentaje visto y una barra, y cada uno terminado (a partir del 95 %), **✓ Visto**. Desde el
-menú de la entrada puedes **Marcar como visto** o **Marcar como no visto**. **Borrar historial** también
+menú de la entrada (botón **⋮**, clic derecho, tecla Menú, pulsación larga u OK mantenido) puedes
+**Marcar como visto** o **Marcar como no visto**, que la deja como si no la hubieras abierto. **Borrar historial** también
 olvida las posiciones de esa lista.
 
 Los canales en directo no tienen barra ni guardan posición.
@@ -124,7 +131,11 @@ se recuerda para ese canal, también después de cerrar la aplicación. El telet
 
 ## Información
 
-`I` muestra resolución, fotogramas por segundo, formatos, sonido, velocidad de recepción, búfer y
+En un canal con guía, `I` o el botón **Información** muestra el programa en emisión, con su descripción, y el
+botón **Inf. técnica**. En los demás canales y en los vídeos se pasa directamente a la información técnica.
+Para ocultarla, pulsa `I` otra vez.
+
+La información técnica muestra resolución, fotogramas por segundo, formatos, sonido, velocidad de recepción, búfer y
 fotogramas perdidos. También la resolución y la frecuencia de la pantalla, y el uso de procesador y de
 memoria del equipo (el procesador, no en Android). Lo que la transmisión o el sistema no indican aparece como «No disponible».
 
@@ -149,9 +160,13 @@ La guía es la de tu lista (XMLTV) u otra dirección que indiques; la aplicació
 | `↑` `↓` | Canal de arriba o de abajo, a la misma hora | Programa anterior o siguiente |
 | RePág, AvPág, CH+, CH− | Página de canales | Página de programas |
 | Inicio | Ahora | Ahora |
-| Intro, OK | Ver el canal si está en emisión; si no, la ficha | Ficha |
-| Menú, clic derecho, pulsación larga | Ficha | |
+| Intro, OK, clic o toque | Información del programa | Información del programa |
+| `I`, Menú, clic derecho, pulsación larga | Información del programa | Información del programa |
 | Esc, Atrás, `G` | Cerrar | Cerrar |
+
+La información de un programa incluye horario, duración, categoría y descripción, según lo que traiga la
+guía; `↑` y `↓` desplazan los textos largos. En la parrilla, si está en emisión, ofrece **Ver canal** ya
+enfocado: con OK dos veces se empieza a ver.
 
 En la parrilla, para cambiar de carpeta sube desde el primer canal y usa `←` y `→`. Las horas se
 muestran en la zona horaria del dispositivo.
@@ -197,8 +212,16 @@ listas), que se renueva cuando se actualiza en el dispositivo de origen. Si en o
 eliges otro archivo, ese pasa a ser el de origen. Las de más de 64 MB no se envían.
 
 **Si no se encuentran**: comprueba que están en la misma red (no en una red de invitados), que el
-cortafuegos permite el puerto 47853 UDP y TCP en alguno de ellos y que el router deja pasar el
-tráfico entre cable y wifi.
+cortafuegos permite el puerto 47853, UDP y TCP, **en los dos** y que el router deja pasar el tráfico
+entre cable y wifi. En Debian o Ubuntu con `ufw`, en cada equipo:
+
+```sh
+sudo ufw allow 47853/udp
+sudo ufw allow 47853/tcp
+```
+
+**Al abrir y al cerrar**: al cerrar, la aplicación espera a que los demás confirmen el último cambio, y
+al abrirla, un vídeo espera a conocer su posición más reciente; en ambos casos, 2 segundos como mucho.
 
 ## Copia de seguridad
 

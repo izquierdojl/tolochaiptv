@@ -15,10 +15,13 @@ use crate::progress::{self, Progress, ProgressTracker, ProgressUpdate, Resume};
 use crate::redact::SecretUrl;
 use crate::timeshift::{Timeshift, Window};
 use crate::tracks::{self, SubtitleChoice, Track, TrackChoice, TrackKind};
-use crate::video::{Direction, END_MARGIN, Media, Transport};
+use crate::video::{Direction, END_MARGIN, Media, Transport, looks_like_video};
 
 /// Time allowed from `play` to the first frame (FR-019).
 pub const OPEN_TIMEOUT: Duration = Duration::from_secs(10);
+/// The same for a video (specification 005, FR-052): going on halfway may need its whole index,
+/// which some files carry at the end, before the first picture can even be asked for.
+pub const VIDEO_OPEN_TIMEOUT: Duration = Duration::from_secs(60);
 /// Waits before each reconnection attempt (FR-020).
 pub const RECONNECT_DELAYS: [Duration; 3] = [
     Duration::from_secs(1),
@@ -66,6 +69,8 @@ pub struct PlayRequest {
     pub tracks: TrackChoice,
     /// Where a video starts; ignored when the source cannot jump.
     pub start_ms: Option<i64>,
+    /// Taken for a video before opening it: its server may be slow to reach a point.
+    pub video: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
@@ -508,6 +513,7 @@ impl Session {
             referrer: headers.referrer,
             tracks,
             start_ms: progress::start_point(saved.as_ref()),
+            video: saved.is_some() || looks_like_video(&channel.url),
         };
         current.saved = saved;
         current.request = Some(request.clone());
@@ -515,8 +521,53 @@ impl Session {
         self.state = PlaybackState::Opening {
             channel: channel.index,
         };
-        self.timer = Some(Timer::OpenTimeout(self.clock.monotonic() + OPEN_TIMEOUT));
+        self.wait_for_picture();
         vec![Command::Play(request)]
+    }
+
+    /// Gives the entry being opened its time to show something.
+    fn wait_for_picture(&mut self) {
+        let video = self.current.as_ref().is_some_and(|c| match c.media {
+            Some(media) => matches!(media, Media::Video { .. }),
+            None => c.request.as_ref().is_some_and(|r| r.video),
+        });
+        let limit = if video {
+            VIDEO_OPEN_TIMEOUT
+        } else {
+            OPEN_TIMEOUT
+        };
+        self.timer = Some(Timer::OpenTimeout(self.clock.monotonic() + limit));
+    }
+
+    /// There is a point of a video to leave behind.
+    pub fn can_start_over(&self) -> bool {
+        self.current.as_ref().is_some_and(|c| {
+            let resumes = c.request.as_ref().is_some_and(|r| r.start_ms.is_some());
+            let moved = matches!(c.media, Some(Media::Video { .. })) && c.position_ms > 0;
+            resumes || moved
+        })
+    }
+
+    /// The video from its beginning (FR-053, FR-055), also while it is still being opened
+    /// somewhere else or once that failed. What was saved stays until there is something new.
+    pub fn start_over(&mut self) -> Vec<Command> {
+        if matches!(self.state, PlaybackState::Playing { .. }) {
+            return self.restart();
+        }
+        if !self.can_start_over() {
+            return Vec::new();
+        }
+        let Some(current) = self.current.as_mut() else {
+            return Vec::new();
+        };
+        current.saved = None;
+        current.cut = None;
+        current.position_ms = 0;
+        let Some(request) = current.request.as_mut() else {
+            return Vec::new();
+        };
+        request.start_ms = None;
+        self.reopen()
     }
 
     /// Plays the current channel again (the "Reintentar" button). A video goes on from where it
@@ -544,11 +595,21 @@ impl Session {
         if matches!(current.media, Some(Media::Video { .. })) {
             request.start_ms = resume;
         }
-        let request = request.clone();
+        self.reopen()
+    }
+
+    /// Opens the current entry as its request says now.
+    fn reopen(&mut self) -> Vec<Command> {
+        let Some(current) = self.current.as_ref() else {
+            return Vec::new();
+        };
+        let Some(request) = current.request.clone() else {
+            return Vec::new();
+        };
         self.state = PlaybackState::Opening {
             channel: current.channel,
         };
-        self.timer = Some(Timer::OpenTimeout(self.clock.monotonic() + OPEN_TIMEOUT));
+        self.wait_for_picture();
         self.timeshift.reset();
         self.choice_pending = true;
         vec![Command::Play(request)]
@@ -722,6 +783,14 @@ impl Session {
             }
             EngineEvent::Media(media) => {
                 current.media = Some(media);
+                // Only now is it known to be a video: its picture may take longer.
+                if let (Media::Video { .. }, Some(request), Some(Timer::OpenTimeout(at))) =
+                    (media, current.request.as_mut(), self.timer)
+                    && !std::mem::replace(&mut request.video, true)
+                {
+                    let more = VIDEO_OPEN_TIMEOUT.saturating_sub(OPEN_TIMEOUT);
+                    self.timer = Some(Timer::OpenTimeout(at + more));
+                }
                 current.paused = false;
                 current.transport = match media {
                     Media::Video {
@@ -874,7 +943,7 @@ impl Session {
                 let request = self.current.as_ref().and_then(|c| c.request.clone());
                 match request {
                     Some(request) => {
-                        self.timer = Some(Timer::OpenTimeout(now + OPEN_TIMEOUT));
+                        self.wait_for_picture();
                         vec![Command::Play(request)]
                     }
                     None => Vec::new(),

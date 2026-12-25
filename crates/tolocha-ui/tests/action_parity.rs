@@ -35,6 +35,7 @@ const SHARING: &str = include_str!("../ui/views/sharing.slint");
 const BACKUP: &str = include_str!("../ui/views/backup.slint");
 const ABOUT: &str = include_str!("../ui/views/about.slint");
 const GRID: &str = include_str!("../ui/views/guide_grid.slint");
+const CARD: &str = include_str!("../ui/components/programme_card.slint");
 const GUIDE: &str = include_str!("../ui/views/channel_guide.slint");
 const SETTINGS: &str = include_str!("../ui/views/settings.slint");
 const FORM: &str = include_str!("../ui/views/playlist_form.slint");
@@ -374,7 +375,7 @@ fn every_panel_button_is_reachable_with_a_dpad() {
                 PanelButton::Pause => assert_eq!(effect, PlayerEffect::TogglePause),
                 PanelButton::SeekForward => assert_eq!(effect, PlayerEffect::Seek(Seek::Forward)),
                 PanelButton::Mute => assert_eq!(effect, PlayerEffect::SetMuted(true)),
-                PanelButton::Info => assert_eq!(effect, PlayerEffect::SetStats(true)),
+                PanelButton::Info => assert_eq!(effect, PlayerEffect::ShowProgramme),
                 PanelButton::Audio | PanelButton::Subtitles => {
                     assert_eq!(p.input_context(), C::TrackMenu);
                 }
@@ -678,6 +679,19 @@ fn programme_grid() {
                 Pad::Control(GRID, "GridBridge.now()"),
                 &[(GRID, "GridBridge.now()")],
             ),
+        ],
+    );
+}
+
+/// Specification 005, FR-012: the data of a programme.
+#[test]
+fn programme_card() {
+    check(
+        "card",
+        &[
+            move_focus(C::Guide),
+            activate(C::Guide, CARD, "CardBridge.clicked(i)"),
+            back(C::Guide, CARD, "CardBridge.clicked(i)"),
         ],
     );
 }

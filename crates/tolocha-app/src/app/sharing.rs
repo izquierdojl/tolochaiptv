@@ -2,6 +2,8 @@
 //! network lives in `tolocha-sync`; database reads and anything that waits run on threads.
 
 use std::collections::HashMap;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
 
 use chrono::{Local, TimeZone};
 use slint::ComponentHandle as _;
@@ -31,6 +33,27 @@ pub(super) struct SharingState {
     stale: bool,
     /// The shown playlist was deleted elsewhere while playing.
     pub removed_shown: bool,
+    /// Just started: what the others know may still be on its way.
+    catching_up: bool,
+    /// The video waiting for it.
+    waiting: Option<u32>,
+    wait_timer: slint::Timer,
+    search_timer: slint::Timer,
+    /// On screen, or going to be. Held while starting or stopping, so that a quick return to
+    /// the application does not end up with nothing running.
+    on_screen: Arc<Mutex<bool>>,
+}
+
+/// How long a video waits for the others just after starting, and closing for them to confirm
+/// (FR-059, FR-060).
+const WAIT_LIMIT: Duration = Duration::from_secs(2);
+/// When to stop expecting news from the others after starting.
+const CATCH_UP_LIMIT: Duration = Duration::from_secs(10);
+/// A search with nobody after this long says what to check (FR-062).
+const SEARCH_HINT: Duration = Duration::from_secs(10);
+
+fn lock(on_screen: &Mutex<bool>) -> std::sync::MutexGuard<'_, bool> {
+    on_screen.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// The name of this device until the user gives it one.
@@ -116,8 +139,7 @@ impl Ui {
     /// Shares from the start if the user had turned it on.
     pub(super) fn start_sharing(&mut self) {
         if self.settings.sharing {
-            let sharing = self.sharing();
-            self.services.workers.run(move || sharing.start());
+            self.resume_sharing();
             self.update_multicast();
         }
         // Also without sharing: the lists received once are still copies.
@@ -127,9 +149,8 @@ impl Ui {
     /// Closing: the last changes leave before the connections do.
     pub(super) fn shutdown_sharing(&mut self) {
         if self.settings.sharing {
-            self.services.sharing.stop();
-            // The sessions send what is pending as they end.
-            std::thread::sleep(std::time::Duration::from_millis(400));
+            // The window is closed already: nobody sees this wait.
+            self.services.sharing.close(WAIT_LIMIT);
         }
     }
 
@@ -137,8 +158,65 @@ impl Ui {
     #[cfg_attr(not(target_os = "android"), allow(dead_code))]
     pub(super) fn foreground(&mut self) {
         if self.settings.sharing {
-            let sharing = self.sharing();
-            self.services.workers.run(move || sharing.start());
+            self.resume_sharing();
+        }
+    }
+
+    fn resume_sharing(&mut self) {
+        let sharing = self.sharing();
+        let on_screen = Arc::clone(&self.sharing_state.on_screen);
+        *lock(&on_screen) = true;
+        self.sharing_state.catching_up = true;
+        // Its own thread: it waits for the network.
+        std::thread::spawn(move || {
+            {
+                let on_screen = lock(&on_screen);
+                if !*on_screen {
+                    return;
+                }
+                sharing.start();
+            }
+            sharing.catch_up(CATCH_UP_LIMIT);
+            post(Ui::caught_up);
+        });
+    }
+
+    /// No longer on screen (Android): the last changes leave before the connections close.
+    pub(super) fn suspend_sharing(&mut self) {
+        let sharing = self.sharing();
+        let on_screen = Arc::clone(&self.sharing_state.on_screen);
+        *lock(&on_screen) = false;
+        // Its own thread: it waits for the network.
+        std::thread::spawn(move || {
+            sharing.flush(WAIT_LIMIT);
+            let on_screen = lock(&on_screen);
+            if !*on_screen {
+                sharing.stop();
+            }
+        });
+    }
+
+    /// `true` if a video has to wait for what the other devices know of it; it is remembered.
+    pub(super) fn wait_for_others(&mut self, channel: u32) -> bool {
+        if !self.sharing_state.catching_up {
+            return false;
+        }
+        self.sharing_state.waiting = Some(channel);
+        self.sharing_state
+            .wait_timer
+            .start(slint::TimerMode::SingleShot, WAIT_LIMIT, || {
+                with_ui(Ui::caught_up);
+            });
+        true
+    }
+
+    fn caught_up(&mut self) {
+        self.sharing_state.catching_up = false;
+        self.sharing_state.wait_timer.stop();
+        if let Some(channel) = self.sharing_state.waiting.take()
+            && matches!(&self.view, View::Player(s) if s.player.channel() == channel)
+        {
+            self.start_channel(channel);
         }
     }
 
@@ -194,6 +272,11 @@ impl Ui {
             SharingEffect::Search => {
                 self.sharing_state.found.clear();
                 self.sharing().search();
+                self.sharing_state.search_timer.start(
+                    slint::TimerMode::SingleShot,
+                    SEARCH_HINT,
+                    || with_ui(|ui| ui.sharing_answer(SharingView::search_takes_long)),
+                );
             }
             SharingEffect::StopSearch => self.sharing().stop_search(),
             SharingEffect::Join { found, code } => self.join_group(found, code),

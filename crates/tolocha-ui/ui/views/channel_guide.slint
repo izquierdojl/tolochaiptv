@@ -4,7 +4,6 @@ import { ListView, ScrollView } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
 import { FocusButton } from "../components/focus_button.slint";
 import { FocusRow } from "../components/focus_row.slint";
-import { ProgrammeCard, GuideProgramme } from "../components/programme_card.slint";
 import { GuideDay, DayNames } from "../components/day_name.slint";
 
 export struct GuideRow {
@@ -25,14 +24,11 @@ export global GuideBridge {
     in property <bool> has-next;
     in property <[GuideRow]> rows;
     in property <int> focused;
-    in property <bool> detail-open;
-    in property <GuideProgramme> detail;
     callback row-clicked(index: int);
     callback previous-day();
     callback next-day();
     callback now();
     callback close();
-    callback detail-closed();
 }
 
 export component ChannelGuideView inherits Rectangle {
@@ -133,10 +129,5 @@ export component ChannelGuideView inherits Rectangle {
                 }
             }
         }
-    }
-
-    if GuideBridge.detail-open: ProgrammeCard {
-        detail: GuideBridge.detail;
-        close => { GuideBridge.detail-closed(); }
     }
 }
