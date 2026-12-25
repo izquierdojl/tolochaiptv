@@ -68,6 +68,9 @@ struct Session<'a> {
     piece_at: Instant,
     outgoing: VecDeque<Outgoing>,
     sending: Option<Sending>,
+    settled: Arc<AtomicBool>,
+    /// The other was told that it has everything.
+    told: bool,
 }
 
 /// What a session is told by whoever keeps it.
@@ -80,6 +83,8 @@ pub(crate) struct Link {
     pub generation: u64,
     pub kick: Arc<AtomicBool>,
     pub refresh: Arc<Mutex<Vec<ListUid>>>,
+    /// What the other had when the session began has arrived.
+    pub settled: Arc<AtomicBool>,
 }
 
 pub(crate) fn run(inner: &Inner, tx: Sender, mut rx: Receiver, link: &Link) -> Result<()> {
@@ -123,6 +128,8 @@ pub(crate) fn run(inner: &Inner, tx: Sender, mut rx: Receiver, link: &Link) -> R
         piece_at: Instant::now(),
         outgoing: VecDeque::new(),
         sending: None,
+        settled: Arc::clone(&link.settled),
+        told: false,
     };
     let result = session.serve(&received, link);
     session.tx.close();
@@ -196,6 +203,10 @@ impl Session<'_> {
             .changes
             .changes_since(self.peer.sent_seq, usize::MAX)?;
         if until <= self.peer.sent_seq {
+            if !std::mem::replace(&mut self.told, true) {
+                self.outgoing
+                    .push_back(Outgoing::Message(Message::UpToDate));
+            }
             return Ok(());
         }
         self.expelling = items
@@ -205,6 +216,7 @@ impl Session<'_> {
         self.outgoing
             .extend(round.into_iter().map(Outgoing::Message));
         self.awaiting = true;
+        self.told = true;
         Ok(())
     }
 
@@ -262,6 +274,7 @@ impl Session<'_> {
                 self.inner.told_goodbye(reason)?;
                 return Ok(false);
             }
+            Message::UpToDate => self.settled.store(true, Ordering::SeqCst),
             Message::Ping | Message::Unknown => {}
             Message::Hello { .. } | Message::Confirm { .. } => return Err(Error::Protocol),
         }
@@ -274,10 +287,13 @@ impl Session<'_> {
         // The other may be closing: what was applied is shown either way.
         let confirmed = self.tx.send(&Message::Ack { seq });
         if changed.is_empty() {
+            self.settled.store(true, Ordering::SeqCst);
             return confirmed;
         }
         let members = changed.members;
         self.inner.emit(Event::Changed(changed));
+        // After telling it: whoever waits for this finds the news already there.
+        self.settled.store(true, Ordering::SeqCst);
         if members {
             let own = self.inner.changes.device()?;
             let public = identity::Identity::load(&*self.inner.secrets)?.keys.public;

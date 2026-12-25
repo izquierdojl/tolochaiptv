@@ -66,6 +66,8 @@ pub enum Message {
         announce_key: String,
     },
     Ping,
+    /// Nothing more to send for now. Before 0.5.1 it is unknown, and ignored.
+    UpToDate,
     Bye {
         reason: ByeReason,
     },
@@ -86,6 +88,7 @@ impl std::fmt::Debug for Message {
             Self::RefreshFile { .. } => "refresh_file",
             Self::Confirm { .. } => "confirm",
             Self::Ping => "ping",
+            Self::UpToDate => "up_to_date",
             Self::Bye { .. } => "bye",
             Self::Unknown => "unknown",
         })
