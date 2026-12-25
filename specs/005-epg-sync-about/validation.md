@@ -108,3 +108,20 @@ Copia de quickstart.md. Marcar «ok», «falla» o «pendiente»; ▲ se repite 
 | 13 | Contraseña errónea, archivo truncado y `kill -9` a mitad de la importación, 5 veces | Los datos no cambian. Las 20 de SC-015 son automáticas | pendiente |
 | 14 | Televisor sin selector de archivos | Lo indica y propone el código | pendiente |
 | 15 | Exportar 10 listas grandes en la caja durante la reproducción | Menos de 10 s y de 250 MB | pendiente |
+
+## Correcciones tras probar la 0.5.0 (2026-12-24)
+
+| Comprobación | Resultado |
+|---|---|
+| Dos equipos Debian reales se encuentran y se unen por la red, con el puerto 47853 UDP y TCP abierto en ambos | correcto (usuario) |
+| Pruebas automáticas del espacio de trabajo, `clippy` y `fmt` | 692 correctas, sin avisos |
+| Motor real (`tolocha-player --features mpv`) | 26 correctas |
+| SC-016: servidor que tarda 25 s en servir una posición avanzada | 20 de 20 aperturas y 20 de 20 saltos en el punto pedido |
+| SC-017: cierre inmediato tras un cambio, con otro dispositivo en contacto | 20 de 20 (`the_last_change_is_there_when_it_closes`) |
+| Película MP4 de 2 horas en el minuto 80, a 3 Mbit/s, en la aplicación | primera imagen a los 11,4 s; con el límite de 10 s no llegaba |
+| La misma en MKV | 1,1 s |
+| La misma en AVI (2,9 GB), a 3 Mbit/s | más de 58 s: agota casi todo el plazo; a 12 Mbit/s, 29 s |
+| «Desde el principio» en el aviso y en la carga, y «⋮» en las filas | vistos en capturas |
+| Películas que fallaban | correcto (usuario) |
+| Ficha en la parrilla y durante la reproducción, «Ver canal» e «Inf. técnica» | vistas en capturas, con una guía de prueba |
+| Cerrar durante la reproducción, 24 veces | 0 errores; antes, 6 de 24 |

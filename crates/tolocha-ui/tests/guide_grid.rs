@@ -149,24 +149,27 @@ fn left_and_right_move_the_hours_and_now_returns() {
 }
 
 #[test]
-fn what_is_on_air_plays_and_the_rest_shows_its_data() {
+fn a_programme_shows_its_data_and_one_on_air_can_be_watched_from_there() {
     let mut grid = open();
     grid.apply(mv(Direction::Down));
-    assert_eq!(grid.apply(Action::Activate), GridEffect::Play(1));
-    assert_eq!(
-        grid.apply(Action::ContextMenu),
-        GridEffect::Detail {
-            number: 101,
-            start: NOON
-        }
-    );
+    for action in [Action::Activate, Action::ContextMenu, Action::ToggleInfo] {
+        assert_eq!(
+            grid.apply(action),
+            GridEffect::Detail {
+                number: 101,
+                start: NOON,
+                watch: Some(1),
+            }
+        );
+    }
     grid.apply(mv(Direction::Right));
     grid.apply(mv(Direction::Right));
     assert_eq!(
         grid.apply(Action::Activate),
         GridEffect::Detail {
             number: 101,
-            start: NOON + 90 * M
+            start: NOON + 90 * M,
+            watch: None,
         }
     );
     // A channel without guide can still be watched from the hour that is now.
@@ -175,6 +178,19 @@ fn what_is_on_air_plays_and_the_rest_shows_its_data() {
     assert_eq!(grid.apply(Action::Activate), GridEffect::Play(2));
     assert_eq!(grid.apply(Action::Back), GridEffect::Close);
     assert_eq!(grid.apply(Action::Guide), GridEffect::Close);
+}
+
+#[test]
+fn nothing_is_played_while_the_programmes_are_read() {
+    let folders = vec![Folder {
+        name: "Cine".into(),
+        channels: vec![0, 2],
+    }];
+    let mut grid = Grid::new(folders, 0, 0, NOW, Box::new(info));
+    assert_eq!(grid.apply(Action::Activate), GridEffect::None);
+    // Without a guide there is nothing to wait for.
+    grid.apply(mv(Direction::Down));
+    assert_eq!(grid.apply(Action::Activate), GridEffect::Play(2));
 }
 
 #[test]
@@ -196,7 +212,14 @@ fn the_folder_is_changed_from_above_the_grid() {
 #[test]
 fn the_pointer_picks_cells_and_scrolls() {
     let mut grid = open();
-    assert_eq!(grid.choose(3, 0), GridEffect::Play(3));
+    assert_eq!(
+        grid.choose(3, 0),
+        GridEffect::Detail {
+            number: 103,
+            start: NOON,
+            watch: Some(3),
+        }
+    );
     assert_eq!(focused_title(&grid), "3 ahora");
     grid.scroll_rows(10);
     load(&mut grid);

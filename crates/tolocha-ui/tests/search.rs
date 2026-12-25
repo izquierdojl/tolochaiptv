@@ -156,3 +156,18 @@ fn new_results_keep_focus_in_range() {
     s.results_arrived(generation, vec![]);
     assert_eq!(s.focused(), SearchFocus::Field);
 }
+
+#[test]
+fn a_result_has_its_menu() {
+    let mut s = SearchView::open(None);
+    s.set_query("a");
+    s.results_arrived(1, vec![7, 9]);
+    assert_eq!(s.apply(Action::ContextMenu), SearchEffect::None);
+    s.focus(SearchFocus::Result(1));
+    let menu = SearchEffect::ContextMenu { row: 1, channel: 9 };
+    assert_eq!(s.apply(Action::ContextMenu), menu);
+    s.focus(SearchFocus::Result(0));
+    assert_eq!(s.context_menu_at(1), menu);
+    assert_eq!(s.focused(), SearchFocus::Result(1));
+    assert_eq!(s.context_menu_at(5), SearchEffect::None);
+}

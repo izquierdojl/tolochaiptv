@@ -179,3 +179,16 @@ fn deleting_and_copies_say_what_sharing_means() {
     let form = include_str!("../ui/views/playlist_form.slint");
     assert!(form.contains("this device becomes the one the others copy it from"));
 }
+
+#[test]
+fn a_search_that_finds_nobody_says_what_to_check() {
+    let mut v = SharingView::new("sala", Group::default());
+    v.start(Then::Enter);
+    v.accept();
+    assert_eq!(*v.page(), P::Search);
+    assert!(!v.nobody_found());
+    v.search_takes_long();
+    assert!(v.nobody_found());
+    v.set_found(vec!["caja".into()]);
+    assert!(!v.nobody_found());
+}

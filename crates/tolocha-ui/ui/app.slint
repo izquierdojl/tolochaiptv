@@ -3,6 +3,7 @@ import { WelcomeView, WelcomeBridge } from "views/welcome.slint";
 import { SharingView, SharingBridge, SharingPageKind, SharingFocusKind, SharingMessage, SharingDevice } from "views/sharing.slint";
 import { BackupView, BackupBridge, BackupPageKind, BackupFocusKind, BackupMessage } from "views/backup.slint";
 import { ChannelGuideView, GuideBridge, GuideRow } from "views/channel_guide.slint";
+import { ProgrammeCard, CardBridge, CardButton, GuideProgramme } from "components/programme_card.slint";
 import { GuideGridView, GridBridge, GridRow } from "views/guide_grid.slint";
 import { GridCell } from "components/programme_cell.slint";
 import { GuideProgramme } from "components/programme_card.slint";
@@ -14,7 +15,7 @@ import { SearchView, SearchBridge, SearchFocusKind } from "views/search.slint";
 import { PlaylistsView, PlaylistsBridge, PlaylistItem, PlaylistStatus, RefreshKind, AgoUnit, GuideStatusKind } from "views/playlists.slint";
 import { SettingsView, SettingsBridge, SettingsGroup, SettingsFocusKind } from "views/settings.slint";
 import { AboutView, AboutBridge, AboutStatus, AboutFailure, AboutInstall, AboutButtonKind, AboutComponent } from "views/about.slint";
-import { PlayerView, PlayerBridge, PlayerStatus, FailKind, PanelButton, NoticeKind } from "views/player.slint";
+import { PlayerView, PlayerBridge, PlayerStatus, FailKind, PanelButton, NoticeKind, OfferButton } from "views/player.slint";
 import { TrackEntry, TrackMenuKind, TrackMessage } from "components/track_types.slint";
 import { EndOption } from "components/end_panel.slint";
 import { InfoField, InfoRow } from "components/info_types.slint";
@@ -23,7 +24,7 @@ import { Toast } from "components/toast.slint";
 import { ConfirmDialog } from "components/confirm_dialog.slint";
 
 import { PointerBridge } from "components/pointer.slint";
-export { PointerBridge, Theme, FormFactor, WelcomeBridge, FormBridge, FormErrorKind, FormField, GuideChoiceKind, BrowseBridge, GroupItem, BrowseColumn, GroupKind, ChannelItem, SearchBridge, SearchFocusKind, MenuBridge, MenuItemKind, PlaylistsBridge, PlaylistItem, PlaylistStatus, RefreshKind, AgoUnit, GuideStatusKind, SettingsBridge, SettingsGroup, SettingsFocusKind, PlayerBridge, PlayerStatus, FailKind, PanelButton, NoticeKind, EndOption, TrackEntry, TrackMenuKind, TrackMessage, InfoField, InfoRow, AboutBridge, AboutStatus, AboutFailure, AboutInstall, AboutButtonKind, AboutComponent, GuideBridge, GuideRow, GuideProgramme, GuideDay, GridBridge, GridRow, GridCell, BackupBridge, BackupPageKind, BackupFocusKind, BackupMessage, SharingBridge, SharingPageKind, SharingFocusKind, SharingMessage, SharingDevice }
+export { PointerBridge, Theme, FormFactor, WelcomeBridge, FormBridge, FormErrorKind, FormField, GuideChoiceKind, BrowseBridge, GroupItem, BrowseColumn, GroupKind, ChannelItem, SearchBridge, SearchFocusKind, MenuBridge, MenuItemKind, PlaylistsBridge, PlaylistItem, PlaylistStatus, RefreshKind, AgoUnit, GuideStatusKind, SettingsBridge, SettingsGroup, SettingsFocusKind, PlayerBridge, PlayerStatus, FailKind, PanelButton, NoticeKind, OfferButton, EndOption, TrackEntry, TrackMenuKind, TrackMessage, InfoField, InfoRow, AboutBridge, AboutStatus, AboutFailure, AboutInstall, AboutButtonKind, AboutComponent, GuideBridge, GuideRow, GuideProgramme, CardBridge, CardButton, GuideDay, GridBridge, GridRow, GridCell, BackupBridge, BackupPageKind, BackupFocusKind, BackupMessage, SharingBridge, SharingPageKind, SharingFocusKind, SharingMessage, SharingDevice }
 
 export enum Screen { loading, welcome, form, browse, search, playlists, settings, about, backup, sharing, player }
 
@@ -173,6 +174,7 @@ export component AppWindow inherits Window {
 
                 if GridBridge.open: GuideGridView { }
                 if GuideBridge.schedule-open: ChannelGuideView { }
+                if CardBridge.open: ProgrammeCard { }
 
                 if MenuBridge.open: ContextMenu { }
 

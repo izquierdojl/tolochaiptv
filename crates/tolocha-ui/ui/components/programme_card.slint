@@ -1,4 +1,5 @@
-// Everything the guide says of one programme, over the list or the grid (specification 005).
+// Everything the guide says of one programme, over the grid, the programmes of a channel or the
+// video (specification 005). State lives in src/controllers/card.rs.
 import { Theme } from "../theme.slint";
 import { FocusButton } from "focus_button.slint";
 
@@ -13,15 +14,36 @@ export struct GuideProgramme {
     description: string,
 }
 
-export component ProgrammeCard inherits Rectangle {
+export enum CardButton { watch, technical, close }
+
+export global CardBridge {
+    in property <bool> open;
     in property <GuideProgramme> detail;
-    callback close();
+    in property <[CardButton]> buttons;
+    in property <int> focused;
+    // Steps down less steps up, from the keys.
+    in property <int> scroll;
+    callback clicked(index: int);
+}
+
+export component ProgrammeCard inherits Rectangle {
+    property <GuideProgramme> detail: CardBridge.detail;
+    property <int> scroll: CardBridge.scroll;
+    property <int> scrolled;
+    property <length> pad: 3 * Theme.spacing;
+
+    changed scroll => {
+        flick.content-y = min(0px, max(flick.height - flick.content-height,
+            flick.content-y - (root.scroll - root.scrolled) * 3 * Theme.font-channel));
+        root.scrolled = root.scroll;
+    }
 
     background: Theme.overlay;
     TouchArea { }
     Rectangle {
         width: min(parent.width - 4 * Theme.spacing, Theme.tv ? 1200px : 640px);
-        height: min(parent.height - 4 * Theme.spacing, detail-layout.preferred-height);
+        height: min(parent.height - 4 * Theme.spacing,
+            words.preferred-height + buttons.preferred-height + 2 * root.pad + 1.5 * Theme.spacing);
         x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2;
         background: Theme.surface-raised;
@@ -29,45 +51,71 @@ export component ProgrammeCard inherits Rectangle {
         border-width: 1px;
         border-color: Theme.line-strong;
         clip: true;
-        detail-layout := VerticalLayout {
-            padding: 3 * Theme.spacing;
-            spacing: 1.5 * Theme.spacing;
-            Text {
-                text: root.detail.title;
-                color: Theme.foreground;
-                font-size: Theme.font-title;
-                font-weight: Theme.weight-strong;
-                wrap: word-wrap;
-            }
-            if root.detail.subtitle != "": Text {
-                text: root.detail.subtitle;
-                color: Theme.foreground;
-                font-size: Theme.font-channel;
-                wrap: word-wrap;
-            }
-            Text {
-                text: root.detail.time + " · " + @tr("{} min", root.detail.minutes)
-                    + (root.detail.season > 0 ? " · " + @tr("Season {}", root.detail.season) : "")
-                    + (root.detail.episode > 0 ? " · " + @tr("Episode {}", root.detail.episode) : "")
-                    + (root.detail.category != "" ? " · " + root.detail.category : "");
-                color: Theme.muted;
-                font-size: Theme.font-secondary;
-                wrap: word-wrap;
-            }
-            if root.detail.description != "": Text {
-                text: root.detail.description;
-                color: Theme.foreground;
-                font-size: Theme.font-channel;
-                wrap: word-wrap;
-            }
-            HorizontalLayout {
-                alignment: end;
-                FocusButton {
-                    text: @tr("Close");
-                    focused: true;
-                    // The same as "Back": closes the data, not what is under it.
-                    clicked => { root.close(); }
+
+        // The text scrolls; the buttons are always there.
+        flick := Flickable {
+            x: root.pad;
+            y: root.pad;
+            width: parent.width - 2 * root.pad;
+            height: buttons.y - self.y - 1.5 * Theme.spacing;
+            content-width: self.width;
+            content-height: words.preferred-height;
+            words := VerticalLayout {
+                width: flick.width;
+                spacing: 1.5 * Theme.spacing;
+                alignment: start;
+                Text {
+                    text: root.detail.title;
+                    color: Theme.foreground;
+                    font-size: Theme.font-title;
+                    font-weight: Theme.weight-strong;
+                    wrap: word-wrap;
                 }
+                if root.detail.subtitle != "": Text {
+                    text: root.detail.subtitle;
+                    color: Theme.foreground;
+                    font-size: Theme.font-channel;
+                    wrap: word-wrap;
+                }
+                Text {
+                    text: root.detail.time + " · " + @tr("{} min", root.detail.minutes)
+                        + (root.detail.season > 0 ? " · " + @tr("Season {}", root.detail.season) : "")
+                        + (root.detail.episode > 0 ? " · " + @tr("Episode {}", root.detail.episode) : "")
+                        + (root.detail.category != "" ? " · " + root.detail.category : "");
+                    color: Theme.muted;
+                    font-size: Theme.font-secondary;
+                    wrap: word-wrap;
+                }
+                Text {
+                    text: root.detail.description == "" ? @tr("The guide gives no description.") : root.detail.description;
+                    color: root.detail.description == "" ? Theme.muted : Theme.foreground;
+                    font-size: Theme.font-channel;
+                    wrap: word-wrap;
+                }
+            }
+        }
+        // How much there is above and below.
+        if flick.content-height > flick.height + 1px: Rectangle {
+            x: parent.width - root.pad / 2 - self.width / 2;
+            y: flick.y - flick.content-y / flick.content-height * flick.height;
+            width: 4px;
+            height: flick.height * flick.height / flick.content-height;
+            border-radius: 2px;
+            background: Theme.line-strong;
+        }
+        buttons := HorizontalLayout {
+            x: root.pad;
+            y: parent.height - root.pad - self.height;
+            width: parent.width - 2 * root.pad;
+            height: self.preferred-height;
+            alignment: end;
+            spacing: Theme.spacing;
+            for button[i] in CardBridge.buttons: FocusButton {
+                text: button == CardButton.watch ? @tr("Watch channel")
+                    : button == CardButton.technical ? @tr("Technical info")
+                    : @tr("Close");
+                focused: CardBridge.focused == i;
+                clicked => { CardBridge.clicked(i); }
             }
         }
     }

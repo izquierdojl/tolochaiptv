@@ -18,6 +18,9 @@ export enum NoticeKind { none, behind, limit, unavailable, resumed, position, co
 
 export enum PanelButton { back, previous, seek-back, pause, seek-forward, restart, next, channels, audio, subtitles, mute, favorite, keypad, info, fullscreen, schedule, guide }
 
+// Offered over a video that goes on halfway (specification 005, FR-053 and FR-056).
+export enum OfferButton { start-over, back }
+
 export global PlayerBridge {
     in property <string> channel-name;
     in property <string> group-name;
@@ -36,8 +39,17 @@ export global PlayerBridge {
     in property <string> digits;
     // The typed number that matched no channel, or 0.
     in property <int> not-found;
-    // 0: Retry, 1: Next.
+    // 0: Retry, 1: Next, 2: From the start.
     in property <int> error-focus;
+    // The error panel offers the video from its beginning.
+    in property <bool> error-start-over;
+    // It is taking long to open.
+    in property <bool> slow;
+    in property <[OfferButton]> offer;
+    // Focused button of the offer; -1 while it has no focus.
+    in property <int> offer-focus: -1;
+    callback offer-clicked(index: int);
+    callback start-over();
     // The two rows of panel buttons.
     in property <[PanelButton]> first-row;
     in property <[PanelButton]> second-row;
@@ -171,11 +183,21 @@ component PanelRow inherits Rectangle {
     }
 }
 
+component OfferRow inherits HorizontalLayout {
+    alignment: center;
+    spacing: Theme.spacing;
+    for button[i] in PlayerBridge.offer: FocusButton {
+        text: button == OfferButton.start-over ? @tr("From the start") : @tr("Back");
+        focused: PlayerBridge.offer-focus == i;
+        clicked => { PlayerBridge.offer-clicked(i); }
+    }
+}
+
 export component PlayerView inherits Rectangle {
     background: transparent;
 
     function status-text() -> string {
-        if PlayerBridge.status == PlayerStatus.loading { return @tr("Loading…"); }
+        if PlayerBridge.status == PlayerStatus.loading { return PlayerBridge.slow ? @tr("Still loading: the server is slow…") : @tr("Loading…"); }
         if PlayerBridge.status == PlayerStatus.reconnecting { return @tr("Reconnecting… ({}/3)", PlayerBridge.attempt); }
         if PlayerBridge.status == PlayerStatus.failed { return @tr("Error"); }
         return @tr("Playing");
@@ -189,7 +211,7 @@ export component PlayerView inherits Rectangle {
 
     function error-detail() -> string {
         if PlayerBridge.fail == FailKind.unsupported { return @tr("This app cannot play this kind of stream (only HTTP, HLS and MPEG-TS)."); }
-        if PlayerBridge.fail == FailKind.timeout { return @tr("No picture arrived within 10 seconds."); }
+        if PlayerBridge.fail == FailKind.timeout { return @tr("No picture arrived in time."); }
         if PlayerBridge.fail == FailKind.network { return @tr("The server did not answer or the connection was lost."); }
         if PlayerBridge.fail == FailKind.http { return @tr("The server answered with error {}.", PlayerBridge.http-code); }
         if PlayerBridge.fail == FailKind.decode { return @tr("The stream could not be decoded."); }
@@ -219,6 +241,16 @@ export component PlayerView inherits Rectangle {
         x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2;
         text: root.status-text();
+    }
+
+    if PlayerBridge.offer.length > 0: OfferRow {
+        x: (parent.width - self.width) / 2;
+        width: self.preferred-width;
+        height: self.preferred-height;
+        // Under the message it goes with: in the middle while loading, at the top once it plays.
+        y: PlayerBridge.status == PlayerStatus.loading
+            ? parent.height / 2 + Theme.touch-min
+            : 3 * Theme.spacing + Theme.touch-min;
     }
 
     // Typed channel number, top right (FR-016).
@@ -383,6 +415,12 @@ export component PlayerView inherits Rectangle {
                     focused: PlayerBridge.error-focus == 0;
                     clicked => { PlayerBridge.retry(); }
                 }
+                if PlayerBridge.error-start-over: FocusButton {
+                    text: @tr("From the start");
+                    primary: PlayerBridge.error-focus == 2;
+                    focused: PlayerBridge.error-focus == 2;
+                    clicked => { PlayerBridge.start-over(); }
+                }
                 FocusButton {
                     text: @tr("Next channel");
                     primary: PlayerBridge.error-focus == 1;
@@ -401,7 +439,7 @@ export component PlayerView inherits Rectangle {
         : PlayerBridge.notice == NoticeKind.behind
             ? (PlayerBridge.notice-seconds == 0 ? @tr("Live") : @tr("{} s behind live", PlayerBridge.notice-seconds))
         : PlayerBridge.notice == NoticeKind.position ? PlayerBridge.notice-position
-        : PlayerBridge.notice == NoticeKind.continues ? @tr("Continues at {} · Home: from the start", PlayerBridge.notice-position)
+        : PlayerBridge.notice == NoticeKind.continues ? @tr("Continues at {}", PlayerBridge.notice-position)
         : PlayerBridge.notice == NoticeKind.cannot-resume ? @tr("This server does not allow continuing: it starts from the beginning")
         : "";
 

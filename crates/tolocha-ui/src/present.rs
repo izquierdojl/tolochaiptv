@@ -11,6 +11,7 @@ use tolocha_core::tracks::{Track, TrackKind};
 use crate::PlayerBridge;
 use crate::controllers::backup::{BackupError, BackupFocus, BackupPage, BackupView, Outcome};
 use crate::controllers::browse::{Browse, Column, GroupRef};
+use crate::controllers::card::{Card, CardButton};
 use crate::controllers::confirm::{Confirm, ConfirmKind};
 use crate::controllers::context_menu::{ContextMenu, MenuItem};
 use crate::controllers::grid::{Grid, SPAN};
@@ -491,6 +492,7 @@ pub fn player(app: &AppWindow, player: &Player, now: &NowPlaying) {
     bridge.set_muted_shown(player.muted_shown());
     bridge.set_paused(player.paused());
     end_panel(&bridge, player);
+    offer(&bridge, player);
     track_menu(&bridge, player);
     info(&bridge, player);
     let (notice, seconds) = match player.notice() {
@@ -519,11 +521,33 @@ pub fn player(app: &AppWindow, player: &Player, now: &NowPlaying) {
     video_bar(&bridge, player);
     bridge.set_error_focus(match player.error_focus() {
         Some(ErrorButton::Next) => 1,
+        Some(ErrorButton::StartOver) => 2,
         _ => 0,
     });
 }
 
 /// The options of a video that ended; the name of the next one is set by the app.
+fn offer(bridge: &PlayerBridge<'_>, player: &Player) {
+    use crate::controllers::player::{ErrorButton, OfferButton as O};
+    bridge.set_slow(player.slow());
+    let buttons: Vec<crate::OfferButton> = player
+        .offer()
+        .into_iter()
+        .map(|b| match b {
+            O::StartOver => crate::OfferButton::StartOver,
+            O::Back => crate::OfferButton::Back,
+        })
+        .collect();
+    bridge.set_offer(ModelRc::new(VecModel::from(buttons)));
+    bridge.set_offer_focus(
+        player
+            .offer_focus()
+            .and_then(|i| i32::try_from(i).ok())
+            .unwrap_or(-1),
+    );
+    bridge.set_error_start_over(player.error_buttons().contains(&ErrorButton::StartOver));
+}
+
 fn end_panel(bridge: &PlayerBridge<'_>, player: &Player) {
     use crate::controllers::player::EndOption as E;
     let options: Vec<crate::EndOption> = player
@@ -814,10 +838,6 @@ pub fn schedule(app: &AppWindow, schedule: Option<&Schedule>, language: &str) {
     bridge.set_has_previous(schedule.has_previous_day());
     bridge.set_has_next(schedule.has_next_day());
     bridge.set_rows(ModelRc::new(VecModel::from(rows)));
-    if let Some(programme) = schedule.detail() {
-        bridge.set_detail(programme_card(programme, language));
-    }
-    bridge.set_detail_open(schedule.detail().is_some());
     bridge.set_focused(i32::try_from(schedule.focused()).unwrap_or(0));
     bridge.set_schedule_open(true);
 }
@@ -830,6 +850,34 @@ fn guide_day(name: DayName) -> crate::GuideDay {
         DayName::Tomorrow => GuideDay::Tomorrow,
         DayName::Other => GuideDay::Other,
     }
+}
+
+/// Shows the data of a programme, or closes them with `None`.
+pub fn card(app: &AppWindow, card: Option<&Card>, language: &str) {
+    use crate::{CardBridge, CardButton as B};
+
+    let bridge = app.global::<CardBridge>();
+    let Some(card) = card else {
+        bridge.set_open(false);
+        return;
+    };
+    let buttons: Vec<B> = card
+        .buttons()
+        .iter()
+        .map(|button| match button {
+            CardButton::Watch => B::Watch,
+            CardButton::Technical => B::Technical,
+            CardButton::Close => B::Close,
+        })
+        .collect();
+    // Only once: with other buttons in its place, a press on one would be lost.
+    if !bridge.get_open() {
+        bridge.set_buttons(ModelRc::new(VecModel::from(buttons)));
+        bridge.set_detail(programme_card(card.programme(), language));
+    }
+    bridge.set_focused(i32::try_from(card.focused()).unwrap_or(0));
+    bridge.set_scroll(card.scroll());
+    bridge.set_open(true);
 }
 
 fn programme_card(p: &Programme, language: &str) -> crate::GuideProgramme {
@@ -851,14 +899,14 @@ fn programme_card(p: &Programme, language: &str) -> crate::GuideProgramme {
 /// Shows the programme grid, or closes it with `None`. `folder` is its group.
 pub fn grid(
     app: &AppWindow,
-    grid: Option<(&Grid, GroupRef, Option<&Programme>)>,
+    grid: Option<(&Grid, GroupRef)>,
     snapshot: &tolocha_core::snapshot::PlaylistSnapshot,
     language: &str,
 ) {
     use crate::{GridBridge, GridCell, GridRow};
 
     let bridge = app.global::<GridBridge>();
-    let Some((grid, folder, detail)) = grid else {
+    let Some((grid, folder)) = grid else {
         bridge.set_open(false);
         return;
     };
@@ -935,10 +983,6 @@ pub fn grid(
         })
         .collect();
     bridge.set_rows(ModelRc::new(VecModel::from(rows)));
-    if let Some(programme) = detail {
-        bridge.set_detail(programme_card(programme, language));
-    }
-    bridge.set_detail_open(detail.is_some());
     bridge.set_open(true);
 }
 
@@ -1061,6 +1105,7 @@ pub fn sharing(app: &AppWindow, view: &SharingView) {
     bridge.set_devices(ModelRc::new(VecModel::from(devices)));
     let found: Vec<slint::SharedString> = view.found().iter().map(|n| n.as_str().into()).collect();
     bridge.set_found(ModelRc::new(VecModel::from(found)));
+    bridge.set_nobody_found(view.nobody_found());
     bridge.set_pending(group.pending);
     bridge.set_own_name(view.name().into());
     bridge.set_code(view.code().into());

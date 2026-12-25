@@ -88,6 +88,11 @@ impl std::fmt::Debug for Reload {
 /// A jump slower than this says that it is loading.
 const SLOW_SEEK: Duration = Duration::from_millis(500);
 
+/// A jump at least this long goes to the nearest key frame: decoding up to the exact picture means
+/// downloading and discarding what comes before it (research.md R-70). Shorter ones stay exact, or
+/// a step of ten seconds might not move at all.
+const LONG_JUMP: f64 = 60.0;
+
 const BUFFER_PERIOD: Duration = Duration::from_millis(500);
 
 const PAUSED_FOR_CACHE: u64 = 1;
@@ -115,6 +120,8 @@ pub(super) struct Shared {
     seekable_video: AtomicBool,
     /// When the jump under way in a video was asked for.
     seek_since: Mutex<Option<Instant>>,
+    /// Where the last jump goes, in milliseconds.
+    seek_target: AtomicI64,
 }
 
 impl Shared {
@@ -260,6 +267,12 @@ impl PlayerEngine for MpvEngine {
             None => options.push("aid=auto".to_owned()),
         }
         options.push("sid=no".to_owned());
+        if request.video {
+            // A server may take long to reach a point of a big file (FR-052, FR-054), and the
+            // start is found by key frame, as in a long jump.
+            options.push("network-timeout=30".to_owned());
+            options.push("hr-seek=no".to_owned());
+        }
         let options = options.join(",");
         let start_ms = request.start_ms.filter(|&ms| ms > 0);
         let with_start = match start_ms {
@@ -351,9 +364,17 @@ impl PlayerEngine for MpvEngine {
             self.shared.emit(EngineEvent::JumpIgnored(jump));
             return;
         }
+        self.shared
+            .seek_target
+            .store(milliseconds, Ordering::SeqCst);
         *self.shared.seek_since() = Some(Instant::now());
         let seconds = format!("{target:.3}");
-        if let Err(err) = self.mpv.command("seek", &[&seconds, "absolute+exact"]) {
+        let how = if (target - position).abs() >= LONG_JUMP {
+            "absolute+keyframes"
+        } else {
+            "absolute+exact"
+        };
+        if let Err(err) = self.mpv.command("seek", &[&seconds, how]) {
             log::warn!("mpv seek failed: {err}");
             *self.shared.seek_since() = None;
         }
@@ -484,6 +505,7 @@ impl Tracker {
         }
         match event {
             MpvEvent::FileLoaded => {
+                log::info!("opened after {} ms", self.shared.elapsed().as_millis());
                 self.reload_past_the_end(client);
             }
             MpvEvent::PlaybackRestart => self.restarted(client),
@@ -496,6 +518,10 @@ impl Tracker {
                 // EOF on a live stream: the connection was lost (FR-020). On a video it may be its
                 // end or a cut: the session tells them apart. Stop, quit and redirect are neither.
                 if reason == mpv_end_file_reason::Eof && !self.reload_past_the_end(client) {
+                    // Lost on the way to a point: that is where to go on, not where it came from.
+                    if self.shared.seek_since().take().is_some() {
+                        self.position_ms = self.shared.seek_target.load(Ordering::SeqCst);
+                    }
                     self.shared.emit(match self.media {
                         Some(Media::Video { .. }) => EngineEvent::Ended {
                             position_ms: self.position_ms,

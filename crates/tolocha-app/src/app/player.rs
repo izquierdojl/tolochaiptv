@@ -21,7 +21,8 @@ use tolocha_core::tracks::{TrackChoice, TrackKind};
 use tolocha_player::{PlayerEngine, VideoSurface};
 use tolocha_ui::controllers::browse::{BrowseEffect, GroupRef};
 use tolocha_ui::controllers::player::{
-    DIGIT_TIMEOUT, OVERLAY_TIMEOUT, Player, PlayerEffect, Status, SystemStats, VideoState,
+    DIGIT_TIMEOUT, OVERLAY_TIMEOUT, Player, PlayerEffect, PlayerNotice, Status, SystemStats,
+    VideoState,
 };
 use tolocha_ui::input::{Action, InputContext};
 use tolocha_ui::present::{self, NowPlaying};
@@ -63,6 +64,10 @@ const BENCH_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(11);
 
 /// How long a message over the video stays.
 const NOTICE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(2);
+/// The one with a button to start over needs time to reach it.
+const OFFER_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(8);
+/// A video still opening after this long says so and offers a way out (FR-053).
+const SLOW_OPENING: std::time::Duration = std::time::Duration::from_secs(5);
 
 /// A diagnostic mode ends: its report goes to standard output and the app quits.
 fn print_report(report: &str) {
@@ -83,6 +88,7 @@ pub(super) struct Playback {
     pub(super) session: Session,
     video: Option<VideoLayer>,
     session_timer: Timer,
+    slow_timer: Timer,
     countdown_timer: Timer,
     overlay_timer: Timer,
     digit_timer: Timer,
@@ -105,14 +111,14 @@ impl Playback {
 /// The player view.
 pub(super) struct PlayerState {
     pub(super) player: Player,
-    snapshot: Arc<PlaylistSnapshot>,
+    pub(super) snapshot: Arc<PlaylistSnapshot>,
     headers: Headers,
     /// Where Back returns to (the list or the search).
     back_to_search: bool,
     /// The folder the channel was chosen from, where the list returns to (FR-026).
     folder: Option<GroupRef>,
     /// Whose remembered tracks apply.
-    playlist: PlaylistId,
+    pub(super) playlist: PlaylistId,
     /// The window was already full screen when the player opened.
     was_fullscreen: bool,
 }
@@ -159,6 +165,7 @@ impl Playback {
             session: Session::new(Arc::new(SystemClock), DEFAULT_USER_AGENT),
             video,
             session_timer: Timer::default(),
+            slow_timer: Timer::default(),
             countdown_timer: Timer::default(),
             overlay_timer: Timer::default(),
             digit_timer: Timer::default(),
@@ -299,6 +306,12 @@ impl Ui {
     }
 
     pub(super) fn start_channel(&mut self, channel: u32) {
+        // The data of a programme of the channel left behind.
+        self.close_card();
+        // Just after starting, a video waits a moment for what the other devices know of it.
+        if self.is_video_on_screen(channel) && self.wait_for_others(channel) {
+            return;
+        }
         let View::Player(state) = &self.view else {
             return;
         };
@@ -333,7 +346,35 @@ impl Ui {
             .play_entry(&c, &headers, choice, saved);
         self.run_commands(commands);
         self.session_changed();
+        self.watch_opening();
+        // Where the previous one was left, for the other devices (FR-061).
+        self.services.sharing.push();
         self.restart_overlay_timer();
+    }
+
+    fn is_video_on_screen(&self, channel: u32) -> bool {
+        matches!(&self.view, View::Player(s) if s
+            .snapshot
+            .channel(channel)
+            .is_some_and(|c| self.progress.is_video(&c.key, &c.url)))
+    }
+
+    /// A video that takes long to open says so.
+    fn watch_opening(&mut self) {
+        let channel = match &self.view {
+            View::Player(state) => state.player.channel(),
+            _ => return,
+        };
+        let video = self.is_video_on_screen(channel);
+        if video {
+            self.playback
+                .slow_timer
+                .start(slint::TimerMode::SingleShot, SLOW_OPENING, || {
+                    with_ui(|ui| ui.player_do(Player::set_slow));
+                });
+        } else {
+            self.playback.slow_timer.stop();
+        }
     }
 
     /// Runs the session's commands; a synchronous engine error goes back to the session.
@@ -501,6 +542,9 @@ impl Ui {
         }
         let status = Status::from_session(self.playback.session.state());
         if let (View::Player(state), Some(status)) = (&mut self.view, status) {
+            state
+                .player
+                .set_resumable(self.playback.session.can_start_over());
             state.player.set_status(status);
         }
         self.sync_video();
@@ -582,8 +626,7 @@ impl Ui {
     pub(super) fn background(&mut self) {
         self.save_progress_now();
         self.player_do(Player::cancel_countdown);
-        // Sends what is pending before closing.
-        self.services.sharing.stop();
+        self.suspend_sharing();
     }
 
     fn session_tick(&mut self) {
@@ -775,6 +818,10 @@ impl Ui {
             PlayerEffect::None => {}
             PlayerEffect::OpenSchedule(channel) => self.open_schedule(channel),
             PlayerEffect::OpenGrid => self.open_grid(),
+            PlayerEffect::ShowProgramme => {
+                let behind = self.playback.session.behind().as_secs();
+                self.show_programme(i64::try_from(behind).unwrap_or(0));
+            }
             PlayerEffect::Seek(direction) => {
                 let (commands, outcome) = self.playback.session.seek(direction);
                 self.run_commands(commands);
@@ -854,7 +901,21 @@ impl Ui {
                 let commands = self.playback.session.retry();
                 self.run_commands(commands);
                 self.session_changed();
+                self.watch_opening();
                 self.restart_overlay_timer();
+            }
+            PlayerEffect::StartOver => {
+                let playing =
+                    matches!(self.playback.session.state(), PlaybackState::Playing { .. });
+                let commands = self.playback.session.start_over();
+                self.restart_overlay_timer();
+                if playing {
+                    self.jump(commands);
+                } else {
+                    self.run_commands(commands);
+                    self.session_changed();
+                    self.watch_opening();
+                }
             }
             PlayerEffect::OverlayShown => {
                 self.present_player();
@@ -943,9 +1004,13 @@ impl Ui {
             return;
         };
         if state.player.take_new_notice() {
+            let time = match state.player.notice() {
+                Some(PlayerNotice::ContinuesAt { .. }) => OFFER_TIMEOUT,
+                _ => NOTICE_TIMEOUT,
+            };
             self.playback
                 .notice_timer
-                .start(slint::TimerMode::SingleShot, NOTICE_TIMEOUT, || {
+                .start(slint::TimerMode::SingleShot, time, || {
                     with_ui(|ui| ui.player_do(Player::dismiss_notice))
                 });
         }
@@ -994,9 +1059,11 @@ impl Ui {
         let folder = state.folder;
         let was_fullscreen = state.was_fullscreen;
         let key = state.snapshot.channel(channel).map(|c| c.key.clone());
+        self.close_card();
         let commands = self.playback.session.stop();
         self.run_commands(commands);
         self.playback.session_timer.stop();
+        self.playback.slow_timer.stop();
         self.playback.overlay_timer.stop();
         self.playback.digit_timer.stop();
         self.playback.notice_timer.stop();
@@ -1088,6 +1155,10 @@ pub(super) fn connect(app: &AppWindow) {
         present::clock_time(ms as i64).into()
     });
     bridge.on_retry(|| with_ui(|ui| ui.player_do(|_| PlayerEffect::Retry)));
+    bridge.on_start_over(|| with_ui(|ui| ui.player_do(|_| PlayerEffect::StartOver)));
+    bridge.on_offer_clicked(|i| {
+        with_ui(|ui| ui.player_do(|p| p.choose_offer(usize::try_from(i).unwrap_or(0))));
+    });
     bridge.on_next(|| with_ui(|ui| ui.player_do(|p| p.step(1))));
     bridge.on_back(|| {
         with_ui(|ui| ui.player_do(|p| PlayerEffect::Back(p.channel())));

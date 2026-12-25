@@ -81,6 +81,7 @@ fn play_an_unreachable_stream() {
             referrer: None,
             tracks: tolocha_core::tracks::TrackChoice::default(),
             start_ms: None,
+            video: false,
         })
         .unwrap();
     loop {
@@ -133,6 +134,7 @@ fn play_with_tracks_and_statistics(run: &Run, playlist: PlaylistId) {
             referrer: None,
             tracks: TrackChoice::default(),
             start_ms: None,
+            video: false,
         })
         .unwrap();
     let (mut tracks, mut stats) = (None, false);

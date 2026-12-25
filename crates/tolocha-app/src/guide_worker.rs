@@ -12,6 +12,17 @@ use tolocha_core::ports::GuideStore;
 use tolocha_ui::controllers::grid::Wanted;
 use tolocha_ui::guide_view::GuideData;
 
+/// Who asked for the data of a programme; channels are those of the playlist.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Place {
+    /// The grid, and the channel to watch if the programme is on now.
+    Grid { watch: Option<u32> },
+    /// The programmes of a channel.
+    Schedule,
+    /// The video of this channel.
+    Player(u32),
+}
+
 /// What the screens ask of the stored guide.
 #[derive(Debug, Clone)]
 pub enum Request {
@@ -28,6 +39,7 @@ pub enum Request {
         id: PlaylistId,
         channel: u32,
         start: i64,
+        place: Place,
     },
     /// The rows the grid needs.
     Grid { id: PlaylistId, wanted: Wanted },
@@ -41,7 +53,10 @@ pub enum Reply {
         at: i64,
     },
     Day(Vec<Programme>),
-    Programme(Option<Programme>),
+    Programme {
+        programme: Option<Programme>,
+        place: Place,
+    },
     Grid {
         wanted: Wanted,
         programmes: Vec<(u32, Vec<Slot>)>,
@@ -87,13 +102,19 @@ fn answer(store: &dyn GuideStore, request: Request) -> Reply {
                 .map_err(failed)
                 .unwrap_or_default(),
         ),
-        Request::Programme { id, channel, start } => Reply::Programme(
-            store
+        Request::Programme {
+            id,
+            channel,
+            start,
+            place,
+        } => Reply::Programme {
+            place,
+            programme: store
                 .programme(id, channel, start)
                 .map_err(failed)
                 .ok()
                 .flatten(),
-        ),
+        },
         Request::Grid { id, wanted } => {
             let programmes = store
                 .grid(id, &wanted.numbers, wanted.from, wanted.to)

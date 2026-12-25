@@ -94,16 +94,12 @@ fn days_go_left_and_right_and_programmes_up_and_down() {
 }
 
 #[test]
-fn a_programme_shows_its_data_and_back_returns() {
+fn a_programme_shows_its_data() {
     let mut s = schedule();
     let start = 100 * DAY + 11 * H;
     assert_eq!(s.apply(Action::Activate), ScheduleEffect::Detail(start));
     assert_eq!(s.apply(Action::ContextMenu), ScheduleEffect::Detail(start));
-    s.show_detail(programme(start, start + 2 * H, "Ahora"));
-    assert_eq!(s.detail().unwrap().title, "Ahora");
-    assert_eq!(s.apply(mv(Direction::Down)), ScheduleEffect::None);
-    assert_eq!(s.apply(Action::Back), ScheduleEffect::Changed);
-    assert!(s.detail().is_none());
+    assert_eq!(s.apply(Action::ToggleInfo), ScheduleEffect::Detail(start));
     assert_eq!(s.focused(), 2);
     assert_eq!(s.apply(Action::Back), ScheduleEffect::Close);
     // A gap has no data to show; the pointer picks a row.
@@ -134,5 +130,6 @@ fn keys_in_the_guide() {
     assert_eq!(key(Key::Menu), Some(Action::ContextMenu));
     assert_eq!(key(Key::Escape), Some(Action::Back));
     assert_eq!(key(Key::Char('g')), Some(Action::Guide));
+    assert_eq!(key(Key::Char('i')), Some(Action::ToggleInfo));
     assert_eq!(key(Key::Left), Some(mv(Direction::Left)));
 }

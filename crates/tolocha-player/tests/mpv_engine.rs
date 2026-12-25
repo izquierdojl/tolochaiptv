@@ -24,6 +24,7 @@ fn request(url: &str) -> PlayRequest {
         referrer: None,
         tracks: TrackChoice::default(),
         start_ms: None,
+        video: false,
     }
 }
 
@@ -598,6 +599,12 @@ fn file_server(seconds: u32, ranges: bool) -> String {
 
 /// Serves `file`; a request for a later part of it waits for `delay`.
 fn serve(file: Vec<u8>, ranges: bool, delay: Duration) -> String {
+    serve_slowly(file, ranges, delay, usize::MAX)
+}
+
+/// As [`serve`], but what is asked from the beginning stalls after `head` bytes: reading on until
+/// the point asked, instead of jumping there, never arrives.
+fn serve_slowly(file: Vec<u8>, ranges: bool, delay: Duration, head_bytes: usize) -> String {
     let file = std::sync::Arc::new(file);
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://{}/film.wav", listener.local_addr().unwrap());
@@ -634,7 +641,11 @@ fn serve(file: Vec<u8>, ranges: bool, delay: Duration) -> String {
                     file.len() - from
                 ));
                 if client.write_all(head.as_bytes()).is_ok() {
-                    let _ = client.write_all(&file[from..]);
+                    let whole = from > 0 || head_bytes >= file.len();
+                    let end = if whole { file.len() } else { head_bytes };
+                    if client.write_all(&file[from..end]).is_ok() && !whole {
+                        std::thread::sleep(Duration::from_secs(90));
+                    }
                 }
             });
         }
@@ -856,4 +867,63 @@ fn another_audio_in_a_video_keeps_the_position() {
     tracks_where(&rx, |l| selected(l, TrackKind::Audio) == Some(2));
     let position = latest_window(&rx).position_ms;
     assert!((100_000..104_000).contains(&position), "{position}");
+}
+
+// Specification 005, user story 9.
+
+fn film(seconds: u32, delay: Duration) -> String {
+    let data = seconds * 16000;
+    let mut file = wav_head(data);
+    file.resize(file.len() + data as usize, 0);
+    serve_slowly(file, true, delay, 2_000_000)
+}
+
+/// Longer than the ten seconds a live channel is given.
+const SLOW: Duration = Duration::from_secs(12);
+
+#[test]
+fn a_slow_server_still_opens_a_video_where_it_was() {
+    let mut engine = MpvEngine::headless().expect("libmpv starts");
+    let rx = engine.events();
+    engine
+        .play(PlayRequest {
+            start_ms: Some(3_000_000),
+            video: true,
+            ..request(&film(3600, SLOW))
+        })
+        .unwrap();
+    let seen = within(&rx, Duration::from_secs(40), |e| {
+        matches!(e, EngineEvent::FirstFrame { .. } | EngineEvent::Failed(_))
+    });
+    assert!(
+        matches!(seen.last(), Some(EngineEvent::FirstFrame { .. })),
+        "{seen:?}"
+    );
+    let position = first_position(&rx);
+    assert!((2_999_000..3_010_000).contains(&position), "{position}");
+}
+
+#[test]
+fn a_slow_jump_ahead_neither_fails_nor_goes_back() {
+    let mut engine = MpvEngine::headless().expect("libmpv starts");
+    let rx = engine.events();
+    open(
+        &mut engine,
+        &rx,
+        PlayRequest {
+            video: true,
+            ..request(&film(3600, SLOW))
+        },
+    );
+    position_where(&rx, |p| p > 0);
+    engine.seek_to(3_000_000);
+    let seen = within(&rx, Duration::from_secs(40), |e| *e == EngineEvent::Playing);
+    assert!(
+        !seen.iter().any(|e| matches!(
+            e,
+            EngineEvent::Ended { .. } | EngineEvent::StreamLost | EngineEvent::Failed(_)
+        )),
+        "{seen:?}"
+    );
+    position_where(&rx, |p| p >= 2_999_000);
 }

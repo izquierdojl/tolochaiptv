@@ -2,7 +2,6 @@
 // in src/controllers/grid.rs; only the rows and programmes on screen are built.
 import { Theme } from "../theme.slint";
 import { FocusButton } from "../components/focus_button.slint";
-import { ProgrammeCard, GuideProgramme } from "../components/programme_card.slint";
 import { ProgrammeCell, GridCell } from "../components/programme_cell.slint";
 import { GuideDay, DayNames } from "../components/day_name.slint";
 import { GroupKind } from "browse.slint";
@@ -31,8 +30,6 @@ export global GridBridge {
     // Where the present falls, as a part of the width of the hours; outside 0..1 it is not shown.
     in property <float> now-x;
     in property <[GridRow]> rows;
-    in property <bool> detail-open;
-    in property <GuideProgramme> detail;
     callback fitted(rows: int);
     callback cell-clicked(row: int, cell: int);
     callback cell-data(row: int, cell: int);
@@ -41,7 +38,6 @@ export global GridBridge {
     callback next-folder();
     callback now();
     callback close();
-    callback detail-closed();
 }
 
 export component GuideGridView inherits Rectangle {
@@ -193,10 +189,5 @@ export component GuideGridView inherits Rectangle {
                 }
             }
         }
-    }
-
-    if GridBridge.detail-open: ProgrammeCard {
-        detail: GridBridge.detail;
-        close => { GridBridge.detail-closed(); }
     }
 }

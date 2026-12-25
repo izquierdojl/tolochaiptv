@@ -43,7 +43,7 @@ pub struct Item {
 pub enum ScheduleEffect {
     None,
     Changed,
-    /// Read the whole programme that starts then, and give it to [`Schedule::show_detail`].
+    /// Read the whole programme that starts then, and show it.
     Detail(i64),
     Close,
 }
@@ -59,7 +59,6 @@ pub struct Schedule {
     now: i64,
     day: usize,
     focused: usize,
-    detail: Option<Programme>,
 }
 
 impl Schedule {
@@ -110,7 +109,6 @@ impl Schedule {
             now,
             day: 0,
             focused: 0,
-            detail: None,
         };
         schedule.go_to_now();
         schedule
@@ -153,13 +151,6 @@ impl Schedule {
     }
     pub fn has_next_day(&self) -> bool {
         self.day + 1 < self.days.len()
-    }
-    pub fn detail(&self) -> Option<&Programme> {
-        self.detail.as_ref()
-    }
-
-    pub fn show_detail(&mut self, programme: Programme) {
-        self.detail = Some(programme);
     }
 
     /// Today, on what is on; else on what comes next.
@@ -229,15 +220,6 @@ impl Schedule {
     }
 
     pub fn apply(&mut self, action: Action) -> ScheduleEffect {
-        if self.detail.is_some() {
-            return match action {
-                Action::Back | Action::Activate | Action::ContextMenu => {
-                    self.detail = None;
-                    ScheduleEffect::Changed
-                }
-                _ => ScheduleEffect::None,
-            };
-        }
         match action {
             Action::MoveFocus(Direction::Left | Direction::Previous) => self.previous_day(),
             Action::MoveFocus(Direction::Right | Direction::Next) => self.next_day(),
@@ -249,7 +231,7 @@ impl Schedule {
                 self.go_to_now();
                 ScheduleEffect::Changed
             }
-            Action::Activate | Action::ContextMenu => self.ask_detail(),
+            Action::Activate | Action::ContextMenu | Action::ToggleInfo => self.ask_detail(),
             Action::Back => ScheduleEffect::Close,
             _ => ScheduleEffect::None,
         }

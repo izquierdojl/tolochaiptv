@@ -14,15 +14,17 @@ use tolocha_core::model::{GuideMode, PlaylistId};
 use tolocha_core::ports::{CancelToken, Clock, StoreError, StoredPlaylist};
 use tolocha_ui::GridBridge;
 use tolocha_ui::controllers::browse::GroupRef;
+use tolocha_ui::controllers::card::{Card, CardButton, CardEffect};
 use tolocha_ui::controllers::confirm::{Confirm, ConfirmKind};
 use tolocha_ui::controllers::grid::{ChannelInfo, Folder, Grid, GridEffect};
 use tolocha_ui::controllers::guide::{Schedule, ScheduleEffect};
+use tolocha_ui::controllers::player::Player;
 use tolocha_ui::guide_view::{self, GuideData};
 use tolocha_ui::input::Action;
 use tolocha_ui::present::{self, PanelProgramme};
 
 use super::{Pending, SystemClock, Ui, View, post, with_ui};
-use crate::guide_worker::{GuideReader, Reply, Request};
+use crate::guide_worker::{GuideReader, Place, Reply, Request};
 
 /// How often what is on screen is looked at (FR-011 allows 30 s).
 const TICK: Duration = Duration::from_secs(15);
@@ -44,13 +46,14 @@ pub(super) struct Guides {
     pub(super) panel: Option<Panel>,
     /// The programme grid, over whatever was on screen.
     pub(super) grid: Option<GridPanel>,
+    /// The data of a programme, over all of it.
+    card: Option<(Card, Place)>,
 }
 
 pub(super) struct GridPanel {
     playlist: PlaylistId,
     grid: Grid,
     folders: Vec<GroupRef>,
-    detail: Option<Programme>,
     /// A read is on its way.
     reading: bool,
 }
@@ -78,6 +81,7 @@ impl Guides {
             ticks: 0,
             panel: None,
             grid: None,
+            card: None,
         }
     }
 }
@@ -170,19 +174,112 @@ impl Ui {
                     self.present_grid();
                 }
             }
-            Reply::Programme(programme) => {
-                if let Some(open) = self.guides.grid.as_mut() {
-                    open.detail = programme;
-                    self.present_grid();
-                    return;
-                }
-                if let (Some(panel), Some(programme)) = (self.guides.panel.as_mut(), programme)
-                    && let Some(schedule) = panel.schedule.as_mut()
-                {
-                    schedule.show_detail(programme);
-                    self.present_guide();
-                }
+            Reply::Programme { programme, place } => self.open_card(programme, place),
+        }
+    }
+
+    /// What asked for the data of a programme is still on screen, with nothing over it.
+    fn is_in_front(&self, place: Place) -> bool {
+        let (panel, grid) = (self.guides.panel.is_some(), self.guides.grid.is_some());
+        match place {
+            Place::Schedule => panel,
+            Place::Grid { .. } => grid,
+            Place::Player(channel) => {
+                !panel
+                    && !grid
+                    && matches!(&self.view, View::Player(s) if s.player.channel() == channel)
             }
+        }
+    }
+
+    fn open_card(&mut self, programme: Option<Programme>, place: Place) {
+        if !self.is_in_front(place) {
+            return;
+        }
+        let button = match place {
+            Place::Grid { watch } => watch.map(|_| CardButton::Watch),
+            Place::Schedule => None,
+            Place::Player(_) => Some(CardButton::Technical),
+        };
+        match (programme, button) {
+            (Some(programme), _) => {
+                self.guides.card = Some((Card::new(programme, button), place));
+                self.present_card();
+            }
+            // The guide changed meanwhile: go on without the card.
+            (None, Some(button)) => self.card_pressed(button, place),
+            (None, None) => {}
+        }
+    }
+
+    /// The grid, the programmes of a channel or the data of one are over the screen.
+    pub(super) fn guide_in_front(&self) -> bool {
+        self.card_open() || self.guides.grid.is_some() || self.guides.panel.is_some()
+    }
+
+    pub(super) fn card_open(&self) -> bool {
+        self.guides.card.is_some()
+    }
+
+    fn present_card(&self) {
+        if let Some(app) = self.window() {
+            let card = self.guides.card.as_ref().map(|(card, _)| card);
+            present::card(&app, card, self.settings.language.code());
+        }
+    }
+
+    pub(super) fn card_do(&mut self, f: impl FnOnce(&mut Card) -> CardEffect) {
+        let Some((card, place)) = self.guides.card.as_mut() else {
+            return;
+        };
+        let place = *place;
+        match f(card) {
+            CardEffect::None => {}
+            CardEffect::Changed => self.present_card(),
+            CardEffect::Pressed(button) => {
+                self.close_card();
+                self.card_pressed(button, place);
+            }
+        }
+    }
+
+    fn card_pressed(&mut self, button: CardButton, place: Place) {
+        match (button, place) {
+            (CardButton::Watch, Place::Grid { watch: Some(index) }) => {
+                self.grid_do(|_| GridEffect::Play(index));
+            }
+            (CardButton::Technical, _) => self.player_do(Player::show_technical),
+            _ => {}
+        }
+    }
+
+    pub(super) fn close_card(&mut self) {
+        if self.guides.card.take().is_some() {
+            self.present_card();
+        }
+    }
+
+    /// "Information" on a channel with a guide: what is seen now, also behind live.
+    pub(super) fn show_programme(&mut self, behind: i64) {
+        let View::Player(state) = &self.view else {
+            return;
+        };
+        let index = state.player.channel();
+        let found = state.snapshot.channel(index).and_then(|c| {
+            let tvg_id = c.tvg_id.as_deref();
+            let channel = guide_view::channel_number(tvg_id, &c.name)?;
+            let current = guide_view::panel(tvg_id, &c.name, behind)?.current?;
+            Some((channel, current.start))
+        });
+        let playlist = state.playlist;
+        match found {
+            Some((channel, start)) => self.guides.reader.ask(Request::Programme {
+                id: playlist,
+                channel,
+                start,
+                place: Place::Player(index),
+            }),
+            None => self.player_do(Player::show_technical),
         }
     }
 
@@ -242,6 +339,7 @@ impl Ui {
                 id: panel.playlist,
                 channel: panel.channel,
                 start,
+                place: Place::Schedule,
             }),
             ScheduleEffect::Close => self.close_guide(),
         }
@@ -327,7 +425,6 @@ impl Ui {
             playlist: state.playlist,
             grid,
             folders: groups.to_vec(),
-            detail: None,
             reading: false,
         });
         self.grid_read();
@@ -360,7 +457,7 @@ impl Ui {
         };
         let open = self.guides.grid.as_ref().and_then(|open| {
             let folder = *open.folders.get(open.grid.folder_index())?;
-            Some((&open.grid, folder, open.detail.as_ref()))
+            Some((&open.grid, folder))
         });
         present::grid(
             &app,
@@ -377,10 +474,15 @@ impl Ui {
         match f(&mut open.grid) {
             GridEffect::None => {}
             GridEffect::Changed => self.present_grid(),
-            GridEffect::Detail { number, start } => self.guides.reader.ask(Request::Programme {
+            GridEffect::Detail {
+                number,
+                start,
+                watch,
+            } => self.guides.reader.ask(Request::Programme {
                 id: open.playlist,
                 channel: number,
                 start,
+                place: Place::Grid { watch },
             }),
             GridEffect::Play(index) => {
                 self.close_grid();
@@ -406,18 +508,8 @@ impl Ui {
         });
     }
 
-    /// A key while the grid is open. "Back" closes first the data of a programme.
+    /// A key while the grid is open.
     pub(super) fn grid_key(&mut self, action: Action) {
-        let Some(open) = self.guides.grid.as_mut() else {
-            return;
-        };
-        if open.detail.is_some() {
-            if matches!(action, Action::Back | Action::Activate | Action::Guide) {
-                open.detail = None;
-                self.present_grid();
-            }
-            return;
-        }
         self.grid_do(|g| g.apply(action));
     }
 

@@ -30,6 +30,11 @@ pub enum SearchEffect {
     },
     /// Play the channel at this snapshot index; zapping then follows its group.
     Play(u32),
+    /// Open the menu of the result at this position of the list, which is this channel.
+    ContextMenu {
+        row: usize,
+        channel: u32,
+    },
     Close,
 }
 
@@ -176,10 +181,28 @@ impl SearchView {
         }
     }
 
+    /// Right click, long press or the button of a result.
+    pub fn context_menu_at(&mut self, index: usize) -> SearchEffect {
+        match self.results.get(index) {
+            Some(&channel) => {
+                self.focused = SearchFocus::Result(index);
+                SearchEffect::ContextMenu {
+                    row: index,
+                    channel,
+                }
+            }
+            None => SearchEffect::None,
+        }
+    }
+
     pub fn apply(&mut self, action: Action) -> SearchEffect {
         match action {
             Action::Back => SearchEffect::Close,
             Action::MoveFocus(dir) => self.move_focus(dir),
+            Action::ContextMenu => match self.focused {
+                SearchFocus::Result(i) => self.context_menu_at(i),
+                _ => SearchEffect::None,
+            },
             Action::Activate => match self.focused {
                 SearchFocus::Field if !self.results.is_empty() => {
                     self.focused = SearchFocus::Result(0);

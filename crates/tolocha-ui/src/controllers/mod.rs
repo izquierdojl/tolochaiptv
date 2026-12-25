@@ -4,6 +4,7 @@
 pub mod about;
 pub mod backup;
 pub mod browse;
+pub mod card;
 pub mod confirm;
 pub mod context_menu;
 pub mod grid;

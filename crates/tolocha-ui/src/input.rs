@@ -215,6 +215,7 @@ pub fn map_key(press: KeyPress, ctx: InputContext) -> Option<Action> {
             K::Menu => Some(A::ContextMenu),
             K::F10 if press.shift => Some(A::ContextMenu),
             K::Char('g') if !press.ctrl => Some(A::Guide),
+            K::Char('i') if !press.ctrl => Some(A::ToggleInfo),
             _ => None,
         },
         InputContext::Moving => match press.key {

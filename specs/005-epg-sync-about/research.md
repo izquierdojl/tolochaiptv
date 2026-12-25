@@ -261,3 +261,35 @@ significa leído ese día en la documentación oficial.
   está en la 5.1.0, que solo admite la prepublicación `spake2` 0.5. Se quita cuando salga la 0.5 definitiva.
 - **RUSTSEC-2026-0543** (`chrono`): sin mantenimiento, sin fallos conocidos. Slint también la usa, así que cambiarla aquí
   no la quitaría de la aplicación.
+
+## Fallos hallados al probar la 0.5.0 (2026-12-24)
+
+### R-70. Vídeos a medias que no arrancan
+
+Medido con películas de 2 horas (2,8 GB) y un servidor de velocidad limitada, pidiendo el minuto 80:
+
+| Formato | 12 Mbit/s | 4 Mbit/s | 3 Mbit/s |
+|---|---|---|---|
+| MKV | 2,5 s | 2,7 s | 1,1 s (fotograma clave) |
+| MP4 con el índice al final | 5,2 s | 10,6 s | 11,4 s |
+| AVI de más de 2 GB | 29 s | sin medir | más de 60 s |
+
+- mpv ya pide solo los datos desde el punto, y con sus opciones por defecto tarda lo mismo que con las nuestras. Lo que
+  más tarda es el índice de MP4 y AVI, que hay que tener entero antes de saltar (4 MB en esa película).
+- El corte de 10 segundos (`OPEN_TIMEOUT`) caía justo antes de la primera imagen y «Reintentar» lo repetía. Hypnotix,
+  también sobre mpv, no corta nunca.
+- `network-timeout` valía 10 segundos. Si un salto lo agota, FFmpeg vuelve a la conexión anterior y descarga seguido hasta
+  el punto: el «tiene que cargar todo hasta que llega» que describe el usuario. **Decisión**: 30 segundos en vídeos.
+- El salto exacto descarga y descarta desde el fotograma clave: 1,3 s más a 4 Mbit/s. **Decisión**: fotograma clave al
+  continuar y en saltos de 60 segundos o más; los cortos siguen exactos o podrían no moverse.
+- **Límites**: sin saltos en el servidor o sin índice en el archivo no hay otro camino que descargarlo. Si el servidor
+  admite una sola conexión, FFmpeg abre la nueva antes de cerrar la anterior y el salto puede rechazarse, igual que en
+  los demás reproductores basados en mpv.
+
+### Otros
+
+- **Descuadres**: al cerrar se esperan 400 ms fijos sin comprobar que el otro haya confirmado, y al arrancar se puede
+  abrir un vídeo antes de recibir la posición nueva. Tras 30 segundos se guarda la antigua con una marca más reciente, y
+  esa gana en todos.
+- **Desde el principio y quitar la marca**: ya existen en el menú contextual (clic derecho, tecla Menú, OK mantenido o
+  pulsación larga). El problema es que no se descubren.

@@ -127,6 +127,32 @@ export component ChannelRow inherits FocusRow {
             font-size: Theme.font-secondary;
             vertical-alignment: center;
         }
+        // With a remote there is nothing to point at: how to get the same menu.
+        if Theme.tv && root.focused && (root.item.watched || root.item.progress > 0): Text {
+            text: @tr("Hold OK: options");
+            color: Theme.muted;
+            font-size: Theme.font-secondary;
+            vertical-alignment: center;
+        }
+        // The menu of the row, for whoever does not know about holding it: always there next to
+        // a mark that can be removed (specification 005, FR-057).
+        if !root.item.unavailable: Rectangle {
+            width: Theme.touch-min * 0.75;
+            accessible-role: AccessibleRole.button;
+            accessible-label: @tr("Options of {}", root.item.name);
+            accessible-action-default => { root.secondary-clicked(); }
+            Text {
+                text: "⋮";
+                color: Theme.muted;
+                font-size: Theme.font-title;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                opacity: root.item.watched || root.item.progress > 0 || root.focused || menu-touch.has-hover ? 1 : 0;
+            }
+            menu-touch := TouchArea {
+                clicked => { root.secondary-clicked(); }
+            }
+        }
         star := Rectangle {
             width: root.height - Theme.spacing;
             accessible-role: AccessibleRole.button;
